@@ -920,121 +920,211 @@ func buildCelestialCatalog() throws {
     log("Built \(stars.count) stars and \(constellations.count) IAU constellations.")
 }
 
-// MARK: - 8. Vector macOS App Icon (CoreGraphics -> iconutil)
+// MARK: - 8. Sleek Minimalist Photorealistic macOS App Icon (Orthographic NASA Earth)
 
-func buildAppIcon() throws {
+func buildAppIcon(force: Bool = false) throws {
     let icnsURL = packagingDir.appendingPathComponent("AppIcon.icns")
-    if fm.fileExists(atPath: icnsURL.path) { return }
-    log("Generating Packaging/AppIcon.icns...")
+    if !force && fm.fileExists(atPath: icnsURL.path) { return }
+    log("Generating sleek photorealistic Packaging/AppIcon.icns...")
 
     let iconsetDir = tmpDir.appendingPathComponent("AppIcon.iconset", isDirectory: true)
     try? fm.removeItem(at: iconsetDir)
     try fm.createDirectory(at: iconsetDir, withIntermediateDirectories: true)
 
-    func renderIcon(size: Int) throws -> CGImage {
-        let s = CGFloat(size)
-        guard let ctx = CGContext(
-            data: nil, width: size, height: size,
-            bitsPerComponent: 8, bytesPerRow: size * 4,
+    // Load bundled 4K Earth day + night textures for crisp ray-traced sphere icon
+    let dayImg = try decodeCGImage(from: Data(contentsOf: outDir.appendingPathComponent("earth_day.jpg")))
+    let nightImg = try decodeCGImage(from: Data(contentsOf: outDir.appendingPathComponent("earth_night.jpg")))
+
+    func extractRGBA(_ img: CGImage, w: Int, h: Int) throws -> [UInt8] {
+        var buf = [UInt8](repeating: 0, count: w * h * 4)
+        guard let c = CGContext(
+            data: &buf, width: w, height: h,
+            bitsPerComponent: 8, bytesPerRow: w * 4,
             space: CGColorSpaceCreateDeviceRGB(),
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
         ) else {
-            throw NSError(domain: "AssetBuilder", code: 60, userInfo: [NSLocalizedDescriptionKey: "Failed icon CGContext"])
+            throw NSError(domain: "AssetBuilder", code: 60, userInfo: [NSLocalizedDescriptionKey: "Failed tex ctx"])
         }
-        let colorSpace = CGColorSpaceCreateDeviceRGB()
-
-        // Rounded macOS icon squircle backdrop (deep midnight space)
-        let pad = s * 0.08
-        let rect = CGRect(x: pad, y: pad, width: s - pad * 2, height: s - pad * 2)
-        let rounded = CGPath(roundedRect: rect, cornerWidth: s * 0.21, cornerHeight: s * 0.21, transform: nil)
-        ctx.addPath(rounded)
-        ctx.clip()
-
-        let bgColors = [
-            CGColor(srgbRed: 0.03, green: 0.05, blue: 0.11, alpha: 1),
-            CGColor(srgbRed: 0.01, green: 0.02, blue: 0.05, alpha: 1)
-        ] as CFArray
-        if let bgGrad = CGGradient(colorsSpace: colorSpace, colors: bgColors, locations: [0, 1]) {
-            ctx.drawLinearGradient(bgGrad, start: CGPoint(x: 0, y: s), end: CGPoint(x: s, y: 0), options: [])
-        }
-
-        // Subtle deterministic stars
-        ctx.setFillColor(red: 1, green: 1, blue: 1, alpha: 0.85)
-        let starCoords: [(CGFloat, CGFloat, CGFloat)] = [
-            (0.20, 0.80, 0.008), (0.31, 0.85, 0.005), (0.76, 0.82, 0.009),
-            (0.84, 0.72, 0.006), (0.17, 0.28, 0.006), (0.83, 0.24, 0.007),
-            (0.24, 0.65, 0.004), (0.78, 0.38, 0.005)
-        ]
-        for (sx, sy, sr) in starCoords {
-            let r = s * sr
-            ctx.fillEllipse(in: CGRect(x: sx * s - r, y: sy * s - r, width: r * 2, height: r * 2))
-        }
-
-        let center = CGPoint(x: s * 0.5, y: s * 0.5)
-        let globeR = s * 0.29
-
-        // Atmospheric blue halo
-        let haloColors = [
-            CGColor(srgbRed: 0.22, green: 0.62, blue: 1.0, alpha: 0.55),
-            CGColor(srgbRed: 0.12, green: 0.38, blue: 0.95, alpha: 0.0)
-        ] as CFArray
-        if let haloGrad = CGGradient(colorsSpace: colorSpace, colors: haloColors, locations: [0.68, 1.0]) {
-            ctx.drawRadialGradient(haloGrad, startCenter: center, startRadius: globeR * 0.7, endCenter: center, endRadius: globeR * 1.38, options: [])
-        }
-
-        // Crisp stylized Earth sphere with sunlit gradient + subtle longitude/latitude meridian arcs
-        let globeRect = CGRect(x: center.x - globeR, y: center.y - globeR, width: globeR * 2, height: globeR * 2)
-        ctx.saveGState()
-        ctx.addEllipse(in: globeRect)
-        ctx.clip()
-
-        let oceanColors = [
-            CGColor(srgbRed: 0.20, green: 0.62, blue: 0.95, alpha: 1.0),
-            CGColor(srgbRed: 0.05, green: 0.20, blue: 0.48, alpha: 1.0),
-            CGColor(srgbRed: 0.01, green: 0.04, blue: 0.12, alpha: 1.0)
-        ] as CFArray
-        if let oceanGrad = CGGradient(colorsSpace: colorSpace, colors: oceanColors, locations: [0.0, 0.52, 1.0]) {
-            ctx.drawRadialGradient(
-                oceanGrad,
-                startCenter: CGPoint(x: center.x - globeR * 0.35, y: center.y + globeR * 0.35),
-                startRadius: globeR * 0.05,
-                endCenter: CGPoint(x: center.x + globeR * 0.1, y: center.y - globeR * 0.1),
-                endRadius: globeR * 1.25,
-                options: [.drawsAfterEndLocation]
-            )
-        }
-
-        // Abstract continents tint
-        ctx.setFillColor(red: 0.26, green: 0.78, blue: 0.62, alpha: 0.58)
-        ctx.fillEllipse(in: CGRect(x: center.x - globeR * 0.68, y: center.y + globeR * 0.05, width: globeR * 0.62, height: globeR * 0.52))
-        ctx.fillEllipse(in: CGRect(x: center.x - globeR * 0.36, y: center.y - globeR * 0.62, width: globeR * 0.36, height: globeR * 0.58))
-        ctx.fillEllipse(in: CGRect(x: center.x + globeR * 0.18, y: center.y + globeR * 0.08, width: globeR * 0.56, height: globeR * 0.46))
-
-        // Minimalist orbital grid lines
-        ctx.setStrokeColor(red: 1, green: 1, blue: 1, alpha: 0.24)
-        ctx.setLineWidth(max(1.0, s * 0.004))
-        ctx.strokeEllipse(in: CGRect(x: center.x - globeR * 0.48, y: center.y - globeR, width: globeR * 0.96, height: globeR * 2))
-        ctx.strokeEllipse(in: CGRect(x: center.x - globeR, y: center.y - globeR * 0.32, width: globeR * 2, height: globeR * 0.64))
-        ctx.restoreGState()
-
-        // Crisp tilted satellite orbit arc
-        ctx.saveGState()
-        ctx.translateBy(x: center.x, y: center.y)
-        ctx.rotate(by: -0.45)
-        ctx.setStrokeColor(red: 0.85, green: 0.94, blue: 1.0, alpha: 0.65)
-        ctx.setLineWidth(max(1.0, s * 0.0055))
-        ctx.strokeEllipse(in: CGRect(x: -globeR * 1.24, y: -globeR * 0.28, width: globeR * 2.48, height: globeR * 0.56))
-        // Orbiting glint dot
-        let dotR = max(2.0, s * 0.017)
-        ctx.setFillColor(red: 1, green: 1, blue: 1, alpha: 0.98)
-        ctx.fillEllipse(in: CGRect(x: globeR * 0.95 - dotR, y: -globeR * 0.18 - dotR, width: dotR * 2, height: dotR * 2))
-        ctx.restoreGState()
-
-        guard let img = ctx.makeImage() else {
-            throw NSError(domain: "AssetBuilder", code: 61, userInfo: [NSLocalizedDescriptionKey: "Failed icon makeImage"])
-        }
-        return img
+        c.interpolationQuality = .high
+        c.draw(img, in: CGRect(x: 0, y: 0, width: w, height: h))
+        return buf
     }
+
+    let texW = 1024
+    let texH = 512
+    let dayBuf = try extractRGBA(dayImg, w: texW, h: texH)
+    let nightBuf = try extractRGBA(nightImg, w: texW, h: texH)
+
+    // Render crisp 1024x1024 master once, then downsample cleanly for all macOS icon sizes
+    let masterSize = 1024
+    var pixels = [UInt8](repeating: 0, count: masterSize * masterSize * 4)
+
+    let cx = Double(masterSize) * 0.5
+    let cy = Double(masterSize) * 0.5
+    let globeR = Double(masterSize) * 0.305
+
+    // Camera centered over North Atlantic / Western Europe / Americas crescent
+    let camLat = 26.0 * Double.pi / 180.0
+    let camLon = -38.0 * Double.pi / 180.0
+    // Dramatic sunlit top-left crescent with soft night city lights on bottom-right
+    let sunLen = sqrt(0.58 * 0.58 + 0.42 * 0.42 + 0.69 * 0.69)
+    let sun = (x: -0.58 / sunLen, y: -0.42 / sunLen, z: 0.69 / sunLen) // screen coords: y down
+
+    func sampleBilinear(_ buf: [UInt8], u: Double, v: Double) -> (Double, Double, Double) {
+        let fx = ((u.truncatingRemainder(dividingBy: 1.0)) + 1.0).truncatingRemainder(dividingBy: 1.0) * Double(texW - 1)
+        let fy = max(0.0, min(1.0, v)) * Double(texH - 1)
+        let x0 = Int(fx), y0 = Int(fy)
+        let x1 = min(texW - 1, x0 + 1), y1 = min(texH - 1, y0 + 1)
+        let tx = fx - Double(x0), ty = fy - Double(y0)
+        func px(_ x: Int, _ y: Int) -> (Double, Double, Double) {
+            let i = (y * texW + x) * 4
+            return (Double(buf[i]) / 255.0, Double(buf[i + 1]) / 255.0, Double(buf[i + 2]) / 255.0)
+        }
+        let c00 = px(x0, y0), c10 = px(x1, y0), c01 = px(x0, y1), c11 = px(x1, y1)
+        let r = (c00.0 * (1 - tx) + c10.0 * tx) * (1 - ty) + (c01.0 * (1 - tx) + c11.0 * tx) * ty
+        let g = (c00.1 * (1 - tx) + c10.1 * tx) * (1 - ty) + (c01.1 * (1 - tx) + c11.1 * tx) * ty
+        let b = (c00.2 * (1 - tx) + c10.2 * tx) * (1 - ty) + (c01.2 * (1 - tx) + c11.2 * tx) * ty
+        return (r, g, b)
+    }
+
+    for py in 0..<masterSize {
+        let dy = Double(py) - cy
+        for px in 0..<masterSize {
+            let dx = Double(px) - cx
+            let dist = sqrt(dx * dx + dy * dy)
+            let normR = dist / globeR
+
+            // Obsidian-midnight space backdrop with subtle cool zenith tint
+            let bgGrad = Double(py) / Double(masterSize)
+            var r = 0.020 + (1.0 - bgGrad) * 0.018
+            var g = 0.026 + (1.0 - bgGrad) * 0.024
+            var b = 0.048 + (1.0 - bgGrad) * 0.042
+
+            // Smooth outer atmospheric halo (subtle Rayleigh blue fade)
+            if normR >= 0.96 && normR <= 1.38 {
+                let t = max(0.0, (normR - 0.985) / 0.34)
+                let halo = exp(-t * t * 5.2)
+                let sunAlign = max(0.0, (-dx / max(1.0, dist)) * 0.62 + (-dy / max(1.0, dist)) * 0.45 + 0.32)
+                let hAmt = halo * (0.14 + 0.46 * min(1.0, sunAlign))
+                r += 0.22 * hAmt
+                g += 0.56 * hAmt
+                b += 1.00 * hAmt
+            }
+
+            // Anti-aliased ray-traced Earth sphere
+            if normR <= 1.01 {
+                let edgeAlpha = max(0.0, min(1.0, (1.004 - normR) * globeR * 0.5))
+                let sx = dx / globeR
+                let sy = dy / globeR // +down on screen
+                let r2 = sx * sx + sy * sy
+                let sz = r2 < 1.0 ? sqrt(1.0 - r2) : 0.0
+
+                // Rotate screen normal (sx, -sy, sz) by camLat & camLon to geographic (lat, lon)
+                let ny0 = -sy
+                let ry = ny0 * cos(camLat) + sz * sin(camLat)
+                let rz = -ny0 * sin(camLat) + sz * cos(camLat)
+                let lat = asin(max(-1.0, min(1.0, ry)))
+                let lon = atan2(sx, rz) + camLon
+
+                let u = (lon / Double.pi + 1.0) * 0.5
+                let v = 0.5 - lat / Double.pi // v=0 at top (+90N)
+
+                let day = sampleBilinear(dayBuf, u: u, v: v)
+                let night = sampleBilinear(nightBuf, u: u, v: v)
+
+                let ndl = sx * sun.x + sy * sun.y + sz * sun.z
+                let lit = max(0.0, min(1.0, (ndl + 0.16) / 0.42))
+                let smoothLit = lit * lit * (3.0 - 2.0 * lit)
+
+                // Rich NASA color grade + deep night contrast
+                var er = day.0 * (0.04 + 1.12 * smoothLit)
+                var eg = day.1 * (0.05 + 1.12 * smoothLit)
+                var eb = day.2 * (0.09 + 1.10 * smoothLit)
+
+                // Subtle golden city lights on night side
+                let nightMask = pow(max(0.0, 1.0 - smoothLit), 1.6)
+                er += night.0 * 1.15 * nightMask
+                eg += night.1 * 0.90 * nightMask
+                eb += night.2 * 0.55 * nightMask
+
+                // Crisp atmospheric Fresnel rim glow inside sphere edge
+                let rim = pow(max(0.0, 1.0 - sz), 3.3)
+                let rimSun = 0.18 + 0.82 * smoothLit
+                er += 0.24 * rim * rimSun * 0.85
+                eg += 0.58 * rim * rimSun * 0.92
+                eb += 1.00 * rim * rimSun * 1.00
+
+                r = r * (1.0 - edgeAlpha) + min(1.0, er) * edgeAlpha
+                g = g * (1.0 - edgeAlpha) + min(1.0, eg) * edgeAlpha
+                b = b * (1.0 - edgeAlpha) + min(1.0, eb) * edgeAlpha
+            }
+
+            let outIdx = (py * masterSize + px) * 4
+            pixels[outIdx + 0] = UInt8(max(0, min(255, (r * 255.0).rounded())))
+            pixels[outIdx + 1] = UInt8(max(0, min(255, (g * 255.0).rounded())))
+            pixels[outIdx + 2] = UInt8(max(0, min(255, (b * 255.0).rounded())))
+            pixels[outIdx + 3] = 255
+        }
+    }
+
+    // Wrap into macOS squircle with subtle top specular hairline + ultra-minimal front orbital arc
+    guard let sphereProvider = CGDataProvider(data: Data(pixels) as CFData),
+          let sphereCG = CGImage(
+              width: masterSize, height: masterSize, bitsPerComponent: 8, bitsPerPixel: 32,
+              bytesPerRow: masterSize * 4, space: CGColorSpaceCreateDeviceRGB(),
+              bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
+              provider: sphereProvider, decode: nil, shouldInterpolate: true, intent: .defaultIntent
+          ) else {
+        throw NSError(domain: "AssetBuilder", code: 60, userInfo: [NSLocalizedDescriptionKey: "Failed creating master icon"])
+    }
+
+    guard let mCtx = CGContext(
+        data: nil, width: masterSize, height: masterSize,
+        bitsPerComponent: 8, bytesPerRow: masterSize * 4,
+        space: CGColorSpaceCreateDeviceRGB(),
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+    ) else {
+        throw NSError(domain: "AssetBuilder", code: 61, userInfo: [NSLocalizedDescriptionKey: "Failed master CGContext"])
+    }
+    let s = CGFloat(masterSize)
+    let pad = s * 0.095
+    let rect = CGRect(x: pad, y: pad, width: s - pad * 2, height: s - pad * 2)
+    let squircle = CGPath(roundedRect: rect, cornerWidth: s * 0.195, cornerHeight: s * 0.195, transform: nil)
+    mCtx.addPath(squircle)
+    mCtx.clip()
+    mCtx.draw(sphereCG, in: CGRect(x: 0, y: 0, width: s, height: s))
+
+    // Delicate top-to-bottom subtle rim glass stroke
+    mCtx.setStrokeColor(red: 1, green: 1, blue: 1, alpha: 0.14)
+    mCtx.setLineWidth(3.0)
+    mCtx.addPath(squircle)
+    mCtx.strokePath()
+
+    // One ultra-clean tilted orbital hairline + tiny luminous pearl (front half only)
+    mCtx.saveGState()
+    mCtx.translateBy(x: s * 0.5, y: s * 0.5)
+    mCtx.rotate(by: -0.34)
+    let rx = s * 0.365
+    let ry = s * 0.095
+    let arcPath = CGMutablePath()
+    arcPath.addArc(center: .zero, radius: 1.0, startAngle: .pi * 1.05, endAngle: .pi * 1.98, clockwise: false, transform: CGAffineTransform(scaleX: rx, y: ry))
+    mCtx.setStrokeColor(red: 0.88, green: 0.94, blue: 1.0, alpha: 0.42)
+    mCtx.setLineWidth(3.2)
+    mCtx.setLineCap(.round)
+    mCtx.addPath(arcPath)
+    mCtx.strokePath()
+    let moonX = rx * cos(Double.pi * 1.80)
+    let moonY = ry * sin(Double.pi * 1.80)
+    let dotR: CGFloat = 11.5
+    mCtx.setShadow(offset: .zero, blur: 14, color: CGColor(srgbRed: 0.72, green: 0.88, blue: 1.0, alpha: 0.85))
+    mCtx.setFillColor(red: 1, green: 1, blue: 1, alpha: 0.98)
+    mCtx.fillEllipse(in: CGRect(x: moonX - dotR, y: moonY - dotR, width: dotR * 2, height: dotR * 2))
+    mCtx.restoreGState()
+
+    guard let masterIcon = mCtx.makeImage() else {
+        throw NSError(domain: "AssetBuilder", code: 62, userInfo: [NSLocalizedDescriptionKey: "Failed master makeImage"])
+    }
+    try writePNG(masterIcon, to: tmpDir.appendingPathComponent("icon_preview.png"))
 
     let sizes: [(String, Int)] = [
         ("icon_16x16.png", 16), ("icon_16x16@2x.png", 32),
@@ -1044,17 +1134,27 @@ func buildAppIcon() throws {
         ("icon_512x512.png", 512), ("icon_512x512@2x.png", 1024)
     ]
     for (name, px) in sizes {
-        let img = try renderIcon(size: px)
-        try writePNG(img, to: iconsetDir.appendingPathComponent(name))
+        guard let c = CGContext(
+            data: nil, width: px, height: px,
+            bitsPerComponent: 8, bytesPerRow: px * 4,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { continue }
+        c.interpolationQuality = .high
+        c.draw(masterIcon, in: CGRect(x: 0, y: 0, width: px, height: px))
+        if let resized = c.makeImage() {
+            try writePNG(resized, to: iconsetDir.appendingPathComponent(name))
+        }
     }
 
+    try? fm.removeItem(at: icnsURL)
     let proc = Process()
     proc.executableURL = URL(fileURLWithPath: "/usr/bin/iconutil")
     proc.arguments = ["-c", "icns", iconsetDir.path, "-o", icnsURL.path]
     try proc.run()
     proc.waitUntilExit()
     guard proc.terminationStatus == 0 else {
-        throw NSError(domain: "AssetBuilder", code: 62, userInfo: [NSLocalizedDescriptionKey: "iconutil failed"])
+        throw NSError(domain: "AssetBuilder", code: 63, userInfo: [NSLocalizedDescriptionKey: "iconutil failed"])
     }
     log("AppIcon.icns ready.")
 }
@@ -1087,7 +1187,7 @@ do {
     try buildCountriesAndBorders()
     try buildTimeZones()
     try buildCelestialCatalog()
-    try buildAppIcon()
+    try buildAppIcon(force: CommandLine.arguments.contains("--rebuild-icon"))
     try writeManifest()
     log("All assets prepared successfully.")
 } catch {
