@@ -18,15 +18,19 @@
   <img src="https://img.shields.io/badge/Version-1.0.0-007AFF?style=flat-square" alt="Version 1.0.0" />
 </p>
 
+<p align="center">
+  <img src="docs/screenshot.png" width="100%" alt="Planet Earth app screenshot" />
+</p>
+
 ## Features
 
-- **4K Interactive Earth** — Orbit, pan, and zoom a NASA Blue Marble globe with real-time day/night lighting, city lights, atmosphere, and 195 UN countries.
-- **Solar System Explorer** — Browse the Sun, all 8 planets (including Saturn's rings), and 14 major moons.
-- **Live & Scientific Overlays** — Toggle borders, terrain, live weather, time zones, world wonders & planetary sites, NASA missions, constellations, and a 24-hour sun scrubber.
-- **6 Map Projections** — Smoothly morph between 3D Globe, Mercator, Robinson, Mollweide, Equirectangular, and Azimuthal Equidistant.
-- **Distance & Measurement** — Compare geodesic vs. rhumb-line routes, flight times, elevation profiles, and spherical area on any planet.
-- **Geography Quizzes** — Practice finding countries, naming highlighted regions, or solving progressive clues across world, continent, and wonder filters.
-- **Hidden Easter Egg** — Press `⌥⇧X` (or search `"SpaceX"`) to explore animated launch/landing diagrams and a scaled rocket fleet lineup.
+- 🌍 **4K Interactive Earth** — Orbit, pan, and zoom a NASA Blue Marble globe with real-time day/night lighting, city lights, atmosphere, and 195 UN countries.
+- 🪐 **Solar System Explorer** — Browse the Sun, all 8 planets (including Saturn's rings), and 14 major moons.
+- 🌦️ **Live & Scientific Overlays** — Toggle borders, terrain, live weather, time zones, world wonders & planetary sites, NASA missions, constellations, and a 24-hour sun scrubber.
+- 🗺️ **6 Map Projections** — Smoothly morph between 3D Globe, Mercator, Robinson, Mollweide, Equirectangular, and Azimuthal Equidistant.
+- 📏 **Distance & Measurement** — Compare geodesic vs. rhumb-line routes, flight times, elevation profiles, and spherical area on any planet.
+- 🧠 **Geography Quizzes** — Practice finding countries, naming highlighted regions, or solving progressive clues across world, continent, and wonder filters.
+- 🚀 **Hidden Easter Egg** — Press `⌥⇧X` (or search `"SpaceX"`) to explore animated launch/landing diagrams and a scaled rocket fleet lineup.
 
 ## Quick Start
 
