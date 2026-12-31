@@ -84,6 +84,10 @@ struct SpaceXRocket3DView: NSViewRepresentable {
             isolatedPartID: isolatedPartID
         )
     }
+
+    static func dismantleNSView(_ nsView: InteractiveRocketSCNView, coordinator: ()) {
+        nsView.stopAnimationLoop()
+    }
 }
 
 // MARK: - Interactive 3D SceneKit Viewport
@@ -219,10 +223,14 @@ final class InteractiveRocketSCNView: SCNView {
             rebuildScene(for: rocket, scaleMode: scaleCompareMode, initialExplode: explodeAmount)
         }
 
+        let selectedChanged = (self.selectedPartID != selectedPartID)
         self.selectedPartID = selectedPartID
 
+        let clampedExplode = max(0, min(1, explodeAmount))
+        let explodeChanged = abs(self.targetExplode - clampedExplode) > 0.0005
+
         // Smoothly re-center orientation when crossing between assembled and exploded showcase
-        let explodeSide = explodeAmount >= 0.55
+        let explodeSide = clampedExplode >= 0.55
         if !needsRebuild && !scaleCompareMode && explodeSide != lastReportedExplodeSide {
             lastReportedExplodeSide = explodeSide
             if explodeSide {
@@ -235,10 +243,11 @@ final class InteractiveRocketSCNView: SCNView {
                 targetZoom = 1.0
             }
         }
-        self.targetExplode = max(0, min(1, explodeAmount))
+        self.targetExplode = clampedExplode
 
         // Handle isolation state change
-        if self.isolatedPartID != isolatedPartID {
+        let isolateChanged = (self.isolatedPartID != isolatedPartID)
+        if isolateChanged {
             self.isolatedPartID = isolatedPartID
             if let iso = isolatedPartID {
                 activeIsolatedTrackID = iso
@@ -252,8 +261,12 @@ final class InteractiveRocketSCNView: SCNView {
             }
         }
 
-        applySelectionHighlights()
-        kickAnimationLoop()
+        if needsRebuild || selectedChanged {
+            applySelectionHighlights()
+        }
+        if needsRebuild || explodeChanged || isolateChanged {
+            kickAnimationLoop()
+        }
     }
 
     private func rebuildScene(for rocket: SpaceXRocket, scaleMode: Bool, initialExplode: Float) {
@@ -494,16 +507,20 @@ final class InteractiveRocketSCNView: SCNView {
     private func kickAnimationLoop() {
         guard animTimer == nil else { return }
         lastTickTime = CACurrentMediaTime()
-        let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
-            Task { @MainActor in
-                self?.tickFrame()
+        let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] timer in
+            guard let self else {
+                timer.invalidate()
+                return
+            }
+            MainActor.assumeIsolated {
+                self.tickFrame()
             }
         }
         RunLoop.main.add(timer, forMode: .common)
         animTimer = timer
     }
 
-    private func stopAnimationLoop() {
+    func stopAnimationLoop() {
         animTimer?.invalidate()
         animTimer = nil
     }

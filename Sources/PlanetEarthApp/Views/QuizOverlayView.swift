@@ -72,7 +72,7 @@ struct QuizOverlayView: View {
 
             case .nameHighlighted:
                 HStack {
-                    Text("Name the highlighted country:")
+                    Text("Name the highlighted \(eng.region == .wonders ? "wonder" : "country"):")
                         .font(.system(size: 12, weight: .medium))
                     Spacer()
                     Picker("", selection: $vm.quizAnswerStyle) {
@@ -155,7 +155,7 @@ struct QuizOverlayView: View {
                 }
             } else {
                 HStack(spacing: 8) {
-                    TextField("Type country name…", text: $vm.quizTypedAnswer)
+                    TextField("Type \(eng.region == .wonders ? "wonder" : "country") name…", text: $vm.quizTypedAnswer)
                         .textFieldStyle(.roundedBorder)
                         .onSubmit { vm.submitQuizTyped() }
                     Button("Submit") { vm.submitQuizTyped() }

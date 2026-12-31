@@ -444,7 +444,7 @@ final class RocketPartRig {
     let arcOffset: SIMD3<Float>
     let labelOffsetY: Float
     let subParts: [SubPartMotion]
-    let highlightMaterials: [SCNMaterial]
+    let highlightMaterials: [(material: SCNMaterial, baseEmission: Any?)]
 
     init(
         id: String,
@@ -478,17 +478,21 @@ final class RocketPartRig {
         self.subParts = subParts
 
         // Tag entire subtree with partID and clone materials so selection/hover highlighting is isolated per part
-        var cloned: [SCNMaterial] = []
+        var cloned: [(material: SCNMaterial, baseEmission: Any?)] = []
         Self.tagAndCloneMaterials(node: rootNode, partID: id, collector: &cloned)
         self.highlightMaterials = cloned
     }
 
-    private static func tagAndCloneMaterials(node: SCNNode, partID: String, collector: inout [SCNMaterial]) {
+    private static func tagAndCloneMaterials(
+        node: SCNNode,
+        partID: String,
+        collector: inout [(material: SCNMaterial, baseEmission: Any?)]
+    ) {
         node.name = "part:\(partID)"
         if let geom = node.geometry, !geom.materials.isEmpty {
             let copies = geom.materials.map { mat -> SCNMaterial in
                 let c = mat.copy() as! SCNMaterial
-                collector.append(c)
+                collector.append((material: c, baseEmission: c.emission.contents))
                 return c
             }
             geom.materials = copies
@@ -499,16 +503,16 @@ final class RocketPartRig {
     }
 
     func applyVisualState(isSelected: Bool, isHovered: Bool) {
-        let tint: NSColor
+        let overrideTint: NSColor?
         if isSelected {
-            tint = NSColor(calibratedRed: 0.16, green: 0.34, blue: 0.62, alpha: 1)
+            overrideTint = NSColor(calibratedRed: 0.16, green: 0.34, blue: 0.62, alpha: 1)
         } else if isHovered {
-            tint = NSColor(calibratedRed: 0.10, green: 0.16, blue: 0.28, alpha: 1)
+            overrideTint = NSColor(calibratedRed: 0.10, green: 0.16, blue: 0.28, alpha: 1)
         } else {
-            tint = .black
+            overrideTint = nil
         }
-        for mat in highlightMaterials {
-            mat.emission.contents = tint
+        for entry in highlightMaterials {
+            entry.material.emission.contents = overrideTint ?? entry.baseEmission ?? NSColor.black
         }
     }
 }

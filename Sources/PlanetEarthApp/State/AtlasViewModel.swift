@@ -56,6 +56,15 @@ public final class AtlasViewModel {
     public var activeSpaceXRocket: SpaceXRocket = SpaceXCatalog.rocket(id: .starship)
     public var isSolarPlaying: Bool = false
     private var solarPlayTask: Task<Void, Never>?
+    private var weatherTask: Task<Void, Never>?
+    private var capitalWeatherTask: Task<Void, Never>?
+    private var elevationTask: Task<Void, Never>?
+    private var routeElevationTask: Task<Void, Never>?
+
+    public var shouldHideWonderLabels: Bool {
+        guard case .quiz(let qm) = mode, qm != .locateOnGlobe, quizRegion == .wonders else { return false }
+        return quizEngine?.isQuestionResolved != true
+    }
 
     public enum SpaceXPanelTab: String, CaseIterable, Identifiable {
         case flightProfile = "Flight Profile"
@@ -86,6 +95,10 @@ public final class AtlasViewModel {
     // MARK: - Body & Projection Switching
 
     public func enterSolarSystemView() {
+        stopSolarPlayback()
+        showSolarScrubber = false
+        capitalWeatherTask?.cancel()
+        capitalWeatherTask = nil
         isSolarSystemView = true
         mode = .explore
         quizEngine = nil
@@ -142,7 +155,10 @@ public final class AtlasViewModel {
         // Clear Earth-only measure/quiz state when leaving Earth
         if !body.isEarth {
             if case .quiz = mode { mode = .explore; quizEngine = nil }
+            if case .measure(.elevation) = mode { mode = .measure(.distanceFlight) }
             clearMeasurements()
+            capitalWeatherTask?.cancel()
+            capitalWeatherTask = nil
             selectedCapitalWeather = nil
             renderer.selectedCountryID = 0
             renderer.hoveredCountryID = 0
@@ -175,7 +191,7 @@ public final class AtlasViewModel {
                 // Keep globe clean until user clicks or chooses a preset
             }
         case .quiz(let qm):
-            if !activeBody.isEarth { switchBody(SolarSystemCatalog.earth) }
+            if isSolarSystemView || !activeBody.isEarth { switchBody(SolarSystemCatalog.earth) }
             quizMode = qm
             startQuiz()
         }
@@ -215,6 +231,8 @@ public final class AtlasViewModel {
         if overlays.weather {
             refreshGlobalWeather()
         } else {
+            weatherTask?.cancel()
+            weatherTask = nil
             weatherStatus = .idle
         }
     }
@@ -420,7 +438,11 @@ public final class AtlasViewModel {
             }
 
             // Wonders / Planetary Landmarks
-            let landmark = overlays.wonders
+            let isWondersQuiz: Bool = {
+                if case .quiz = mode, quizRegion == .wonders { return true }
+                return false
+            }()
+            let landmark = (overlays.wonders || isWondersQuiz)
                 ? BodyHitTest.hitLandmark(at: gp, landmarks: LandmarkCatalog.landmarks(for: activeBody.id), thresholdDeg: 2.8)
                 : nil
 
@@ -541,7 +563,7 @@ public final class AtlasViewModel {
     }
 
     public func selectFlightPreset(_ preset: FlightPreset) {
-        if !activeBody.isEarth { switchBody(SolarSystemCatalog.earth) }
+        if isSolarSystemView || !activeBody.isEarth { switchBody(SolarSystemCatalog.earth) }
         mode = .measure(.distanceFlight)
         measureWaypoints = [preset.start, preset.end]
         renderer.azimuthalOrigin = preset.start
@@ -550,6 +572,10 @@ public final class AtlasViewModel {
     }
 
     public func clearMeasurements() {
+        elevationTask?.cancel()
+        elevationTask = nil
+        routeElevationTask?.cancel()
+        routeElevationTask = nil
         measureWaypoints = []
         activeRoute = nil
         elevationSamples = []
@@ -565,6 +591,8 @@ public final class AtlasViewModel {
         switch tool {
         case .distanceFlight:
             if measureWaypoints.count >= 2 {
+                routeElevationTask?.cancel()
+                routeElevationTask = nil
                 measureWaypoints = [point]
                 activeRoute = nil
                 elevationSamples = []
@@ -594,14 +622,17 @@ public final class AtlasViewModel {
                 areaPerimeterKm = perim
             }
         case .elevation:
+            elevationTask?.cancel()
+            elevationTask = nil
             measureWaypoints = [point]
             renderer.measureWaypoints = measureWaypoints
             let offline = activeBody.isEarth ? repository.hitTest.elevationMeters(at: point) : 0
             lastClickedElevation = (point, offline, false)
             if activeBody.isEarth {
-                Task { [weak self] in
+                elevationTask = Task { [weak self] in
                     guard let self else { return }
-                    if let precise = await self.weatherService.fetchPreciseElevations(points: [point])?.first {
+                    if let precise = await self.weatherService.fetchPreciseElevations(points: [point])?.first,
+                       !Task.isCancelled {
                         self.lastClickedElevation = (point, precise, true)
                     }
                 }
@@ -619,27 +650,31 @@ public final class AtlasViewModel {
         renderer.activeRoute = route
         renderer.measureWaypoints = measureWaypoints
 
-        // Sample 24 elevation points immediately from offline DEM, then refine via Open-Meteo 90m DEM when online
-        let pts = (0..<24).map { idx -> GeoPoint in
-            let rIdx = Int(Double(idx) / 23.0 * Double(route.geodesicPoints.count - 1))
-            return route.geodesicPoints[rIdx]
-        }
-        let offlineSamples = pts.enumerated().map { idx, pt in
-            ElevationSample(
-                distanceKm: route.greatCircleKm * (Double(idx) / 23.0),
-                elevationMeters: activeBody.isEarth ? repository.hitTest.elevationMeters(at: pt) : 0
-            )
-        }
-        elevationSamples = offlineSamples
+        routeElevationTask?.cancel()
+        routeElevationTask = nil
         if activeBody.isEarth {
-            Task { [weak self] in
+            // Sample 24 elevation points immediately from offline DEM, then refine via Open-Meteo 90m DEM when online
+            let pts = (0..<24).map { idx -> GeoPoint in
+                let rIdx = Int(Double(idx) / 23.0 * Double(route.geodesicPoints.count - 1))
+                return route.geodesicPoints[rIdx]
+            }
+            elevationSamples = pts.enumerated().map { idx, pt in
+                ElevationSample(
+                    distanceKm: route.greatCircleKm * (Double(idx) / 23.0),
+                    elevationMeters: repository.hitTest.elevationMeters(at: pt)
+                )
+            }
+            routeElevationTask = Task { [weak self] in
                 guard let self else { return }
-                if let precise = await self.weatherService.fetchPreciseElevations(points: pts), precise.count == pts.count {
+                if let precise = await self.weatherService.fetchPreciseElevations(points: pts),
+                   !Task.isCancelled, precise.count == pts.count {
                     self.elevationSamples = zip(pts.indices, precise).map { idx, elev in
                         ElevationSample(distanceKm: route.greatCircleKm * (Double(idx) / 23.0), elevationMeters: elev)
                     }
                 }
             }
+        } else {
+            elevationSamples = []
         }
     }
 
@@ -648,7 +683,7 @@ public final class AtlasViewModel {
     public func startQuiz(region: QuizRegion? = nil, mode: QuizMode? = nil) {
         if let r = region { quizRegion = r }
         if let m = mode { quizMode = m }
-        if !activeBody.isEarth { switchBody(SolarSystemCatalog.earth) }
+        if isSolarSystemView || !activeBody.isEarth { switchBody(SolarSystemCatalog.earth) }
         quizEngine = QuizEngine(mode: quizMode, region: quizRegion, countries: repository.countries)
         quizTypedAnswer = ""
         renderer.quizCorrectCountryID = 0
@@ -710,19 +745,28 @@ public final class AtlasViewModel {
     }
 
     private func applyQuizFeedbackVisual(_ fb: QuizFeedback, target: QuizTarget?) {
+        guard let target else { return }
         switch fb {
         case .correct:
-            if case .country(let c) = target {
+            switch target {
+            case .country(let c):
                 renderer.quizCorrectCountryID = c.id
                 renderer.quizWrongCountryID = 0
                 progress.discoveredCountryISOs.insert(c.isoA3)
                 saveProgress()
-                renderer.flyTo(point: GeoPoint(lat: c.centroidLat, lon: c.centroidLon))
+                renderer.flyTo(point: target.coordinate)
+            case .wonder(let w):
+                progress.visitedLandmarkIDs.insert(w.id)
+                saveProgress()
+                renderer.flyTo(point: target.coordinate, distance: 1.95)
             }
         case .revealed:
-            if case .country(let c) = target {
+            switch target {
+            case .country(let c):
                 renderer.quizCorrectCountryID = c.id
-                renderer.flyTo(point: GeoPoint(lat: c.centroidLat, lon: c.centroidLon))
+                renderer.flyTo(point: target.coordinate)
+            case .wonder:
+                renderer.flyTo(point: target.coordinate, distance: 1.95)
             }
         case .retry:
             break
@@ -777,7 +821,7 @@ public final class AtlasViewModel {
         renderer.activeSpaceXMission = mission
         overlays.spaceXEasterEgg = true
         renderer.overlays = overlays
-        if activeBody.id != mission.bodyID {
+        if isSolarSystemView || activeBody.id != mission.bodyID {
             switchBody(SolarSystemCatalog.body(id: mission.bodyID))
         }
         renderer.flyTo(point: mission.isMarsEDL ? mission.boosterLandCoord : mission.launchCoord, distance: mission.isMarsEDL ? 2.8 : 2.35)
@@ -792,12 +836,14 @@ public final class AtlasViewModel {
     // MARK: - Live Weather Sync
 
     public func refreshGlobalWeather() {
+        weatherTask?.cancel()
         weatherStatus = .loading
-        Task { [weak self] in
+        weatherTask = Task { [weak self] in
             guard let self else { return }
             async let precip = self.weatherService.fetchGlobalPrecipitationPNG()
             async let grid = self.weatherService.fetchGlobalWeatherGrid()
             let (precipRes, gridRes) = await (precip, grid)
+            guard !Task.isCancelled else { return }
             self.renderer.updateWeatherGrid(gridRes)
             if let p = precipRes {
                 self.renderer.updateWeatherPrecip(pngData: p.data)
@@ -811,10 +857,12 @@ public final class AtlasViewModel {
     }
 
     private func fetchCapitalWeather(for country: Country) {
+        capitalWeatherTask?.cancel()
         selectedCapitalWeather = nil
-        Task { [weak self] in
+        capitalWeatherTask = Task { [weak self] in
             guard let self else { return }
             let cw = await self.weatherService.fetchCapitalWeather(countryISO: country.isoA3, lat: country.capitalLat, lon: country.capitalLon)
+            guard !Task.isCancelled else { return }
             if case .country(let current) = self.selection, current.isoA3 == country.isoA3 {
                 self.selectedCapitalWeather = cw
             }

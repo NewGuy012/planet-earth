@@ -5,6 +5,10 @@ struct MeasureOverlayView: View {
     @Bindable var vm: AtlasViewModel
     let tool: MeasurementTool
 
+    private var availableTools: [MeasurementTool] {
+        vm.activeBody.isEarth ? MeasurementTool.allCases : [.distanceFlight, .area]
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
@@ -12,12 +16,12 @@ struct MeasureOverlayView: View {
                     get: { tool },
                     set: { vm.setMode(.measure($0)); vm.clearMeasurements() }
                 )) {
-                    ForEach(MeasurementTool.allCases) { t in
+                    ForEach(availableTools) { t in
                         Label(t.title, systemImage: t.systemImage).tag(t)
                     }
                 }
                 .pickerStyle(.segmented)
-                .frame(width: 340)
+                .frame(width: vm.activeBody.isEarth ? 340 : 240)
 
                 Spacer()
 
@@ -45,24 +49,28 @@ struct MeasureOverlayView: View {
 
     @ViewBuilder
     private var distanceContent: some View {
-        HStack(spacing: 6) {
-            Text("Presets:")
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(.secondary)
-            ForEach(FlightPreset.presets) { preset in
-                Button(preset.label) {
-                    vm.selectFlightPreset(preset)
+        if vm.activeBody.isEarth || (vm.activeRoute != nil && vm.activeBody.supportsFlatProjections) {
+            HStack(spacing: 6) {
+                if vm.activeBody.isEarth {
+                    Text("Presets:")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                    ForEach(FlightPreset.presets) { preset in
+                        Button(preset.label) {
+                            vm.selectFlightPreset(preset)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
+                        .tint(.cyan)
+                    }
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.mini)
-                .tint(.cyan)
-            }
-            Spacer()
-            if vm.activeRoute != nil {
-                Button("Compare Mercator") { vm.setProjection(.mercator) }
-                    .buttonStyle(.plain)
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(.orange)
+                Spacer()
+                if vm.activeRoute != nil && vm.activeBody.supportsFlatProjections {
+                    Button("Compare Mercator") { vm.setProjection(.mercator) }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(.orange)
+                }
             }
         }
 
@@ -94,12 +102,16 @@ struct MeasureOverlayView: View {
                 }
             }
 
-            if vm.elevationSamples.count >= 2 {
+            if vm.activeBody.isEarth && vm.elevationSamples.count >= 2 {
                 ElevationSparkline(samples: vm.elevationSamples)
                     .frame(height: 44)
             }
         } else {
-            Text("Click two points on \(vm.activeBody.name) (or pick a flight preset above) to compare great-circle distance, rhumb line, flight times, and elevation.")
+            Text(
+                vm.activeBody.isEarth
+                    ? "Click two points on \(vm.activeBody.name) (or pick a flight preset above) to compare great-circle distance, rhumb line, flight times, and elevation."
+                    : "Click two points on \(vm.activeBody.name) to compare great-circle distance and rhumb line."
+            )
                 .font(.system(size: 11.5))
                 .foregroundStyle(.secondary)
         }

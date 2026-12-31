@@ -498,6 +498,16 @@ struct SolarScrubberPopover: View {
     @Bindable var vm: AtlasViewModel
     @State private var offsetHours: Double = 0
 
+    private var sliderBinding: Binding<Double> {
+        Binding(
+            get: { offsetHours },
+            set: { newValue in
+                offsetHours = newValue
+                vm.setSolarOffsetHours(newValue)
+            }
+        )
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
@@ -509,9 +519,7 @@ struct SolarScrubberPopover: View {
                 Text((vm.overlays.solarTimeOverride ?? .now).formatted(date: .abbreviated, time: .shortened))
                     .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
             }
-            Slider(value: $offsetHours, in: -12...12, step: 0.25) { _ in
-                vm.setSolarOffsetHours(offsetHours)
-            }
+            Slider(value: sliderBinding, in: -12...12, step: 0.25)
             HStack(spacing: 8) {
                 Button(vm.isSolarPlaying ? "Pause" : "Play 24h") {
                     vm.toggleSolarPlayback()
@@ -526,6 +534,14 @@ struct SolarScrubberPopover: View {
         }
         .padding(14)
         .frame(width: 260)
+        .onAppear {
+            if let override = vm.overlays.solarTimeOverride {
+                let hours = override.timeIntervalSinceNow / 3600.0
+                offsetHours = min(12, max(-12, (hours * 4).rounded() / 4))
+            } else {
+                offsetHours = 0
+            }
+        }
     }
 }
 
@@ -534,7 +550,7 @@ struct HoverStatusPill: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if vm.overlays.weather && vm.activeBody.capabilities.contains(.weather) {
+            if !vm.isSolarSystemView && vm.overlays.weather && vm.activeBody.capabilities.contains(.weather) {
                 HStack(spacing: 6) {
                     Circle()
                         .fill(weatherDotColor)
@@ -606,24 +622,25 @@ struct ProjectedMarkersOverlay: View {
             .help(m.label)
 
         case .landmark(let lm):
+            let showLabel = !vm.shouldHideWonderLabels && (vm.renderer.distance < 2.15 || !vm.activeBody.isEarth)
             Button { vm.selectMarker(m) } label: {
                 HStack(spacing: 3) {
                     Image(systemName: lm.era.markerIcon)
                         .font(.system(size: 8.5))
                         .foregroundStyle(lm.era.markerColor)
-                    if vm.renderer.distance < 2.15 || !vm.activeBody.isEarth {
+                    if showLabel {
                         Text(lm.name.components(separatedBy: " (").first ?? lm.name)
                             .font(.system(size: 9, weight: .semibold))
                             .foregroundStyle(.white.opacity(0.92))
                             .lineLimit(1)
                     }
                 }
-                .padding(.horizontal, vm.renderer.distance < 2.15 || !vm.activeBody.isEarth ? 5 : 3.5)
-                .padding(.vertical, vm.renderer.distance < 2.15 || !vm.activeBody.isEarth ? 2 : 3.5)
+                .padding(.horizontal, showLabel ? 5 : 3.5)
+                .padding(.vertical, showLabel ? 2 : 3.5)
                 .background(.black.opacity(0.62), in: Capsule())
             }
             .buttonStyle(.plain)
-            .help(lm.name)
+            .help(vm.shouldHideWonderLabels ? "Mystery Wonder" : lm.name)
 
         case .moon(let moon):
             // Non-hit-tested hover callout so the underlying 3D moon keeps hover/click tracking without flicker
