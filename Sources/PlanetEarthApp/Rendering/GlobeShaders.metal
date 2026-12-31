@@ -301,8 +301,8 @@ fragment float4 bodyFragment(
     float dayNightOn = u.solarDir.w;
     float ndl = dot(N, L);
     float lightFactor = mix(1.0, smoothstep(-0.18, 0.24, ndl), dayNightOn);
-    // Keep subtle ambient glow on night side so Earth continents stay readable in space
-    float ambient = dayNightOn > 0.5 ? (u.shaderStyle.x == 0 ? 0.14 : 0.08) : 1.0;
+    // Keep subtle ambient glow on night side so Earth continents stay readable without washing out city lights
+    float ambient = dayNightOn > 0.5 ? (u.shaderStyle.x == 0 ? 0.065 : 0.06) : 1.0;
     float3 lit = albedo * reliefShade * mix(ambient, 1.08, lightFactor);
 
     // Subtle twilight scattering along dusk/dawn terminator band

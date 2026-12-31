@@ -95,8 +95,8 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
 
     // Camera & Animation State
     public var yaw: Float = -0.35
-    public var pitch: Float = 0.36
-    public var distance: Float = 3.15
+    public var pitch: Float = 0.32
+    public var distance: Float = 3.55
     private var targetYaw: Float?
     private var targetPitch: Float?
     private var targetDistance: Float?
@@ -252,12 +252,19 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
         self.timezoneLineBuffer = dev.makeBuffer(bytes: repository.timezoneSegments, length: repository.timezoneSegments.count * 4, options: .storageModeShared)!
         self.timezoneVertexCount = repository.timezoneSegments.count / 2
 
-        // Build stars buffer (r = 45 celestial sphere)
-        struct StarVert { var pos: SIMD3<Float>; var pad0: Float = 0; var colorSize: SIMD4<Float>; var phase: Float; var pad1: Float = 0; var pad2: Float = 0; var pad3: Float = 0 }
+        // Build stars buffer (r = 45 celestial sphere) — SIMD3<Float> already pads to 16 bytes
+        struct StarVert {
+            var pos: SIMD3<Float>       // offset 0 (stride 16)
+            var colorSize: SIMD4<Float> // offset 16 (stride 16)
+            var phase: Float            // offset 32 (total stride 48)
+        }
+        precondition(MemoryLayout<StarVert>.stride == 48, "StarVert stride must match starVD (48)")
+        precondition(MemoryLayout<StarVert>.offset(of: \.colorSize) == 16)
+        precondition(MemoryLayout<StarVert>.offset(of: \.phase) == 32)
         let starVerts: [StarVert] = repository.stars.enumerated().map { idx, s in
             let p = SphereMath.raDecToUnitXYZ(raDeg: Double(s.raDeg), decDeg: Double(s.decDeg)) * 45.0
             let rgb = s.rgbColor
-            let size = max(1.4, Float(6.2 - Double(s.mag)) * 0.95)
+            let size = max(1.6, Float(6.2 - Double(s.mag)) * 1.15)
             return StarVert(pos: p, colorSize: SIMD4(rgb.x, rgb.y, rgb.z, size), phase: Float(idx) * 1.37)
         }
         self.starBuffer = dev.makeBuffer(bytes: starVerts, length: starVerts.count * MemoryLayout<StarVert>.stride, options: .storageModeShared)!
@@ -282,6 +289,12 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
         self.weatherGridTex = Self.makeRGBA8Texture(device: dev, bytes: offlineGrid.rgbaBytes, width: offlineGrid.width, height: offlineGrid.height)
 
         super.init()
+        // Frame initial view cleanly across the solar terminator so both sunlit Earth & city lights gleam
+        let initSun = SphereMath.solarSubpointDirection(for: .now, axialTiltDeg: SolarSystemCatalog.earth.axialTiltDeg)
+        let initSunGeo = SphereMath.unitXYZToLatLon(initSun)
+        self.yaw = Float((initSunGeo.lon + 48.0) * SphereMath.degToRad)
+        self.pitch = 0.34
+        self.distance = 3.55
         preloadTexture(named: "earth_day")
         preloadTexture(named: "earth_night")
         preloadTexture(named: "earth_terrain")
@@ -307,9 +320,15 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
         panX = 0; panY = 0
         velocityYaw = 0; velocityPitch = 0
         if projection == .globe3D {
-            targetYaw = -0.35
-            targetPitch = 0.36
-            targetDistance = activeBody.hasRings ? 4.35 : 3.15
+            let sun = SphereMath.solarSubpointDirection(
+                for: overlays.solarTimeOverride ?? .now,
+                axialTiltDeg: activeBody.axialTiltDeg,
+                rotationPeriodHours: activeBody.rotationPeriodHours
+            )
+            let sunLon = SphereMath.unitXYZToLatLon(sun).lon
+            targetYaw = Float((sunLon + 48.0) * SphereMath.degToRad)
+            targetPitch = 0.34
+            targetDistance = activeBody.hasRings ? 4.45 : 3.55
         } else {
             targetDistance = 4.2
         }
@@ -769,18 +788,19 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
     // MARK: - Dynamic GPU Buffer Builders
 
     private struct WorldLineVert {
-        var pos: SIMD3<Float>
-        var pad: Float = 0
-        var color: SIMD4<Float>
+        var pos: SIMD3<Float>   // offset 0 (SIMD3 stride = 16)
+        var color: SIMD4<Float> // offset 16 (total stride = 32)
     }
 
     private func rebuildDynamicBuffers(timeSec: Double) {
+        precondition(MemoryLayout<WorldLineVert>.stride == 32, "WorldLineVert stride must match worldLineVD (32)")
+        precondition(MemoryLayout<WorldLineVert>.offset(of: \.color) == 16)
         // 1. Constellations
         if overlays.constellations {
             var verts: [WorldLineVert] = []
             for c in repository.constellations {
                 let highlighted = (c.id == selectedConstellationID || c.id == hoveredConstellationID)
-                let col = highlighted ? SIMD4<Float>(1.0, 0.85, 0.45, 0.92) : SIMD4<Float>(0.68, 0.82, 1.0, 0.24)
+                let col = highlighted ? SIMD4<Float>(1.0, 0.85, 0.45, 0.92) : SIMD4<Float>(0.68, 0.82, 1.0, 0.17)
                 let segs = c.segments
                 var i = 0
                 while i + 3 < segs.count {

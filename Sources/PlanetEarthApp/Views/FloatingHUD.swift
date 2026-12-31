@@ -346,18 +346,19 @@ struct ProjectedMarkersOverlay: View {
                     Image(systemName: lm.era == .ancient ? "sparkle" : (lm.era == .modern ? "diamond.fill" : "mappin.circle.fill"))
                         .font(.system(size: 8.5))
                         .foregroundStyle(lm.era == .ancient ? .yellow : (lm.era == .modern ? .mint : .orange))
-                    if vm.renderer.distance < 3.4 || !vm.activeBody.isEarth {
+                    if vm.renderer.distance < 2.15 || !vm.activeBody.isEarth {
                         Text(lm.name.components(separatedBy: " (").first ?? lm.name)
                             .font(.system(size: 9, weight: .semibold))
                             .foregroundStyle(.white.opacity(0.92))
                             .lineLimit(1)
                     }
                 }
-                .padding(.horizontal, 5)
-                .padding(.vertical, 2)
-                .background(.black.opacity(0.55), in: Capsule())
+                .padding(.horizontal, vm.renderer.distance < 2.15 || !vm.activeBody.isEarth ? 5 : 3.5)
+                .padding(.vertical, vm.renderer.distance < 2.15 || !vm.activeBody.isEarth ? 2 : 3.5)
+                .background(.black.opacity(0.62), in: Capsule())
             }
             .buttonStyle(.plain)
+            .help(lm.name)
 
         case .moon(let moon):
             Button { vm.selectMarker(m) } label: {
