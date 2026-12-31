@@ -50,7 +50,7 @@ public final class AtlasViewModel {
     public var showSpaceX: Bool = false
     public var spaceXTab: SpaceXPanelTab = .flightProfile
     public var activeSpaceXMission: SpaceXMission = SpaceXCatalog.missions[0]
-    public var activeSpaceXRocket: SpaceXRocket = SpaceXCatalog.rockets[1]
+    public var activeSpaceXRocket: SpaceXRocket = SpaceXCatalog.rocket(id: .starship)
     public var isSolarPlaying: Bool = false
     private var solarPlayTask: Task<Void, Never>?
 
@@ -622,19 +622,24 @@ public final class AtlasViewModel {
         overlays.spaceXEasterEgg = true
         spaceXTab = tab
         if let mid = missionID {
-            selectSpaceXMission(SpaceXCatalog.mission(id: mid))
-        } else if let rid = rocketID {
+            selectSpaceXMission(SpaceXCatalog.mission(id: mid), updateRocket: rocketID == nil)
+        }
+        if let rid = rocketID {
             let r = SpaceXCatalog.rocket(id: rid)
             activeSpaceXRocket = r
-            selectSpaceXMission(SpaceXCatalog.mission(id: r.linkedMissionID))
+            if missionID == nil {
+                selectSpaceXMission(SpaceXCatalog.mission(id: r.linkedMissionID), updateRocket: false)
+            }
         }
         showSpaceX = true
         syncOverlays()
     }
 
-    public func selectSpaceXMission(_ mission: SpaceXMission) {
+    public func selectSpaceXMission(_ mission: SpaceXMission, updateRocket: Bool = false) {
         activeSpaceXMission = mission
-        activeSpaceXRocket = SpaceXCatalog.rocket(id: mission.linkedRocketID)
+        if updateRocket {
+            activeSpaceXRocket = SpaceXCatalog.rocket(id: mission.linkedRocketID)
+        }
         renderer.activeSpaceXMission = mission
         overlays.spaceXEasterEgg = true
         renderer.overlays = overlays

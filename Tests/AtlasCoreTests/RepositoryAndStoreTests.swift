@@ -42,9 +42,16 @@ struct RepositoryAndStoreTests {
         #expect(missionIDs.contains("voyager1"))
         #expect(missionIDs.contains("parker"))
 
-        // SpaceX rockets & Mars landing mission
+        // SpaceX rockets & collapsed flight profiles (Earth launch + Mars EDL)
         #expect(SpaceXCatalog.rockets.count == 6)
+        #expect(SpaceXCatalog.missions.count == 2)
+        #expect(SpaceXCatalog.missions.contains { !$0.isMarsEDL })
         #expect(SpaceXCatalog.missions.contains { $0.isMarsEDL })
+        #expect(SpaceXCatalog.rocket(id: .starship).hotspots.count == 9)
+        #expect(SpaceXCatalog.rockets.allSatisfy { r in
+            let ids = Set(r.hotspots.map(\.id))
+            return ids.count == r.hotspots.count && r.hotspots.allSatisfy { !$0.inFlight.isEmpty && !$0.metrics.isEmpty }
+        })
     }
 
     @Test("ProgressStore performs atomic 0600 save/reload and recovers from corrupt JSON")
