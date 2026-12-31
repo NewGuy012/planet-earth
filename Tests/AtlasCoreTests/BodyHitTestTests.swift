@@ -67,4 +67,19 @@ struct BodyHitTestTests {
         let hit = BodyHitTest.hitConstellation(rayDir: ray, constellations: repo.constellations)
         #expect(hit?.id == "Ori")
     }
+
+    @Test("Sanitizes non-finite coordinates and guards zero-dimension masks safely")
+    func nonFiniteAndZeroDimensionSafety() {
+        let badPoint = GeoPoint(lat: .nan, lon: .infinity)
+        #expect(badPoint.lat == 0 && badPoint.lon == 0)
+
+        let empty = BodyHitTest(
+            maskWidth: 0, maskHeight: 0, countryMask: [],
+            tzMaskWidth: 0, tzMaskHeight: 0, timezoneMask: [],
+            demWidth: 0, demHeight: 0, elevationMeters: []
+        )
+        #expect(empty.countryID(at: badPoint) == nil)
+        #expect(empty.utcOffsetHours(at: badPoint) == 0)
+        #expect(empty.elevationMeters(at: badPoint) == 0)
+    }
 }

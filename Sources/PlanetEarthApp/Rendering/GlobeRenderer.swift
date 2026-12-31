@@ -725,7 +725,7 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
                 enc.drawPrimitives(type: .line, vertexStart: 0, vertexCount: areaPolygonCount)
             }
 
-            // 5. 3D Orbits (NASA Missions, Moon Ellipses, SpaceX Elevated Launch Arcs)
+            // 5. 3D Orbits (Moon Ellipses, SpaceX Elevated Launch Arcs)
             if flatFade < 0.85 {
                 enc.setRenderPipelineState(worldLinePipeline)
                 enc.setVertexBytes(&u, length: MemoryLayout<GlobeUniforms>.stride, index: 1)

@@ -81,7 +81,7 @@ public enum WeatherDataSourceStatus: Equatable, Sendable {
     public var label: String {
         switch self {
         case .idle: "Weather Off"
-        case .loading: "Syncing NOAA/NASA…"
+        case .loading: "Syncing NASA/Open-Meteo…"
         case .live(let date):
             "Live · \(date.formatted(date: .omitted, time: .shortened))"
         case .offlineFallback:

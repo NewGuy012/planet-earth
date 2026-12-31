@@ -34,6 +34,13 @@ private final class MockSecurityURLProtocol: URLProtocol, @unchecked Sendable {
     override func stopLoading() {}
 }
 
+private final class HangingURLProtocol: URLProtocol, @unchecked Sendable {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {}
+    override func stopLoading() {}
+}
+
 @Suite("Weather & Elevation Security", .serialized)
 struct WeatherAndElevationSecurityTests {
 
@@ -119,15 +126,37 @@ struct WeatherAndElevationSecurityTests {
         #expect(elev == nil)
     }
 
-    @Test("Rejects out-of-range temperatures in capital weather response")
+    @Test("Rejects out-of-range temperatures and elevations in API responses")
     func schemaBoundsValidation() async {
         MockSecurityURLProtocol.handler = { req in
-            let body = #"{"current":{"temperature_2m":999.0,"relative_humidity_2m":50,"weather_code":0,"wind_speed_10m":12}}"#
+            let body = req.url!.path.contains("elevation")
+                ? #"{"elevation":[99999.0]}"#
+                : #"{"current":{"temperature_2m":999.0,"relative_humidity_2m":50,"weather_code":0,"wind_speed_10m":12}}"#
             let resp = HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"])!
             return (resp, Data(body.utf8))
         }
         let svc = WeatherService(http: SafeURLSession(additionalProtocolClasses: [MockSecurityURLProtocol.self]))
         let cw = await svc.fetchCapitalWeather(countryISO: "USA", lat: 38.9, lon: -77.0)
         #expect(cw == nil)
+        let elev = await svc.fetchPreciseElevations(points: [GeoPoint(lat: 27.98, lon: 86.92)])
+        #expect(elev == nil)
+    }
+
+    @Test("Cancelling a Swift Task aborts in-flight SafeURLSession fetch with CancellationError")
+    func taskCancellationAbortsFetch() async {
+        let http = SafeURLSession(additionalProtocolClasses: [HangingURLProtocol.self])
+        let task = Task {
+            try await http.fetchBounded(url: URL(string: "https://api.open-meteo.com/v1/forecast")!, maxBytes: 1024)
+        }
+        try? await Task.sleep(for: .milliseconds(25))
+        task.cancel()
+        do {
+            _ = try await task.value
+            Issue.record("Expected CancellationError")
+        } catch is CancellationError {
+            // Expected cancellation propagation
+        } catch {
+            Issue.record("Expected CancellationError, got \(error)")
+        }
     }
 }

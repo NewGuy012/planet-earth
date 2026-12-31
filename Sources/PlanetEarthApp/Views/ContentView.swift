@@ -26,7 +26,7 @@ struct ContentView: View {
             )
             .ignoresSafeArea()
 
-            // Projected interactive pins (microstates, Wonders, orbiting moons, JWST/ISS/Voyager, SpaceX pads)
+            // Projected interactive pins (microstates, Wonders, orbiting moons, Solar System bodies, constellations, SpaceX pads)
             ProjectedMarkersOverlay(vm: vm)
                 .ignoresSafeArea()
 

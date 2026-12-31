@@ -162,4 +162,30 @@ struct SphereMathAndProjectionTests {
         #expect(SolarSystemCatalog.body(id: "uranus").visualAutoSpinDegPerSec < 0)
         #expect(SolarSystemCatalog.body(id: "triton").visualAutoSpinDegPerSec < 0)
     }
+
+    @Test("Handles antipodal arcs, zero-step paths, and Metal [0, 1] perspective clip depth")
+    func antipodalArcsAndMetalPerspective() {
+        let a = GeoPoint(lat: 0, lon: 0)
+        let b = GeoPoint(lat: 0, lon: 180)
+        let gc = SphereMath.greatCirclePath(from: a, to: b, steps: 8)
+        #expect(gc.count == 9)
+        #expect(gc.allSatisfy { $0.lat.isFinite && $0.lon.isFinite })
+
+        let arc = SphereMath.elevatedArcPoints(from: a, to: b, peakAltitudeRatio: 0.25, steps: 8)
+        #expect(arc.count == 9)
+        #expect(arc.allSatisfy { $0.x.isFinite && $0.y.isFinite && $0.z.isFinite })
+        #expect(abs(simd_length(arc[4]) - 1.253) < 1e-3)
+
+        // Zero steps clamp safely to 1 segment (2 endpoints) without NaN
+        #expect(SphereMath.greatCirclePath(from: a, to: b, steps: 0).count == 2)
+        #expect(SphereMath.rhumbLinePath(from: a, to: b, steps: 0).count == 2)
+        #expect(SphereMath.elevatedArcPoints(from: a, to: b, peakAltitudeRatio: 0.2, steps: 0).count == 2)
+
+        // Metal perspective maps z = -near -> ndc.z = 0 and z = -far -> ndc.z = 1
+        let proj = SphereMath.perspective(fovyRadians: .pi / 3, aspect: 1.5, near: 0.1, far: 100.0)
+        let pNear = proj * SIMD4<Float>(0, 0, -0.1, 1)
+        let pFar = proj * SIMD4<Float>(0, 0, -100.0, 1)
+        #expect(abs((pNear.z / pNear.w) - 0.0) < 1e-5)
+        #expect(abs((pFar.z / pFar.w) - 1.0) < 1e-5)
+    }
 }

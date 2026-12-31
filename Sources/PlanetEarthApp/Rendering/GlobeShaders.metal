@@ -20,14 +20,14 @@ struct GlobeUniforms {
     float4 cameraPos;        // xyz = eye, w = timeSec
     float4 solarDir;         // xyz = unit sun direction, w = dayNightEnabled (0/1)
     float4 atmosphereColor;  // rgb = glow color, w = intensity
-    float4 ringParams;       // x = innerR, y = outerR, z = hasRings, w = unused
+    float4 ringParams;       // x = innerR, y = outerR, z = hasRings, w = axialTiltRad
     float4 projectionParams; // x = fromProj, y = toProj, z = morphT, w = flatFade (0=3D, 1=flat)
     float4 azimuthalOrigin;  // x = latDeg, y = lonDeg, z = terrainBlend, w = weatherBlend
     float4 overlayFlags;     // x = timeZonesOn, y = bordersAlpha, z = hasNightTex, w = hasTerrainTex
     uint4 highlightIDs;      // x = selectedID, y = hoveredID, z = quizCorrectID, w = quizWrongID
     int4 shaderStyle;        // x = style (0 tex, 1 sun, 2..8 moon), y = hoveredTZByte, z = hasCountryMask, w = isSubSphere
-    float4 accentTint;       // rgb = moon tint or model offset, w = modelScale
-    float4 modelOffset;      // xyz = translation for sub-sphere, w = axial spin deg (when shaderStyle.w == 1)
+    float4 accentTint;       // rgb = moon/body tint, w = modelScale
+    float4 modelOffset;      // xyz = translation for sub-sphere, w = axial spin deg
 };
 
 struct BodyVertexIn {

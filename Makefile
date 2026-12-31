@@ -22,7 +22,7 @@ install:
 
 verify:
 	shasum -a 256 -c Sources/AtlasCore/Resources/manifest.sha256
-	swift test
+	DEVELOPER_DIR=$(DEV_DIR) swift test
 	codesign --verify --deep --strict --verbose=2 build/PlanetEarth.app
 	codesign -d --entitlements - build/PlanetEarth.app
 

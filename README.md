@@ -35,12 +35,12 @@
 ## Features
 
 - 🌍 **4K Interactive Earth** — Orbit, pan, and zoom a NASA Blue Marble globe with real-time day/night lighting, city lights, atmosphere, and 195 UN countries.
-- 🪐 **Solar System Explorer** — Browse the Sun, all 8 planets (including Saturn's rings), and 14 major moons.
-- 🌦️ **Live & Scientific Overlays** — Toggle borders, terrain, live weather, time zones, world wonders & planetary sites, NASA missions, constellations, and a 24-hour sun scrubber.
+- 🪐 **Solar System Explorer** — View the interactive 3D Solar System orrery overview (`⌘0`) or explore the Sun, all 8 planets (including Saturn's and Uranus's rings), and 14 major moons.
+- 🌦️ **Live & Scientific Overlays** — Toggle borders, terrain, live weather, time zones, 40 Earth wonders & planetary sites, orbiting moons, constellations, and a 24-hour sun scrubber.
 - 🗺️ **6 Map Projections** — Smoothly morph between 3D Globe, Mercator, Robinson, Mollweide, Equirectangular, and Azimuthal Equidistant.
 - 📏 **Distance & Measurement** — Compare geodesic vs. rhumb-line routes, flight times, elevation profiles, and spherical area on any planet.
 - 🧠 **Geography Quizzes** — Practice finding countries, naming highlighted regions, or solving progressive clues across world, continent, and wonder filters.
-- 🚀 **Hidden Easter Egg** — Press `⌥⇧X` (or search `"SpaceX"`) to explore animated launch/landing diagrams and a scaled rocket fleet lineup.
+- 🚀 **Hidden Easter Egg** — Press `⌥⇧X` (or search `"SpaceX"`) to explore animated flight profiles and an interactive 3D exploded SpaceX rocket fleet & scale lineup.
 
 ## Quick Start
 
@@ -65,6 +65,7 @@ make verify    # Verify asset checksums, tests, signature, and entitlements
 | Shortcut | Action |
 | --- | --- |
 | `⌘K` / `⌘F` | Quick search (countries, planets, moons, wonders, missions, constellations) |
+| `⌘0` | Solar System Overview |
 | `⌘1`–`⌘7` | Toggle Borders, Terrain, Weather, Time Zones, Wonders/Sites, Constellations, Day/Night |
 | `⌘R` | Reset camera |
 | `⌥⇧X` | Open SpaceX Flight Architecture & Rocket Fleet |

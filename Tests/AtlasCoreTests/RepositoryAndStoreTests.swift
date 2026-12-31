@@ -87,5 +87,21 @@ struct RepositoryAndStoreTests {
         let recovered = store.load()
         #expect(recovered.discoveredCountryISOs.isEmpty)
         #expect(recovered.visitedBodyIDs == ["earth"])
+
+        // Oversized progress files (>1 MB) must be rejected cleanly
+        try Data(repeating: 0x20, count: 1_100_000).write(to: fileURL)
+        let oversized = store.load()
+        #expect(oversized.discoveredCountryISOs.isEmpty)
+    }
+
+    @Test("Rejects empty zlib payloads and path-traversal texture extensions")
+    func repositoryInputValidation() throws {
+        #expect(throws: (any Error).self) {
+            _ = try AtlasRepository.zlibDecompress(Data(), expectedBytes: 16)
+        }
+        let repo = try AtlasRepository.loadBundled()
+        #expect(repo.textureURL(named: "earth_day", ext: "../manifest") == nil)
+        #expect(repo.textureURL(named: "earth_day", ext: "") == nil)
+        #expect(repo.textureURL(named: "earth_day", ext: "jpg") != nil)
     }
 }
