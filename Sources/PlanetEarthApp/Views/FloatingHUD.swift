@@ -174,7 +174,7 @@ struct BottomLayerDock: View {
             if vm.activeBody.capabilities.contains(.moons) {
                 layerPill("Moons", icon: "moon.circle", isOn: vm.overlays.moons) { vm.toggleMoons() }
             }
-            layerPill("Stars", icon: "sparkle", isOn: vm.overlays.constellations) { vm.toggleConstellations() }
+            layerPill("Constellations", icon: "sparkle", isOn: vm.overlays.constellations) { vm.toggleConstellations() }
             if vm.activeBody.capabilities.contains(.dayNight) {
                 layerPill("Day/Night", icon: "circle.lefthalf.filled", isOn: vm.overlays.dayNight) { vm.toggleDayNight() }
                 Button {
