@@ -1,0 +1,74 @@
+import Foundation
+import Testing
+@testable import AtlasCore
+
+@Suite("AtlasRepository, Catalogs & ProgressStore")
+struct RepositoryAndStoreTests {
+
+    @Test("Bundled dataset contains 195 countries, 88 constellations, Wonders, Solar System, Missions & SpaceX fleet")
+    func datasetIntegrity() throws {
+        let repo = try AtlasRepository.loadBundled()
+        #expect(repo.countries.count == 195)
+        #expect(repo.constellations.count == 88)
+        #expect(repo.stars.count >= 2_000)
+        #expect(repo.borderSegments.count >= 40_000 * 4)
+        #expect(repo.timezoneSegments.count >= 20_000 * 4)
+
+        // All countries have unique IDs 1...195 and non-empty clues
+        let ids = Set(repo.countries.map(\.id))
+        #expect(ids.count == 195)
+        #expect(repo.countries.allSatisfy { $0.id >= 1 && !$0.clues.isEmpty && $0.centroidLat.isFinite && $0.centroidLon.isFinite })
+
+        // Wonders (7 Ancient + 7 Modern)
+        let ancient = LandmarkCatalog.earthWonders.filter { $0.era == .ancient }
+        let modern = LandmarkCatalog.earthWonders.filter { $0.era == .modern }
+        #expect(ancient.count == 7)
+        #expect(modern.count == 7)
+
+        // Solar System (Sun + 8 planets + 14 moons)
+        #expect(SolarSystemCatalog.primaryBodies.count == 9)
+        #expect(SolarSystemCatalog.allBodies.filter { $0.kind == .moon }.count == 14)
+
+        // NASA Missions include JWST, ISS, Hubble, Voyager, Parker Solar Probe
+        let missionIDs = Set(SpaceMissionCatalog.allMissions.map(\.id))
+        #expect(missionIDs.contains("jwst"))
+        #expect(missionIDs.contains("iss"))
+        #expect(missionIDs.contains("hubble"))
+        #expect(missionIDs.contains("voyager1"))
+        #expect(missionIDs.contains("parker"))
+
+        // SpaceX rockets & Mars landing mission
+        #expect(SpaceXCatalog.rockets.count == 6)
+        #expect(SpaceXCatalog.missions.contains { $0.isMarsEDL })
+    }
+
+    @Test("ProgressStore performs atomic 0600 save/reload and recovers from corrupt JSON")
+    func progressStorePersistenceAndRecovery() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("pe-store-test-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let fileURL = dir.appendingPathComponent("progress.json")
+        let store = ProgressStore(fileURL: fileURL)
+
+        var progress = AtlasProgress()
+        progress.discoveredCountryISOs = ["USA", "JPN", "FRA"]
+        progress.visitedLandmarkIDs = ["giza"]
+        progress.spaceXUnlocked = true
+        progress.bestScoreByMode["locate"] = 900
+        store.save(progress)
+
+        let reloaded = store.load()
+        #expect(reloaded.discoveredCountryISOs == progress.discoveredCountryISOs)
+        #expect(reloaded.spaceXUnlocked)
+        #expect(reloaded.bestScoreByMode["locate"] == 900)
+
+        let attrs = try FileManager.default.attributesOfItem(atPath: fileURL.path)
+        let perms = (attrs[.posixPermissions] as? NSNumber)?.intValue
+        #expect(perms == 0o600)
+
+        // Corrupt file must recover safely
+        try Data("not valid json {{{".utf8).write(to: fileURL)
+        let recovered = store.load()
+        #expect(recovered.discoveredCountryISOs.isEmpty)
+        #expect(recovered.visitedBodyIDs == ["earth"])
+    }
+}
