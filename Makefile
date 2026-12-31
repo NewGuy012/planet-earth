@@ -24,7 +24,7 @@ verify:
 	shasum -a 256 -c Sources/AtlasCore/Resources/manifest.sha256
 	swift test
 	codesign --verify --deep --strict --verbose=2 build/PlanetEarth.app
-	codesign -d --entitlements :- build/PlanetEarth.app
+	codesign -d --entitlements - build/PlanetEarth.app
 
 clean:
 	rm -rf .build build .tmp-assets
