@@ -31,14 +31,6 @@ public enum QuizMode: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    public var subtitle: String {
-        switch self {
-        case .locateOnGlobe: "Spin & click the target"
-        case .nameHighlighted: "Identify the highlighted nation"
-        case .clueDeduction: "Deduce from progressive clues"
-        }
-    }
-
     public var systemImage: String {
         switch self {
         case .locateOnGlobe: "scope"
@@ -70,14 +62,6 @@ public enum AppMode: Hashable, Sendable {
     case explore
     case measure(MeasurementTool)
     case quiz(QuizMode)
-
-    public var categoryTitle: String {
-        switch self {
-        case .explore: "Explore"
-        case .measure: "Measure"
-        case .quiz: "Quiz"
-        }
-    }
 }
 
 public enum SelectionTarget: Hashable, Sendable {
@@ -133,22 +117,6 @@ public struct CapitalWeather: Equatable, Sendable {
         case 80...82: "cloud.heavyrain.fill"
         case 95...99: "cloud.bolt.rain.fill"
         default: "cloud.sun.fill"
-        }
-    }
-
-    public var conditionLabel: String {
-        switch weatherCode {
-        case 0: "Clear Sky"
-        case 1: "Mainly Clear"
-        case 2: "Partly Cloudy"
-        case 3: "Overcast"
-        case 45, 48: "Fog"
-        case 51...57: "Drizzle"
-        case 61...67: "Rain"
-        case 71...77, 85, 86: "Snow"
-        case 80...82: "Showers"
-        case 95...99: "Thunderstorm"
-        default: "Clear"
         }
     }
 }

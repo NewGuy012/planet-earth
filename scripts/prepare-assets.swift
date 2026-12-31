@@ -87,14 +87,19 @@ func writePNG(_ image: CGImage, to url: URL) throws {
 }
 
 func zlibCompress(_ data: Data) throws -> Data {
+    guard !data.isEmpty else {
+        throw NSError(domain: "AssetBuilder", code: 7, userInfo: [NSLocalizedDescriptionKey: "Cannot compress empty payload"])
+    }
     let dstCapacity = data.count + (data.count / 16) + 1024
     var dst = Data(count: dstCapacity)
-    let written = data.withUnsafeBytes { srcPtr in
+    let written: Int = data.withUnsafeBytes { srcPtr in
         dst.withUnsafeMutableBytes { dstPtr in
-            compression_encode_buffer(
-                dstPtr.bindMemory(to: UInt8.self).baseAddress!,
+            guard let dstBase = dstPtr.bindMemory(to: UInt8.self).baseAddress,
+                  let srcBase = srcPtr.bindMemory(to: UInt8.self).baseAddress else { return 0 }
+            return compression_encode_buffer(
+                dstBase,
                 dstCapacity,
-                srcPtr.bindMemory(to: UInt8.self).baseAddress!,
+                srcBase,
                 data.count,
                 nil,
                 COMPRESSION_ZLIB
@@ -634,22 +639,15 @@ func buildCountriesAndBorders() throws {
 
         // Compute bounding span from NE polygons for framing zoom & microstate detection
         var minLat = 90.0, maxLat = -90.0, minLon = 180.0, maxLon = -180.0
-        var sumLat = 0.0, sumLon = 0.0, ptCount = 0
-        var capitalLat = centroidLat, capitalLon = centroidLon
+        let capitalLat = centroidLat, capitalLon = centroidLon
         if let polys = neEntry?.polys {
             for poly in polys {
                 if let outer = poly.first {
                     for p in outer.points {
                         minLat = min(minLat, p.lat); maxLat = max(maxLat, p.lat)
                         minLon = min(minLon, p.lon); maxLon = max(maxLon, p.lon)
-                        sumLat += p.lat; sumLon += p.lon; ptCount += 1
                     }
                 }
-            }
-            if ptCount > 0 && (maxLon - minLon) < 120 {
-                // Keep capital near polygon centroid when mledoze provides general latlng
-                capitalLat = centroidLat
-                capitalLon = centroidLon
             }
         }
         let spanDeg = min(140.0, max(0.5, max(maxLat - minLat, (maxLon - minLon) > 180 ? 60.0 : (maxLon - minLon))))

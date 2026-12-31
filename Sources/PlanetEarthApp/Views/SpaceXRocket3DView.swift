@@ -25,7 +25,6 @@ final class RocketViewportController {
 
     func zoomIn() { activeView?.stepZoom(factor: 0.82) }
     func zoomOut() { activeView?.stepZoom(factor: 1.22) }
-    func rotateLeft() { activeView?.stepYaw(delta: -Float.pi / 4) }
     func rotateRight() { activeView?.stepYaw(delta: Float.pi / 4) }
     func resetCamera() {
         isAutoSpinning = false
@@ -103,7 +102,7 @@ final class InteractiveRocketSCNView: SCNView {
     private var loadedRocketID: SpaceXRocketID?
     private var loadedScaleMode: Bool = false
     private var builtScene: BuiltRocketScene?
-    private var fleetNodes: [(rocket: SpaceXRocket, node: SCNNode, topY: Float)] = []
+    private var fleetNodes: [(rocket: SpaceXRocket, node: SCNNode)] = []
 
     private let cameraNode = SCNNode()
     private let cameraPivot = SCNNode()

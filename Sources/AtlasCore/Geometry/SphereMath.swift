@@ -5,6 +5,12 @@ public enum SphereMath {
     public static let degToRad = Double.pi / 180.0
     public static let radToDeg = 180.0 / Double.pi
 
+    private static let utcCalendar: Calendar = {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(secondsFromGMT: 0)!
+        return cal
+    }()
+
     /// Converts geographic (latDeg, lonDeg) to right-handed unit sphere XYZ.
     /// Coordinate convention: +Y is North Pole, +Z is Prime Meridian (0° lon), +X is 90°E.
     public static func latLonToUnitXYZ(latDeg: Double, lonDeg: Double) -> SIMD3<Float> {
@@ -33,13 +39,6 @@ public enum SphereMath {
         return SIMD3<Float>(v.x * c + v.z * s, v.y, -v.x * s + v.z * c)
     }
 
-    /// Maps (latDeg, lonDeg) to standard EPSG:4326 equirectangular UV (u=0 at -180°, v=0 at +90°N).
-    public static func latLonToUV(latDeg: Double, lonDeg: Double) -> SIMD2<Float> {
-        let u = Float((lonDeg + 180.0) / 360.0)
-        let v = Float((90.0 - latDeg) / 180.0)
-        return SIMD2<Float>(u, v)
-    }
-
     /// Converts celestial equatorial (RA deg, Dec deg) to unit sphere XYZ.
     public static func raDecToUnitXYZ(raDeg: Double, decDeg: Double) -> SIMD3<Float> {
         let ra = raDeg * degToRad
@@ -54,9 +53,8 @@ public enum SphereMath {
 
     /// Computes unit direction toward the Sun in body-fixed coordinates for a given UTC date and axial tilt.
     public static func solarSubpointDirection(for date: Date, axialTiltDeg: Double = 23.44, rotationPeriodHours: Double = 23.9344696) -> SIMD3<Float> {
-        var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = TimeZone(secondsFromGMT: 0)!
-        let comps = cal.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
+        let cal = utcCalendar
+        let comps = cal.dateComponents([.hour, .minute, .second], from: date)
         let dayOfYear = Double(cal.ordinality(of: .day, in: .year, for: date) ?? 1)
         let declinationDeg = -axialTiltDeg * cos(2.0 * .pi * (dayOfYear + 10.0) / 365.2422)
         let utcHours = Double(comps.hour ?? 12) + Double(comps.minute ?? 0) / 60.0 + Double(comps.second ?? 0) / 3600.0
@@ -141,17 +139,6 @@ public enum SphereMath {
         return 2.0 * radiusKm * asin(min(1.0, sqrt(h)))
     }
 
-    /// Initial forward azimuth (0° = North, 90° = East) along great-circle path.
-    public static func initialBearingDeg(from a: GeoPoint, to b: GeoPoint) -> Double {
-        let lat1 = a.lat * degToRad
-        let lat2 = b.lat * degToRad
-        let dLon = (b.lon - a.lon) * degToRad
-        let y = sin(dLon) * cos(lat2)
-        let x = cos(lat1) * sin(lat2) - sin(lat1) * cos(lat2) * cos(dLon)
-        let brng = atan2(y, x) * radToDeg
-        return (brng + 360.0).truncatingRemainder(dividingBy: 360.0)
-    }
-
     private static func slerpUnitDirection(from v0: SIMD3<Float>, to v1: SIMD3<Float>, t: Double, omega: Double) -> SIMD3<Float> {
         if omega < 1e-6 { return v0 }
         if omega > .pi - 1e-4 {
@@ -180,8 +167,8 @@ public enum SphereMath {
         }
     }
 
-    /// Constant-compass-bearing rhumb line (loxodrome) distance and bearing (straight on Mercator).
-    public static func rhumbLine(from a: GeoPoint, to b: GeoPoint, radiusKm: Double) -> (distanceKm: Double, bearingDeg: Double) {
+    /// Constant-compass-bearing rhumb line (loxodrome) distance in kilometers (straight on Mercator).
+    public static func rhumbLineDistanceKm(from a: GeoPoint, to b: GeoPoint, radiusKm: Double) -> Double {
         let maxLat = 85.0
         let lat1 = max(-maxLat, min(maxLat, a.lat)) * degToRad
         let lat2 = max(-maxLat, min(maxLat, b.lat)) * degToRad
@@ -191,9 +178,7 @@ public enum SphereMath {
 
         let dPsi = log(tan(.pi / 4.0 + lat2 / 2.0) / tan(.pi / 4.0 + lat1 / 2.0))
         let q = abs(dPsi) > 1e-10 ? dLat / dPsi : cos(lat1)
-        let dist = sqrt(dLat * dLat + q * q * dLon * dLon) * radiusKm
-        let brng = (atan2(dLon, dPsi) * radToDeg + 360.0).truncatingRemainder(dividingBy: 360.0)
-        return (dist, brng)
+        return sqrt(dLat * dLat + q * q * dLon * dLon) * radiusKm
     }
 
     /// Waypoints along a constant-bearing rhumb line (linear in Mercator space).
@@ -223,8 +208,7 @@ public enum SphereMath {
         arrivalUTC: Double = 0
     ) -> RouteComparison {
         let gcKm = greatCircleDistanceKm(from: start, to: end, radiusKm: radiusKm)
-        let initBrng = initialBearingDeg(from: start, to: end)
-        let rhumb = rhumbLine(from: start, to: end, radiusKm: radiusKm)
+        let rhumbKm = rhumbLineDistanceKm(from: start, to: end, radiusKm: radiusKm)
 
         // Prevailing mid-latitude westerly jet-stream wind effect on Earth
         var dLon = end.lon - start.lon
@@ -250,12 +234,10 @@ public enum SphereMath {
 
         return RouteComparison(
             start: start, end: end,
-            greatCircleKm: gcKm, rhumbLineKm: rhumb.distanceKm,
-            initialBearingDeg: initBrng, rhumbBearingDeg: rhumb.bearingDeg,
+            greatCircleKm: gcKm, rhumbLineKm: rhumbKm,
             commercialMinutes: commercialMin,
             supersonicMinutes: supersonicMin,
             starshipMinutes: starshipMin,
-            isEastbound: isEastbound,
             windNote: windNote,
             departureUTCOffsetHours: departureUTC,
             arrivalUTCOffsetHours: arrivalUTC,
@@ -297,26 +279,6 @@ public enum SphereMath {
             let dir = slerpUnitDirection(from: v0, to: v1, t: t, omega: omega)
             let alt = sin(t * .pi) * Double(peakAltitudeRatio)
             return dir * Float(1.003 + alt)
-        }
-    }
-
-    /// Generates a closed circular inclined orbital ring (e.g. ISS 51.6°, Hubble 28.5°).
-    public static func inclinedOrbitRing(inclinationDeg: Double, altitudeRatio: Float, eccentricity: Float = 0, ascendingNodeDeg: Double = 25, steps: Int = 96) -> [SIMD3<Float>] {
-        let inc = Float(inclinationDeg * degToRad)
-        let node = Float(ascendingNodeDeg * degToRad)
-        return (0...steps).map { i in
-            let theta = Float(i) / Float(steps) * Float.pi * 2.0
-            let r = altitudeRatio * (1.0 - eccentricity * eccentricity) / max(0.3, 1.0 + eccentricity * cos(theta))
-            // Point in orbital plane
-            let xOrb = r * cos(theta)
-            let zOrb = r * sin(theta)
-            // Tilt by inclination around X axis
-            let y1 = zOrb * sin(inc)
-            let z1 = zOrb * cos(inc)
-            // Rotate ascending node around Y axis
-            let x2 = xOrb * cos(node) + z1 * sin(node)
-            let z2 = -xOrb * sin(node) + z1 * cos(node)
-            return SIMD3<Float>(x2, y1, z2)
         }
     }
 

@@ -45,9 +45,8 @@ public struct Country: Codable, Identifiable, Hashable, Sendable {
     }
 
     public func currentLocalTimeString(referenceDate: Date = .now) -> String {
-        let fmt = DateFormatter()
-        fmt.timeZone = TimeZone(identifier: timezoneIdentifier) ?? TimeZone(secondsFromGMT: Int((centroidLon / 15.0).rounded()) * 3600)
-        fmt.dateFormat = "HH:mm"
-        return fmt.string(from: referenceDate)
+        let offsetSeconds = TimeZone(identifier: timezoneIdentifier)?.secondsFromGMT(for: referenceDate)
+            ?? (Int((centroidLon / 15.0).rounded()) * 3600)
+        return AtlasRepository.formatHHMM(referenceDate: referenceDate, offsetSeconds: offsetSeconds)
     }
 }

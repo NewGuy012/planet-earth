@@ -5,7 +5,6 @@ public struct AtlasRepository: Sendable {
     public let resourceURL: URL
     public let countries: [Country]
     public let countryByID: [UInt8: Country]
-    public let countryByISO: [String: Country]
     public let microstates: [Country]
     public let stars: [StarRecord]
     public let constellations: [Constellation]
@@ -32,7 +31,6 @@ public struct AtlasRepository: Sendable {
         let countriesData = try Data(contentsOf: resourceURL.appendingPathComponent("countries.json"))
         let countries = try JSONDecoder().decode([Country].self, from: countriesData)
         let countryByID = Dictionary(uniqueKeysWithValues: countries.map { ($0.id, $0) })
-        let countryByISO = Dictionary(uniqueKeysWithValues: countries.map { ($0.isoA3, $0) })
         let microstates = countries.filter(\.isMicrostate)
 
         let celestialData = try Data(contentsOf: resourceURL.appendingPathComponent("celestial.json"))
@@ -68,7 +66,6 @@ public struct AtlasRepository: Sendable {
             resourceURL: resourceURL,
             countries: countries,
             countryByID: countryByID,
-            countryByISO: countryByISO,
             microstates: microstates,
             stars: celestial.stars,
             constellations: celestial.constellations,
@@ -107,12 +104,15 @@ public struct AtlasRepository: Sendable {
         return mins == 0 ? "UTC\(sign)\(hours)" : String(format: "UTC%@%d:%02d", sign, hours, mins)
     }
 
+    public static func formatHHMM(referenceDate: Date, offsetSeconds: Int) -> String {
+        let secs = Int(floor(referenceDate.timeIntervalSince1970))
+        let secInDay = ((secs + offsetSeconds) % 86_400 + 86_400) % 86_400
+        return String(format: "%02d:%02d", secInDay / 3600, (secInDay % 3600) / 60)
+    }
+
     public func localTimeString(at point: GeoPoint, referenceDate: Date = .now) -> String {
         let offsetSeconds = Int((hitTest.utcOffsetHours(at: point) * 3600.0).rounded())
-        let fmt = DateFormatter()
-        fmt.timeZone = TimeZone(secondsFromGMT: offsetSeconds)
-        fmt.dateFormat = "HH:mm"
-        return fmt.string(from: referenceDate)
+        return Self.formatHHMM(referenceDate: referenceDate, offsetSeconds: offsetSeconds)
     }
 
     // MARK: - Binary Loaders

@@ -26,13 +26,12 @@ public final class AtlasViewModel {
     // Hover readout
     public var hoverLabel: String?
     public var hoverSublabel: String?
-    public var hoverGeoPoint: GeoPoint?
 
     // Live Weather & Elevation
     public var weatherStatus: WeatherDataSourceStatus = .idle
     public var selectedCapitalWeather: CapitalWeather?
     public var elevationSamples: [ElevationSample] = []
-    public var lastClickedElevation: (point: GeoPoint, meters: Double, isPrecise: Bool)?
+    public var lastClickedElevation: (point: GeoPoint, meters: Double)?
 
     // Measure State
     public var measureWaypoints: [GeoPoint] = []
@@ -83,9 +82,7 @@ public final class AtlasViewModel {
         self.renderer.overlays = loaded.overlays
         self.renderer.activeBody = SolarSystemCatalog.earth
         self.renderer.onMarkersUpdated = { [weak self] newMarkers in
-            Task { @MainActor in
-                self?.markers = newMarkers
-            }
+            self?.markers = newMarkers
         }
         if overlays.weather {
             refreshGlobalWeather()
@@ -108,7 +105,6 @@ public final class AtlasViewModel {
         hoveredSolarBodyID = nil
         hoverLabel = nil
         hoverSublabel = nil
-        hoverGeoPoint = nil
         projection = .globe3D
         renderer.selectedCountryID = 0
         renderer.hoveredCountryID = 0
@@ -187,9 +183,6 @@ public final class AtlasViewModel {
             quizEngine = nil
         case .measure:
             quizEngine = nil
-            if activeRoute == nil && measureWaypoints.isEmpty {
-                // Keep globe clean until user clicks or chooses a preset
-            }
         case .quiz(let qm):
             if isSolarSystemView || !activeBody.isEarth { switchBody(SolarSystemCatalog.earth) }
             quizMode = qm
@@ -294,7 +287,7 @@ public final class AtlasViewModel {
 
     public func handleHover(at viewPoint: CGPoint?, viewSize: CGSize) {
         guard let viewPoint else {
-            hoverLabel = nil; hoverSublabel = nil; hoverGeoPoint = nil
+            hoverLabel = nil; hoverSublabel = nil
             hoveredSolarBodyID = nil
             renderer.hoveredCountryID = 0
             renderer.hoveredTZByte = -1
@@ -304,7 +297,6 @@ public final class AtlasViewModel {
             return
         }
         if isSolarSystemView {
-            hoverGeoPoint = nil
             renderer.hoveredCountryID = 0
             renderer.hoveredTZByte = -1
             renderer.hoveredMoonID = nil
@@ -331,7 +323,6 @@ public final class AtlasViewModel {
         }
         if case .explore = mode,
            let moon = renderer.orbitingMoonAtViewPoint(viewPoint, viewSize: viewSize) {
-            hoverGeoPoint = nil
             renderer.hoveredCountryID = 0
             renderer.hoveredTZByte = -1
             renderer.hoveredConstellationID = nil
@@ -342,7 +333,6 @@ public final class AtlasViewModel {
         }
         renderer.hoveredMoonID = nil
         if let gp = renderer.geoPointAtViewPoint(viewPoint, viewSize: viewSize) {
-            hoverGeoPoint = gp
             renderer.hoveredConstellationID = nil
             if activeBody.isEarth {
                 let cid = repository.hitTest.countryIDWithMicrostateAssist(at: gp, microstates: repository.microstates) ?? 0
@@ -380,7 +370,6 @@ public final class AtlasViewModel {
         } else {
             renderer.hoveredCountryID = 0
             renderer.hoveredTZByte = -1
-            hoverGeoPoint = nil
             if overlays.constellations && projection == .globe3D {
                 let ray = renderer.rayFromViewPoint(viewPoint, viewSize: viewSize)
                 if let c = BodyHitTest.hitConstellation(rayDir: ray.dir, constellations: repository.constellations) {
@@ -488,13 +477,11 @@ public final class AtlasViewModel {
             else { selectLandmark(lm) }
         case .moon(let moon):
             switchBody(moon)
-        case .solarBody(let body):
-            inspectSolarSystemBody(body)
         case .constellation(let c):
             selectConstellation(c)
         case .spaceXPad(let missionID):
             openSpaceX(missionID: missionID)
-        case .measurePoint:
+        case .solarBody, .measurePoint:
             break
         }
     }
@@ -538,8 +525,8 @@ public final class AtlasViewModel {
         renderer.selectedCountryID = 0
         progress.visitedMissionIDs.insert(mission.id)
         saveProgress()
-        if mission.orbitKind == .surfaceSite {
-            renderer.flyTo(point: GeoPoint(lat: mission.surfaceLat, lon: mission.surfaceLon), distance: 1.95)
+        if let coord = mission.surfaceCoord {
+            renderer.flyTo(point: coord, distance: 1.95)
         }
     }
 
@@ -627,13 +614,13 @@ public final class AtlasViewModel {
             measureWaypoints = [point]
             renderer.measureWaypoints = measureWaypoints
             let offline = activeBody.isEarth ? repository.hitTest.elevationMeters(at: point) : 0
-            lastClickedElevation = (point, offline, false)
+            lastClickedElevation = (point, offline)
             if activeBody.isEarth {
                 elevationTask = Task { [weak self] in
                     guard let self else { return }
                     if let precise = await self.weatherService.fetchPreciseElevations(points: [point])?.first,
                        !Task.isCancelled {
-                        self.lastClickedElevation = (point, precise, true)
+                        self.lastClickedElevation = (point, precise)
                     }
                 }
             }

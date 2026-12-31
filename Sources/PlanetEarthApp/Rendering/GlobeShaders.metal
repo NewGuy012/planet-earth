@@ -150,10 +150,10 @@ static float3 projectMorphed(float latDeg, float lonDeg, constant GlobeUniforms&
         return latLonToSphere(latDeg, lonDeg + u.modelOffset.w) * u.accentTint.w + u.modelOffset.xyz;
     }
     float spinDeg = u.modelOffset.w;
-    float3 a = projectSingle(latDeg, lonDeg, fromP, u.azimuthalOrigin.xy, radius, spinDeg);
     if (fromP == toP || t >= 0.999) {
         return projectSingle(latDeg, lonDeg, toP, u.azimuthalOrigin.xy, radius, spinDeg);
     }
+    float3 a = projectSingle(latDeg, lonDeg, fromP, u.azimuthalOrigin.xy, radius, spinDeg);
     float3 b = projectSingle(latDeg, lonDeg, toP, u.azimuthalOrigin.xy, radius, spinDeg);
     return mix(a, b, t);
 }
@@ -323,10 +323,14 @@ fragment float4 bodyFragment(
     // Subtle specular ocean glint on Earth in 3D view
     if (u.shaderStyle.z == 1 && flatFade < 0.8) {
         float cidRaw = countryMaskTex.sample(nearestClamp, in.uv).r;
-        if (cidRaw < 0.001) { // Ocean
-            float3 H = normalize(L + V);
-            float spec = pow(max(dot(N, H), 0.0), 42.0) * lightFactor * (1.0 - flatFade);
-            lit += float3(0.45, 0.72, 1.0) * spec * 0.24;
+        if (cidRaw < 0.001 && ndl > 0.0) { // Ocean
+            float3 hVec = L + V;
+            float hLen = length(hVec);
+            if (hLen > 1e-4) {
+                float3 H = hVec / hLen;
+                float spec = pow(max(dot(N, H), 0.0), 42.0) * lightFactor * (1.0 - flatFade);
+                lit += float3(0.45, 0.72, 1.0) * spec * 0.24;
+            }
         }
     }
 

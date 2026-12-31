@@ -519,7 +519,6 @@ final class RocketPartRig {
 
 struct BuiltRocketScene {
     let scene: SCNScene
-    let vehicleRoot: SCNNode
     let parts: [RocketPartRig]
     let assembledCameraDist: Float
     let explodedCameraDist: Float
@@ -584,7 +583,6 @@ enum SpaceXRocketSceneBuilder {
 
         return BuiltRocketScene(
             scene: scene,
-            vehicleRoot: vehicleRoot,
             parts: parts,
             assembledCameraDist: assembledDist,
             explodedCameraDist: explodedDist,
@@ -595,7 +593,7 @@ enum SpaceXRocketSceneBuilder {
     }
 
     /// Builds a true-to-scale 3D fleet lineup placing all 6 SpaceX vehicles on a shared studio ground plane.
-    static func buildScaleLineupScene() -> (scene: SCNScene, vehicleNodes: [(rocket: SpaceXRocket, node: SCNNode, topY: Float)]) {
+    static func buildScaleLineupScene() -> (scene: SCNScene, vehicleNodes: [(rocket: SpaceXRocket, node: SCNNode)]) {
         let scene = makeBaseStudioScene()
         let mats = SpaceXMaterialLibrary.shared
 
@@ -612,7 +610,7 @@ enum SpaceXRocketSceneBuilder {
         let orderedIDs: [SpaceXRocketID] = [.dragon2, .falcon1, .starshipMars, .falcon9, .falconHeavy, .starship]
         let xPositions: [Float] = [-6.2, -4.4, -2.2, 0.2, 2.8, 5.8]
 
-        var result: [(SpaceXRocket, SCNNode, Float)] = []
+        var result: [(SpaceXRocket, SCNNode)] = []
         for (idx, rid) in orderedIDs.enumerated() {
             let rocket = SpaceXCatalog.rocket(id: rid)
             let built = buildVehicleScene(for: rocket)
@@ -647,7 +645,7 @@ enum SpaceXRocketSceneBuilder {
             Self.tagFleetSubtree(wrapper, rocketID: rid.rawValue)
 
             scene.rootNode.addChildNode(wrapper)
-            result.append((rocket, wrapper, targetHeight))
+            result.append((rocket, wrapper))
         }
 
         return (scene, result)

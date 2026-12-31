@@ -327,7 +327,7 @@ struct BottomLayerDock: View {
                 if vm.activeBody.capabilities.contains(.timeZones) {
                     layerPill("Zones", icon: "clock.badge.checkmark", isOn: vm.overlays.timeZones) { vm.toggleTimeZones() }
                 }
-                if vm.activeBody.capabilities.contains(.wonders) || vm.activeBody.capabilities.contains(.landmarks) {
+                if vm.activeBody.capabilities.contains(.landmarks) {
                     let label = vm.activeBody.isEarth ? "Wonders" : "Sites"
                     layerPill(label, icon: "sparkles", isOn: vm.overlays.wonders) { vm.toggleWonders() }
                 }

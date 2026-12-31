@@ -28,7 +28,7 @@ public struct ProjectedMarker: Identifiable, Sendable {
     public let screenPoint: CGPoint
     public let kind: Kind
 
-    public enum Kind: Sendable {
+    public enum Kind: Equatable, Sendable {
         case microstate(Country)
         case landmark(PlanetaryLandmark)
         case moon(PlanetaryBody)
@@ -150,8 +150,13 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
     private var bodySpinDeg: Float = 0
     private var bodySpinRad: Float { bodySpinDeg * Float(SphereMath.degToRad) }
     private var frameCounter: Int = 0
-    public var onMarkersUpdated: (([ProjectedMarker]) -> Void)?
+    public var onMarkersUpdated: (@MainActor ([ProjectedMarker]) -> Void)?
     private var lastDynamicSignature: String = ""
+    private var lastEmittedMarkers: [ProjectedMarker] = []
+
+    private static let majorConstellationIDs: Set<String> = [
+        "Ori", "UMa", "Cas", "Cyg", "Sco", "Tau", "Leo", "Cru", "And", "Peg", "Gem", "Sgr", "Lyr", "CMa"
+    ]
 
     public init(repository: AtlasRepository) throws {
         guard let dev = MTLCreateSystemDefaultDevice(),
@@ -309,7 +314,7 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
         preloadTexture(named: "earth_day")
         preloadTexture(named: "earth_night")
         preloadTexture(named: "earth_terrain")
-        rebuildDynamicBuffers(timeSec: 0)
+        rebuildDynamicBuffers()
     }
 
     // MARK: - Camera Control
@@ -613,7 +618,7 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
         // Rebuild dynamic vector buffers only when inputs change
         let sig = "\(isSolarSystemView)|\(activeBody.id)|\(overlays.moons)|\(overlays.constellations)|\(hoveredConstellationID ?? "")|\(selectedConstellationID ?? "")|\(hoveredSolarBodyID ?? "")|\(selectedSolarBodyID ?? "")|\(activeSpaceXMission?.id ?? "")|\(overlays.spaceXEasterEgg)"
         if sig != lastDynamicSignature {
-            rebuildDynamicBuffers(timeSec: elapsed)
+            rebuildDynamicBuffers()
             lastDynamicSignature = sig
         }
 
@@ -762,11 +767,14 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
         cmd.present(drawable)
         cmd.commit()
 
-        // Emit projected 2D overlay markers cleanly every 2 frames for silky performance
+        // Emit projected 2D overlay markers cleanly every 2 frames when positions or contents change
         frameCounter += 1
         if frameCounter % 2 == 0, let cb = onMarkersUpdated {
-            let markers = computeProjectedMarkers(viewSize: currentViewSize, timeSec: elapsed, solarDir: solarDir, flatFade: flatFade)
-            cb(markers)
+            let markers = computeProjectedMarkers(viewSize: currentViewSize, timeSec: elapsed, flatFade: flatFade)
+            if Self.markersDifferSignificantly(lastEmittedMarkers, markers) {
+                lastEmittedMarkers = markers
+                cb(markers)
+            }
         }
     }
 
@@ -859,7 +867,16 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
 
     // MARK: - Projected Floating Beacons
 
-    private func computeProjectedMarkers(viewSize: CGSize, timeSec: Double, solarDir: SIMD3<Float>, flatFade: Float) -> [ProjectedMarker] {
+    private static func markersDifferSignificantly(_ a: [ProjectedMarker], _ b: [ProjectedMarker]) -> Bool {
+        guard a.count == b.count else { return true }
+        for (x, y) in zip(a, b) {
+            if x.id != y.id || x.label != y.label || x.kind != y.kind { return true }
+            if abs(x.screenPoint.x - y.screenPoint.x) > 0.25 || abs(x.screenPoint.y - y.screenPoint.y) > 0.25 { return true }
+        }
+        return false
+    }
+
+    private func computeProjectedMarkers(viewSize: CGSize, timeSec: Double, flatFade: Float) -> [ProjectedMarker] {
         var list: [ProjectedMarker] = []
 
         if isSolarSystemView {
@@ -875,8 +892,7 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
                 }
             }
             if overlays.constellations {
-                let major = Set(["Ori", "UMa", "Cas", "Cyg", "Sco", "Tau", "Leo", "Cru", "And", "Peg", "Gem", "Sgr", "Lyr", "CMa"])
-                for c in repository.constellations where major.contains(c.id) || c.id == selectedConstellationID {
+                for c in repository.constellations where Self.majorConstellationIDs.contains(c.id) || c.id == selectedConstellationID {
                     let p = SphereMath.raDecToUnitXYZ(raDeg: Double(c.centroidRA), decDeg: Double(c.centroidDec)) * 44.0
                     if let sp = projectToScreen(p, viewSize: viewSize) {
                         list.append(ProjectedMarker(id: "con-\(c.id)", label: c.name.uppercased(), screenPoint: sp, kind: .constellation(c)))
@@ -933,8 +949,7 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
 
         // Constellations (subtle labels in 3D space when toggled ON)
         if overlays.constellations && flatFade < 0.3 {
-            let major = Set(["Ori", "UMa", "Cas", "Cyg", "Sco", "Tau", "Leo", "Cru", "And", "Peg", "Gem", "Sgr", "Lyr", "CMa"])
-            for c in repository.constellations where major.contains(c.id) || c.id == selectedConstellationID {
+            for c in repository.constellations where Self.majorConstellationIDs.contains(c.id) || c.id == selectedConstellationID {
                 let p = SphereMath.raDecToUnitXYZ(raDeg: Double(c.centroidRA), decDeg: Double(c.centroidDec)) * 44.0
                 if let sp = projectToScreen(p, viewSize: viewSize) {
                     list.append(ProjectedMarker(id: "con-\(c.id)", label: c.name.uppercased(), screenPoint: sp, kind: .constellation(c)))
@@ -971,7 +986,7 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
         var color: SIMD4<Float> // offset 16 (total stride = 32)
     }
 
-    private func rebuildDynamicBuffers(timeSec: Double) {
+    private func rebuildDynamicBuffers() {
         precondition(MemoryLayout<WorldLineVert>.stride == 32, "WorldLineVert stride must match worldLineVD (32)")
         precondition(MemoryLayout<WorldLineVert>.offset(of: \.color) == 16)
         // 1. Constellations
