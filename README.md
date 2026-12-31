@@ -9,6 +9,16 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/NewGuy012/planet-earth/releases/latest">
+    <img src="https://img.shields.io/badge/Download_for_macOS-Latest_DMG-0A84FF?style=for-the-badge&logo=apple&logoColor=white" alt="Download for macOS" />
+  </a>
+</p>
+
+<p align="center">
+  <sub>Apple Silicon (<code>arm64</code>) · macOS 15+ · No Xcode required</sub>
+</p>
+
+<p align="center">
   <img src="https://img.shields.io/badge/macOS-15%2B-000000?style=flat-square&logo=apple&logoColor=white" alt="macOS 15+" />
   <img src="https://img.shields.io/badge/Swift-6-F05138?style=flat-square&logo=swift&logoColor=white" alt="Swift 6" />
   <img src="https://img.shields.io/badge/UI-SwiftUI-0A84FF?style=flat-square&logo=swift&logoColor=white" alt="SwiftUI" />
@@ -33,6 +43,14 @@
 - 🚀 **Hidden Easter Egg** — Press `⌥⇧X` (or search `"SpaceX"`) to explore animated launch/landing diagrams and a scaled rocket fleet lineup.
 
 ## Quick Start
+
+### Download (Recommended)
+
+Grab `PlanetEarth.dmg` from the [latest GitHub Release](https://github.com/NewGuy012/planet-earth/releases/latest) (**Apple Silicon `arm64`**, macOS 15+) and drag **Planet Earth** into `/Applications`.
+
+> Release builds are currently ad-hoc signed (not notarized). If macOS warns on first launch, run `xattr -dr com.apple.quarantine /Applications/PlanetEarth.app` or approve it in **System Settings → Privacy & Security → Open Anyway**.
+
+### Build from Source
 
 Requires macOS 15+ and Swift 6 (Xcode).
 
