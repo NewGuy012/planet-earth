@@ -152,19 +152,31 @@ public enum SphereMath {
         return (brng + 360.0).truncatingRemainder(dividingBy: 360.0)
     }
 
+    private static func slerpUnitDirection(from v0: SIMD3<Float>, to v1: SIMD3<Float>, t: Double, omega: Double) -> SIMD3<Float> {
+        if omega < 1e-6 { return v0 }
+        if omega > .pi - 1e-4 {
+            let ref: SIMD3<Float> = abs(v0.y) < 0.9 ? SIMD3(0, 1, 0) : SIMD3(1, 0, 0)
+            let ortho = simd_normalize(simd_cross(v0, ref))
+            let angle = Float(t * omega)
+            return simd_normalize(v0 * cos(angle) + ortho * sin(angle))
+        }
+        let sinOmega = sin(omega)
+        let w0 = Float(sin((1.0 - t) * omega) / sinOmega)
+        let w1 = Float(sin(t * omega) / sinOmega)
+        return simd_normalize(v0 * w0 + v1 * w1)
+    }
+
     /// Spherical linear interpolation waypoints along the shortest great-circle path.
     public static func greatCirclePath(from a: GeoPoint, to b: GeoPoint, steps: Int = 64) -> [GeoPoint] {
+        let count = max(1, steps)
         let v0 = latLonToUnitXYZ(latDeg: a.lat, lonDeg: a.lon)
         let v1 = latLonToUnitXYZ(latDeg: b.lat, lonDeg: b.lon)
         let dot = max(-1.0, min(1.0, Double(simd_dot(v0, v1))))
         let omega = acos(dot)
         guard omega > 1e-6 else { return [a, b] }
-        let sinOmega = sin(omega)
-        return (0...steps).map { i in
-            let t = Double(i) / Double(steps)
-            let w0 = Float(sin((1.0 - t) * omega) / sinOmega)
-            let w1 = Float(sin(t * omega) / sinOmega)
-            return unitXYZToLatLon(v0 * w0 + v1 * w1)
+        return (0...count).map { i in
+            let t = Double(i) / Double(count)
+            return unitXYZToLatLon(slerpUnitDirection(from: v0, to: v1, t: t, omega: omega))
         }
     }
 
@@ -186,14 +198,15 @@ public enum SphereMath {
 
     /// Waypoints along a constant-bearing rhumb line (linear in Mercator space).
     public static func rhumbLinePath(from a: GeoPoint, to b: GeoPoint, steps: Int = 64) -> [GeoPoint] {
+        let count = max(1, steps)
         let maxLat = 85.0
         let psi1 = log(tan(.pi / 4.0 + max(-maxLat, min(maxLat, a.lat)) * degToRad / 2.0))
         let psi2 = log(tan(.pi / 4.0 + max(-maxLat, min(maxLat, b.lat)) * degToRad / 2.0))
         var dLon = b.lon - a.lon
         if dLon > 180 { dLon -= 360 }
         if dLon < -180 { dLon += 360 }
-        return (0...steps).map { i in
-            let t = Double(i) / Double(steps)
+        return (0...count).map { i in
+            let t = Double(i) / Double(count)
             let psi = psi1 + (psi2 - psi1) * t
             let lat = (2.0 * atan(exp(psi)) - .pi / 2.0) * radToDeg
             let lon = a.lon + dLon * t
@@ -274,21 +287,14 @@ public enum SphereMath {
 
     /// Generates an elevated 3D orbital/ballistic arc for SpaceX trajectories.
     public static func elevatedArcPoints(from a: GeoPoint, to b: GeoPoint, peakAltitudeRatio: Float, steps: Int = 64) -> [SIMD3<Float>] {
+        let count = max(1, steps)
         let v0 = latLonToUnitXYZ(latDeg: a.lat, lonDeg: a.lon)
         let v1 = latLonToUnitXYZ(latDeg: b.lat, lonDeg: b.lon)
         let dot = max(-1.0, min(1.0, Double(simd_dot(v0, v1))))
         let omega = acos(dot)
-        let sinOmega = max(1e-5, sin(omega))
-        return (0...steps).map { i in
-            let t = Double(i) / Double(steps)
-            let dir: SIMD3<Float>
-            if omega < 1e-4 {
-                dir = v0
-            } else {
-                let w0 = Float(sin((1.0 - t) * omega) / sinOmega)
-                let w1 = Float(sin(t * omega) / sinOmega)
-                dir = simd_normalize(v0 * w0 + v1 * w1)
-            }
+        return (0...count).map { i in
+            let t = Double(i) / Double(count)
+            let dir = slerpUnitDirection(from: v0, to: v1, t: t, omega: omega)
             let alt = sin(t * .pi) * Double(peakAltitudeRatio)
             return dir * Float(1.003 + alt)
         }

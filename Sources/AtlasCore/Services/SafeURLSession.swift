@@ -38,6 +38,10 @@ public final class SafeURLSession: NSObject, @unchecked Sendable {
         super.init()
     }
 
+    deinit {
+        session.invalidateAndCancel()
+    }
+
     public static func validate(url: URL) throws {
         guard url.scheme?.lowercased() == "https" else {
             throw SafeNetworkError.insecureScheme
@@ -63,19 +67,30 @@ public final class SafeURLSession: NSObject, @unchecked Sendable {
             throw SafeNetworkError.responseTooLarge(limit: maxBytes)
         }
 
+        try Task.checkCancellation()
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 12)
         request.httpMethod = "GET"
         request.setValue("PlanetEarthAtlas/1.0 (macOS)", forHTTPHeaderField: "User-Agent")
 
-        return try await withCheckedThrowingContinuation { continuation in
-            let state = TaskBufferState(
-                maxBytes: maxBytes,
-                expectedContentTypePrefix: expectedContentTypePrefix,
-                continuation: continuation
-            )
-            let task = session.dataTask(with: request)
-            delegateProxy.register(state: state, for: task.taskIdentifier)
-            task.resume()
+        let task = session.dataTask(with: request)
+        let taskID = task.taskIdentifier
+        let proxy = delegateProxy
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                let state = TaskBufferState(
+                    maxBytes: maxBytes,
+                    expectedContentTypePrefix: expectedContentTypePrefix,
+                    continuation: continuation
+                )
+                proxy.register(state: state, for: taskID)
+                if Task.isCancelled {
+                    proxy.cancel(taskID: taskID, task: task)
+                    return
+                }
+                task.resume()
+            }
+        } onCancel: {
+            proxy.cancel(taskID: taskID, task: task)
         }
     }
 
@@ -116,6 +131,11 @@ public final class SafeURLSession: NSObject, @unchecked Sendable {
             lock.unlock()
         }
 
+        func cancel(taskID: Int, task: URLSessionTask) {
+            removeState(for: taskID)?.finish(.failure(CancellationError()))
+            task.cancel()
+        }
+
         private func state(for taskID: Int) -> TaskBufferState? {
             lock.lock()
             defer { lock.unlock() }
@@ -137,7 +157,7 @@ public final class SafeURLSession: NSObject, @unchecked Sendable {
         ) {
             // Strictly block any redirect off our allowlist or downgraded from HTTPS.
             guard let target = request.url else {
-                state(for: task.taskIdentifier)?.finish(.failure(SafeNetworkError.cancelledRedirect))
+                removeState(for: task.taskIdentifier)?.finish(.failure(SafeNetworkError.cancelledRedirect))
                 completionHandler(nil)
                 return
             }

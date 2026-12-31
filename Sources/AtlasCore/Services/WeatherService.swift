@@ -188,6 +188,7 @@ public actor WeatherService {
             let decoded = try JSONDecoder().decode(Resp.self, from: data)
             let c = decoded.current
             guard c.temperature_2m.isFinite, c.temperature_2m >= -100, c.temperature_2m <= 70,
+                  c.relative_humidity_2m.isFinite,
                   c.wind_speed_10m.isFinite, c.wind_speed_10m >= 0, c.wind_speed_10m <= 500 else {
                 return nil
             }
@@ -207,7 +208,10 @@ public actor WeatherService {
 
     /// Upgrades offline DEM elevation samples along a route or point to 90m Copernicus DEM via Open-Meteo.
     public func fetchPreciseElevations(points: [GeoPoint]) async -> [Double]? {
-        guard !points.isEmpty, points.count <= 48 else { return nil }
+        guard !points.isEmpty, points.count <= 48,
+              points.allSatisfy({ $0.lat.isFinite && $0.lon.isFinite && abs($0.lat) <= 90 && abs($0.lon) <= 180 }) else {
+            return nil
+        }
         let latList = points.map { String(format: "%.3f", $0.lat) }.joined(separator: ",")
         let lonList = points.map { String(format: "%.3f", $0.lon) }.joined(separator: ",")
         var comps = URLComponents(string: "https://api.open-meteo.com/v1/elevation")!

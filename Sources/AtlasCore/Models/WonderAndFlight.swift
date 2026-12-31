@@ -534,8 +534,8 @@ public struct GeoPoint: Hashable, Sendable {
     public let lat: Double
     public let lon: Double
     public init(lat: Double, lon: Double) {
-        self.lat = max(-90, min(90, lat))
-        var l = lon.truncatingRemainder(dividingBy: 360)
+        self.lat = lat.isFinite ? max(-90, min(90, lat)) : 0
+        var l = lon.isFinite ? lon.truncatingRemainder(dividingBy: 360) : 0
         if l > 180 { l -= 360 }
         if l < -180 { l += 360 }
         self.lon = l

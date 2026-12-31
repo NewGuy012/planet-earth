@@ -36,7 +36,8 @@ public struct BodyHitTest: Sendable {
 
     /// O(1) lookup of country ID (1...195) or nil for ocean.
     public func countryID(at point: GeoPoint) -> UInt8? {
-        guard countryMask.count == maskWidth * maskHeight else { return nil }
+        guard maskWidth > 0, maskHeight > 0, countryMask.count == maskWidth * maskHeight,
+              point.lat.isFinite, point.lon.isFinite else { return nil }
         let u = (point.lon + 180.0) / 360.0
         let v = (90.0 - point.lat) / 180.0
         let x = max(0, min(maskWidth - 1, Int(u * Double(maskWidth))))
@@ -70,8 +71,9 @@ public struct BodyHitTest: Sendable {
 
     /// O(1) lookup of real political UTC offset in hours (e.g., 5.5 for India, 5.75 for Nepal, 8.0 for China).
     public func utcOffsetHours(at point: GeoPoint) -> Double {
-        guard timezoneMask.count == tzMaskWidth * tzMaskHeight else {
-            return (point.lon / 15.0).rounded()
+        guard point.lat.isFinite, point.lon.isFinite else { return 0 }
+        guard tzMaskWidth > 0, tzMaskHeight > 0, timezoneMask.count == tzMaskWidth * tzMaskHeight else {
+            return max(-12.0, min(14.0, (point.lon / 15.0).rounded()))
         }
         let u = (point.lon + 180.0) / 360.0
         let v = (90.0 - point.lat) / 180.0
@@ -86,7 +88,8 @@ public struct BodyHitTest: Sendable {
 
     /// Instant offline elevation lookup (meters relative to sea level) with bilinear interpolation.
     public func elevationMeters(at point: GeoPoint) -> Double {
-        guard elevationMeters.count == demWidth * demHeight else { return 0 }
+        guard demWidth > 0, demHeight > 0, elevationMeters.count == demWidth * demHeight,
+              point.lat.isFinite, point.lon.isFinite else { return 0 }
         let fx = max(0.0, min(Double(demWidth - 1), (point.lon + 180.0) / 360.0 * Double(demWidth - 1)))
         let fy = max(0.0, min(Double(demHeight - 1), (90.0 - point.lat) / 180.0 * Double(demHeight - 1)))
         let x0 = Int(floor(fx))

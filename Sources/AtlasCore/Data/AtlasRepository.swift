@@ -80,7 +80,8 @@ public struct AtlasRepository: Sendable {
 
     public func textureURL(named name: String, ext: String = "jpg") -> URL? {
         // Prevent path traversal by allowing only simple alphanumeric + underscore filenames
-        guard !name.isEmpty, name.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "_" }) else { return nil }
+        guard !name.isEmpty, name.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "_" }),
+              !ext.isEmpty, ext.allSatisfy({ $0.isLetter || $0.isNumber }) else { return nil }
         let url = resourceURL.appendingPathComponent("\(name).\(ext)")
         return FileManager.default.fileExists(atPath: url.path) ? url : nil
     }
@@ -124,13 +125,18 @@ public struct AtlasRepository: Sendable {
         let segCount = data.withUnsafeBytes { ptr -> UInt32 in
             UInt32(littleEndian: ptr.loadUnaligned(as: UInt32.self))
         }
-        let expectedBytes = 4 + Int(segCount) * 16
-        guard segCount <= 500_000, data.count == expectedBytes else {
+        guard segCount <= 500_000 else {
             throw NSError(domain: "AtlasRepository", code: 3, userInfo: [NSLocalizedDescriptionKey: "Invalid segment file header: \(url.lastPathComponent)"])
         }
+        let expectedBytes = 4 + Int(segCount) * 16
+        guard data.count == expectedBytes else {
+            throw NSError(domain: "AtlasRepository", code: 3, userInfo: [NSLocalizedDescriptionKey: "Invalid segment file header: \(url.lastPathComponent)"])
+        }
+        guard segCount > 0 else { return [] }
         var floats = [Float](repeating: 0, count: Int(segCount) * 4)
         data.withUnsafeBytes { raw in
-            let src = raw.baseAddress!.advanced(by: 4)
+            guard let base = raw.baseAddress else { return }
+            let src = base.advanced(by: 4)
             floats.withUnsafeMutableBytes { dst in
                 dst.copyMemory(from: UnsafeRawBufferPointer(start: src, count: expectedBytes - 4))
             }
@@ -139,16 +145,21 @@ public struct AtlasRepository: Sendable {
     }
 
     public static func zlibDecompress(_ compressed: Data, expectedBytes: Int) throws -> Data {
+        guard !compressed.isEmpty else {
+            throw NSError(domain: "AtlasRepository", code: 5, userInfo: [NSLocalizedDescriptionKey: "Empty compressed payload"])
+        }
         guard expectedBytes > 0, expectedBytes <= 64 * 1024 * 1024 else {
             throw NSError(domain: "AtlasRepository", code: 4, userInfo: [NSLocalizedDescriptionKey: "Decompression cap exceeded"])
         }
         var dst = Data(count: expectedBytes)
-        let written = compressed.withUnsafeBytes { srcPtr in
+        let written: Int = compressed.withUnsafeBytes { srcPtr in
             dst.withUnsafeMutableBytes { dstPtr in
-                compression_decode_buffer(
-                    dstPtr.bindMemory(to: UInt8.self).baseAddress!,
+                guard let srcBase = srcPtr.bindMemory(to: UInt8.self).baseAddress,
+                      let dstBase = dstPtr.bindMemory(to: UInt8.self).baseAddress else { return 0 }
+                return compression_decode_buffer(
+                    dstBase,
                     expectedBytes,
-                    srcPtr.bindMemory(to: UInt8.self).baseAddress!,
+                    srcBase,
                     compressed.count,
                     nil,
                     COMPRESSION_ZLIB
