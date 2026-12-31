@@ -497,7 +497,7 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
         let clip = lastViewProj * SIMD4(world.x, world.y, world.z, 1.0)
         guard clip.w > 0.05 else { return nil }
         let ndc = SIMD3(clip.x, clip.y, clip.z) / clip.w
-        guard abs(ndc.x) <= 1.08, abs(ndc.y) <= 1.08, ndc.z >= -1.0, ndc.z <= 1.0 else { return nil }
+        guard abs(ndc.x) <= 1.08, abs(ndc.y) <= 1.08, ndc.z >= 0.0, ndc.z <= 1.0 else { return nil }
         // Convert to SwiftUI top-left origin coordinate space
         let sx = Double((ndc.x + 1.0) * 0.5) * Double(viewSize.width)
         let sy = Double((1.0 - ndc.y) * 0.5) * Double(viewSize.height)
@@ -892,12 +892,7 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
                 }
             }
             if overlays.constellations {
-                for c in repository.constellations where Self.majorConstellationIDs.contains(c.id) || c.id == selectedConstellationID {
-                    let p = SphereMath.raDecToUnitXYZ(raDeg: Double(c.centroidRA), decDeg: Double(c.centroidDec)) * 44.0
-                    if let sp = projectToScreen(p, viewSize: viewSize) {
-                        list.append(ProjectedMarker(id: "con-\(c.id)", label: c.name.uppercased(), screenPoint: sp, kind: .constellation(c)))
-                    }
-                }
+                appendConstellationMarkers(to: &list, viewSize: viewSize)
             }
             return list
         }
@@ -949,12 +944,7 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
 
         // Constellations (subtle labels in 3D space when toggled ON)
         if overlays.constellations && flatFade < 0.3 {
-            for c in repository.constellations where Self.majorConstellationIDs.contains(c.id) || c.id == selectedConstellationID {
-                let p = SphereMath.raDecToUnitXYZ(raDeg: Double(c.centroidRA), decDeg: Double(c.centroidDec)) * 44.0
-                if let sp = projectToScreen(p, viewSize: viewSize) {
-                    list.append(ProjectedMarker(id: "con-\(c.id)", label: c.name.uppercased(), screenPoint: sp, kind: .constellation(c)))
-                }
-            }
+            appendConstellationMarkers(to: &list, viewSize: viewSize)
         }
 
         // Subtle SpaceX Hidden Pad Beacons (when zoomed in or easter egg unlocked)
@@ -977,6 +967,27 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
             }
         }
         return list
+    }
+
+    private func appendConstellationMarkers(to list: inout [ProjectedMarker], viewSize: CGSize) {
+        for c in repository.constellations where Self.majorConstellationIDs.contains(c.id) || c.id == selectedConstellationID {
+            let p = SphereMath.raDecToUnitXYZ(raDeg: Double(c.centroidRA), decDeg: Double(c.centroidDec)) * 44.0
+            if let sp = projectToScreen(p, viewSize: viewSize) {
+                list.append(ProjectedMarker(id: "con-\(c.id)", label: c.name.uppercased(), screenPoint: sp, kind: .constellation(c)))
+            }
+        }
+    }
+
+    private static func appendOrbitRing(radius: Float, inclinationDeg: Float, steps: Int, color: SIMD4<Float>, into verts: inout [WorldLineVert]) {
+        let inc = inclinationDeg * Float(SphereMath.degToRad)
+        for i in 0..<steps {
+            let a0 = Float(i) / Float(steps) * Float.pi * 2.0
+            let a1 = Float(i + 1) / Float(steps) * Float.pi * 2.0
+            let p0 = SIMD3(radius * cos(a0), radius * sin(a0) * sin(inc), radius * sin(a0) * cos(inc))
+            let p1 = SIMD3(radius * cos(a1), radius * sin(a1) * sin(inc), radius * sin(a1) * cos(inc))
+            verts.append(WorldLineVert(pos: p0, color: color))
+            verts.append(WorldLineVert(pos: p1, color: color))
+        }
     }
 
     // MARK: - Dynamic GPU Buffer Builders
@@ -1012,34 +1023,16 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
         // 2. Orbit ellipses (planetary orbits in Solar System view, or moon orbits around host planet)
         var orbitVerts: [WorldLineVert] = []
         if isSolarSystemView {
-            let steps = 128
             for spec in SolarSystemCatalog.orrerySpecs where spec.orbitRadius > 0 {
                 let body = SolarSystemCatalog.body(id: spec.bodyID)
                 let highlighted = (spec.bodyID == hoveredSolarBodyID || spec.bodyID == selectedSolarBodyID)
                 let col = SIMD4<Float>(body.accentTint.x, body.accentTint.y, body.accentTint.z, highlighted ? 0.65 : 0.22)
-                let inc = spec.inclinationDeg * Float(SphereMath.degToRad)
-                for i in 0..<steps {
-                    let a0 = Float(i) / Float(steps) * Float.pi * 2.0
-                    let a1 = Float(i + 1) / Float(steps) * Float.pi * 2.0
-                    let p0 = SIMD3(spec.orbitRadius * cos(a0), spec.orbitRadius * sin(a0) * sin(inc), spec.orbitRadius * sin(a0) * cos(inc))
-                    let p1 = SIMD3(spec.orbitRadius * cos(a1), spec.orbitRadius * sin(a1) * sin(inc), spec.orbitRadius * sin(a1) * cos(inc))
-                    orbitVerts.append(WorldLineVert(pos: p0, color: col))
-                    orbitVerts.append(WorldLineVert(pos: p1, color: col))
-                }
+                Self.appendOrbitRing(radius: spec.orbitRadius, inclinationDeg: spec.inclinationDeg, steps: 128, color: col, into: &orbitVerts)
             }
         } else if overlays.moons && activeBody.capabilities.contains(.moons) {
             for moon in SolarSystemCatalog.moons(of: activeBody.id) {
                 let col = SIMD4<Float>(moon.accentTint.x, moon.accentTint.y, moon.accentTint.z, 0.20)
-                let steps = 72
-                let inc = moon.visualOrbitInclinationDeg * Float(SphereMath.degToRad)
-                for i in 0..<steps {
-                    let a0 = Float(i) / Float(steps) * Float.pi * 2.0
-                    let a1 = Float(i + 1) / Float(steps) * Float.pi * 2.0
-                    let p0 = SIMD3(moon.visualOrbitRadius * cos(a0), moon.visualOrbitRadius * sin(a0) * sin(inc), moon.visualOrbitRadius * sin(a0) * cos(inc))
-                    let p1 = SIMD3(moon.visualOrbitRadius * cos(a1), moon.visualOrbitRadius * sin(a1) * sin(inc), moon.visualOrbitRadius * sin(a1) * cos(inc))
-                    orbitVerts.append(WorldLineVert(pos: p0, color: col))
-                    orbitVerts.append(WorldLineVert(pos: p1, color: col))
-                }
+                Self.appendOrbitRing(radius: moon.visualOrbitRadius, inclinationDeg: moon.visualOrbitInclinationDeg, steps: 72, color: col, into: &orbitVerts)
             }
         }
         orbitRingsVertexCount = orbitVerts.count

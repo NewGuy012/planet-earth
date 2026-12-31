@@ -1,5 +1,12 @@
 import SwiftUI
+import simd
 import AtlasCore
+
+extension Color {
+    init(rgb: SIMD3<Float>) {
+        self.init(red: Double(rgb.x), green: Double(rgb.y), blue: Double(rgb.z))
+    }
+}
 
 extension WonderEra {
     var markerIcon: String {

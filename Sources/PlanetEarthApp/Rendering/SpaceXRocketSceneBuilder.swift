@@ -694,11 +694,14 @@ enum SpaceXRocketSceneBuilder {
         return scene
     }
 
+    private static func label(_ id: String, in hotspots: [SpaceXStageHotspot]) -> String {
+        hotspots.first { $0.id == id }?.label ?? id
+    }
+
     // MARK: - 1. Starship & Super Heavy (9 Modular 3D Subassemblies)
 
     private static func buildStarshipParts(hotspots: [SpaceXStageHotspot]) -> [RocketPartRig] {
         let mats = SpaceXMaterialLibrary.shared
-        func label(_ id: String) -> String { hotspots.first { $0.id == id }?.label ?? id }
 
         // Stack proportions: total height ~9.2 units (y = -4.60 .. +4.60), radius R = 0.38
         let r: Float = 0.38
@@ -717,7 +720,7 @@ enum SpaceXRocketSceneBuilder {
         noseRoot.addChildNode(noseCollar)
 
         let noseRig = RocketPartRig(
-            id: "ss-nose", label: label("ss-nose"), rootNode: noseRoot,
+            id: "ss-nose", label: label("ss-nose", in: hotspots), rootNode: noseRoot,
             assembledPos: SIMD3(0, 3.85, 0),
             explodedPos: SIMD3(colX[0], rowY[0] + 0.08, 0.1),
             explodedEuler: SIMD3(0.08, -0.22, 0),
@@ -745,7 +748,7 @@ enum SpaceXRocketSceneBuilder {
             SubPartMotion(node: aftR, assembledPos: SIMD3(+(r * 0.98), -1.04, 0), explodedPos: SIMD3(+0.36, -0.40, 0))
         ]
         let flapsRig = RocketPartRig(
-            id: "ss-flaps", label: label("ss-flaps"), rootNode: flapsRoot,
+            id: "ss-flaps", label: label("ss-flaps", in: hotspots), rootNode: flapsRoot,
             assembledPos: SIMD3(0, 2.38, 0),
             explodedPos: SIMD3(colX[1], rowY[0] + 0.04, 0.05),
             explodedEuler: SIMD3(0.05, 0.0, 0),
@@ -791,7 +794,7 @@ enum SpaceXRocketSceneBuilder {
             }
         }
         let tpsRig = RocketPartRig(
-            id: "ss-tps", label: label("ss-tps"), rootNode: tpsRoot,
+            id: "ss-tps", label: label("ss-tps", in: hotspots), rootNode: tpsRoot,
             assembledPos: SIMD3(0, 2.02, 0),
             explodedPos: SIMD3(colX[2], rowY[0] + 0.05, 0.08),
             explodedEuler: SIMD3(0.08, -0.14, 0),
@@ -828,7 +831,7 @@ enum SpaceXRocketSceneBuilder {
             SubPartMotion(node: cutawayHalf, assembledPos: SIMD3(0, 0, -0.02), explodedPos: SIMD3(0.42, 0, 0.05), explodedEuler: SIMD3(0, -0.35, 0), assembledScale: 0.98, explodedScale: 1.0)
         ]
         let shipTankRig = RocketPartRig(
-            id: "ss-shiptanks", label: label("ss-shiptanks"), rootNode: shipTankRoot,
+            id: "ss-shiptanks", label: label("ss-shiptanks", in: hotspots), rootNode: shipTankRoot,
             assembledPos: SIMD3(0, 1.98, 0),
             explodedPos: SIMD3(colX[0], rowY[1], 0.0),
             explodedEuler: SIMD3(0.08, 0.22, 0),
@@ -869,7 +872,7 @@ enum SpaceXRocketSceneBuilder {
             ))
         }
         let shipEngRig = RocketPartRig(
-            id: "ss-shipeng", label: label("ss-shipeng"), rootNode: shipEngRoot,
+            id: "ss-shipeng", label: label("ss-shipeng", in: hotspots), rootNode: shipEngRoot,
             assembledPos: SIMD3(0, 0.80, 0),
             explodedPos: SIMD3(colX[1], rowY[1], 0.15),
             explodedEuler: SIMD3(0.22, 0.0, 0),
@@ -883,7 +886,7 @@ enum SpaceXRocketSceneBuilder {
         // 6. Hot-Stage Ring (iconic vented stainless diagonal-truss interstage)
         let hsRoot = makeHotStageRingNode(radius: r * 1.01, height: 0.34, strutPairs: 14)
         let hsRig = RocketPartRig(
-            id: "ss-hotstage", label: label("ss-hotstage"), rootNode: hsRoot,
+            id: "ss-hotstage", label: label("ss-hotstage", in: hotspots), rootNode: hsRoot,
             assembledPos: SIMD3(0, 0.62, 0),
             explodedPos: SIMD3(colX[2], rowY[1], 0.12),
             explodedEuler: SIMD3(0.36, 0.22, 0),
@@ -917,7 +920,7 @@ enum SpaceXRocketSceneBuilder {
             ))
         }
         let finsRig = RocketPartRig(
-            id: "ss-fins", label: label("ss-fins"), rootNode: finsRoot,
+            id: "ss-fins", label: label("ss-fins", in: hotspots), rootNode: finsRoot,
             assembledPos: SIMD3(0, 0.22, 0),
             explodedPos: SIMD3(colX[0], rowY[2] + 0.06, 0.15),
             explodedEuler: SIMD3(0.08, 0.08, 0),
@@ -957,7 +960,7 @@ enum SpaceXRocketSceneBuilder {
             ))
         }
         let boosterRig = RocketPartRig(
-            id: "ss-boostertanks", label: label("ss-boostertanks"), rootNode: boosterRoot,
+            id: "ss-boostertanks", label: label("ss-boostertanks", in: hotspots), rootNode: boosterRoot,
             assembledPos: SIMD3(0, -1.94, 0),
             explodedPos: SIMD3(colX[1], rowY[2] + 0.04, 0.0),
             explodedEuler: SIMD3(0.06, -0.12, 0),
@@ -971,7 +974,7 @@ enum SpaceXRocketSceneBuilder {
         // 9. Booster Engines (exact 33-Raptor concentric cluster: 20 outer + 10 mid + 3 center!)
         let bEngRoot = makeRaptorCluster33Node(radius: r * 0.98)
         let bEngRig = RocketPartRig(
-            id: "ss-boostereng", label: label("ss-boostereng"), rootNode: bEngRoot,
+            id: "ss-boostereng", label: label("ss-boostereng", in: hotspots), rootNode: bEngRoot,
             assembledPos: SIMD3(0, -4.40, 0),
             explodedPos: SIMD3(colX[2], rowY[2] + 0.06, 0.18),
             // Negative X tilt brings -Y (all 33 engine bells) straight toward +Z (viewer)!
@@ -990,7 +993,6 @@ enum SpaceXRocketSceneBuilder {
 
     private static func buildStarshipMarsParts(hotspots: [SpaceXStageHotspot]) -> [RocketPartRig] {
         let mats = SpaceXMaterialLibrary.shared
-        func label(_ id: String) -> String { hotspots.first { $0.id == id }?.label ?? id }
 
         let r: Float = 0.56
         let colX: [Float] = [-3.15, 0.0, 3.15]
@@ -1018,7 +1020,7 @@ enum SpaceXRocketSceneBuilder {
             }
         }
         let habRig = RocketPartRig(
-            id: "sm-cab", label: label("sm-cab"), rootNode: habRoot,
+            id: "sm-cab", label: label("sm-cab", in: hotspots), rootNode: habRoot,
             assembledPos: SIMD3(0, 2.38, 0),
             explodedPos: SIMD3(colX[0], rowY[0], 0.1),
             explodedEuler: SIMD3(0.08, -0.24, 0),
@@ -1042,7 +1044,7 @@ enum SpaceXRocketSceneBuilder {
             SubPartMotion(node: aftR, assembledPos: SIMD3(+(r * 0.98), -1.52, 0), explodedPos: SIMD3(+0.46, -0.58, 0))
         ]
         let flapsRig = RocketPartRig(
-            id: "sm-flaps", label: label("sm-flaps"), rootNode: flapsRoot,
+            id: "sm-flaps", label: label("sm-flaps", in: hotspots), rootNode: flapsRoot,
             assembledPos: SIMD3(0, 0.25, 0),
             explodedPos: SIMD3(colX[1], rowY[0], 0.05),
             explodedScale: 0.78,
@@ -1078,7 +1080,7 @@ enum SpaceXRocketSceneBuilder {
             }
         }
         let tpsRig = RocketPartRig(
-            id: "sm-tps", label: label("sm-tps"), rootNode: tpsRoot,
+            id: "sm-tps", label: label("sm-tps", in: hotspots), rootNode: tpsRoot,
             assembledPos: SIMD3(0, -0.35, 0),
             explodedPos: SIMD3(colX[2], rowY[0], 0.08),
             explodedEuler: SIMD3(0.10, -0.18, 0),
@@ -1104,7 +1106,7 @@ enum SpaceXRocketSceneBuilder {
             SubPartMotion(node: botTank, assembledPos: SIMD3(0, -0.80, 0), explodedPos: SIMD3(0.62, 0, 0))
         ]
         let tankRig = RocketPartRig(
-            id: "sm-isru", label: label("sm-isru"), rootNode: tankRoot,
+            id: "sm-isru", label: label("sm-isru", in: hotspots), rootNode: tankRoot,
             assembledPos: SIMD3(0, -0.35, 0),
             explodedPos: SIMD3(colX[0], rowY[1], 0),
             explodedEuler: SIMD3(0.08, 0.20, 0),
@@ -1131,7 +1133,7 @@ enum SpaceXRocketSceneBuilder {
             ))
         }
         let legsRig = RocketPartRig(
-            id: "sm-leg", label: label("sm-leg"), rootNode: legsRoot,
+            id: "sm-leg", label: label("sm-leg", in: hotspots), rootNode: legsRoot,
             assembledPos: SIMD3(0, -2.05, 0),
             explodedPos: SIMD3(colX[1], rowY[1], 0.12),
             explodedEuler: SIMD3(0.28, 0.25, 0),
@@ -1164,7 +1166,7 @@ enum SpaceXRocketSceneBuilder {
             ))
         }
         let engRig = RocketPartRig(
-            id: "sm-eng", label: label("sm-eng"), rootNode: engRoot,
+            id: "sm-eng", label: label("sm-eng", in: hotspots), rootNode: engRoot,
             assembledPos: SIMD3(0, -2.35, 0),
             explodedPos: SIMD3(colX[2], rowY[1], 0.18),
             explodedEuler: SIMD3(-1.18, 0.12, 0),
@@ -1182,7 +1184,6 @@ enum SpaceXRocketSceneBuilder {
 
     private static func buildFalcon9Parts(hotspots: [SpaceXStageHotspot]) -> [RocketPartRig] {
         let mats = SpaceXMaterialLibrary.shared
-        func label(_ id: String) -> String { hotspots.first { $0.id == id }?.label ?? id }
 
         let coreR: Float = 0.25
         let fairingR: Float = 0.35
@@ -1206,7 +1207,7 @@ enum SpaceXRocketSceneBuilder {
             SubPartMotion(node: satBus, assembledPos: SIMD3(0, -0.15, 0), explodedPos: SIMD3(0, -0.10, 0.08), assembledScale: 0.85, explodedScale: 1.0)
         ]
         let fairRig = RocketPartRig(
-            id: "f9-fair", label: label("f9-fair"), rootNode: fairRoot,
+            id: "f9-fair", label: label("f9-fair", in: hotspots), rootNode: fairRoot,
             assembledPos: SIMD3(0, 3.36, 0),
             explodedPos: SIMD3(colX[0], rowY[0], 0.1),
             explodedEuler: SIMD3(0.10, -0.22, 0),
@@ -1226,7 +1227,7 @@ enum SpaceXRocketSceneBuilder {
         s2Root.addChildNode(s2Tank); s2Root.addChildNode(mvac)
 
         let s2Rig = RocketPartRig(
-            id: "f9-s2", label: label("f9-s2"), rootNode: s2Root,
+            id: "f9-s2", label: label("f9-s2", in: hotspots), rootNode: s2Root,
             assembledPos: SIMD3(0, 1.64, 0),
             explodedPos: SIMD3(colX[1], rowY[0], 0.06),
             explodedEuler: SIMD3(0.12, 0.16, 0),
@@ -1258,7 +1259,7 @@ enum SpaceXRocketSceneBuilder {
             ))
         }
         let interRig = RocketPartRig(
-            id: "f9-fins", label: label("f9-fins"), rootNode: interRoot,
+            id: "f9-fins", label: label("f9-fins", in: hotspots), rootNode: interRoot,
             assembledPos: SIMD3(0, 0.88, 0),
             explodedPos: SIMD3(colX[2], rowY[0], 0.14),
             explodedEuler: SIMD3(0.26, -0.25, 0),
@@ -1279,7 +1280,7 @@ enum SpaceXRocketSceneBuilder {
             SubPartMotion(node: segBot, assembledPos: SIMD3(0, -1.125, 0), explodedPos: SIMD3(0.36, 0, 0))
         ]
         let bTankRig = RocketPartRig(
-            id: "f9-s1", label: label("f9-s1"), rootNode: bTankRoot,
+            id: "f9-s1", label: label("f9-s1", in: hotspots), rootNode: bTankRoot,
             assembledPos: SIMD3(0, -1.75, 0),
             explodedPos: SIMD3(colX[0], rowY[1], 0),
             explodedEuler: SIMD3(0.06, 0.22, 0),
@@ -1306,7 +1307,7 @@ enum SpaceXRocketSceneBuilder {
             ))
         }
         let legsRig = RocketPartRig(
-            id: "f9-legs", label: label("f9-legs"), rootNode: legsRoot,
+            id: "f9-legs", label: label("f9-legs", in: hotspots), rootNode: legsRoot,
             assembledPos: SIMD3(0, -3.45, 0),
             explodedPos: SIMD3(colX[1], rowY[1], 0.12),
             explodedEuler: SIMD3(0.24, 0.24, 0),
@@ -1320,7 +1321,7 @@ enum SpaceXRocketSceneBuilder {
         // 6. 9× Merlin 1D Octaweb (negative X tilt brings all 9 Merlin bells straight toward viewer!)
         let octRoot = makeOctaweb9Node(radius: coreR * 1.02)
         let octRig = RocketPartRig(
-            id: "f9-eng", label: label("f9-eng"), rootNode: octRoot,
+            id: "f9-eng", label: label("f9-eng", in: hotspots), rootNode: octRoot,
             assembledPos: SIMD3(0, -4.18, 0),
             explodedPos: SIMD3(colX[2], rowY[1], 0.18),
             explodedEuler: SIMD3(-1.38, 0, 0),
@@ -1338,7 +1339,6 @@ enum SpaceXRocketSceneBuilder {
 
     private static func buildFalconHeavyParts(hotspots: [SpaceXStageHotspot]) -> [RocketPartRig] {
         let mats = SpaceXMaterialLibrary.shared
-        func label(_ id: String) -> String { hotspots.first { $0.id == id }?.label ?? id }
 
         let coreR: Float = 0.24
         let fairingR: Float = 0.34
@@ -1356,7 +1356,7 @@ enum SpaceXRocketSceneBuilder {
             SubPartMotion(node: rh, assembledPos: SIMD3(0, -0.83, 0), explodedPos: SIMD3(+0.32, -0.83, 0), explodedEuler: SIMD3(0, 0, -0.08))
         ]
         let fairRig = RocketPartRig(
-            id: "fh-fair", label: label("fh-fair"), rootNode: fairRoot,
+            id: "fh-fair", label: label("fh-fair", in: hotspots), rootNode: fairRoot,
             assembledPos: SIMD3(0, 3.24, 0),
             explodedPos: SIMD3(colX[0], rowY[0], 0.1),
             explodedEuler: SIMD3(0.08, -0.22, 0),
@@ -1375,7 +1375,7 @@ enum SpaceXRocketSceneBuilder {
         mvac.position = SCNVector3(0, -0.66, 0)
         s2Root.addChildNode(s2Tank); s2Root.addChildNode(mvac)
         let s2Rig = RocketPartRig(
-            id: "fh-s2", label: label("fh-s2"), rootNode: s2Root,
+            id: "fh-s2", label: label("fh-s2", in: hotspots), rootNode: s2Root,
             assembledPos: SIMD3(0, 1.56, 0),
             explodedPos: SIMD3(colX[1], rowY[0], 0.06),
             explodedEuler: SIMD3(0.10, 0.16, 0),
@@ -1412,7 +1412,7 @@ enum SpaceXRocketSceneBuilder {
             SubPartMotion(node: rightB, assembledPos: SIMD3(+sideOffset, 0, 0), explodedPos: SIMD3(+0.78, 0, 0), explodedEuler: SIMD3(0, 0, -0.04))
         ]
         let sideRig = RocketPartRig(
-            id: "fh-side", label: label("fh-side"), rootNode: sideRoot,
+            id: "fh-side", label: label("fh-side", in: hotspots), rootNode: sideRoot,
             assembledPos: SIMD3(0, -1.78, 0),
             explodedPos: SIMD3(colX[2], rowY[0], 0.05),
             explodedEuler: SIMD3(0.06, -0.18, 0),
@@ -1431,7 +1431,7 @@ enum SpaceXRocketSceneBuilder {
         cInter.position = SCNVector3(0, 2.58, 0)
         centerRoot.addChildNode(cTank); centerRoot.addChildNode(cInter)
         let centerRig = RocketPartRig(
-            id: "fh-center", label: label("fh-center"), rootNode: centerRoot,
+            id: "fh-center", label: label("fh-center", in: hotspots), rootNode: centerRoot,
             assembledPos: SIMD3(0, -1.78, 0),
             explodedPos: SIMD3(colX[0], rowY[1], 0),
             explodedEuler: SIMD3(0.06, 0.22, 0),
@@ -1471,7 +1471,7 @@ enum SpaceXRocketSceneBuilder {
             ))
         }
         let recRig = RocketPartRig(
-            id: "fh-recovery", label: label("fh-recovery"), rootNode: recRoot,
+            id: "fh-recovery", label: label("fh-recovery", in: hotspots), rootNode: recRoot,
             assembledPos: SIMD3(0, -2.78, 0),
             explodedPos: SIMD3(colX[1], rowY[1], 0.12),
             explodedEuler: SIMD3(0.16, 0.15, 0),
@@ -1495,7 +1495,7 @@ enum SpaceXRocketSceneBuilder {
             ))
         }
         let engRig = RocketPartRig(
-            id: "fh-eng", label: label("fh-eng"), rootNode: engRoot,
+            id: "fh-eng", label: label("fh-eng", in: hotspots), rootNode: engRoot,
             assembledPos: SIMD3(0, -4.16, 0),
             explodedPos: SIMD3(colX[2], rowY[1], 0.18),
             explodedEuler: SIMD3(-1.38, 0, 0),
@@ -1514,7 +1514,6 @@ enum SpaceXRocketSceneBuilder {
 
     private static func buildDragon2Parts(hotspots: [SpaceXStageHotspot]) -> [RocketPartRig] {
         let mats = SpaceXMaterialLibrary.shared
-        func label(_ id: String) -> String { hotspots.first { $0.id == id }?.label ?? id }
 
         let baseR: Float = 0.98
         let colX: [Float] = [-2.55, 2.55]
@@ -1533,7 +1532,7 @@ enum SpaceXRocketSceneBuilder {
             SubPartMotion(node: dockCollar, assembledPos: SIMD3(0, -0.06, 0), explodedPos: SIMD3(0.08, -0.22, 0))
         ]
         let noseRig = RocketPartRig(
-            id: "d2-nose", label: label("d2-nose"), rootNode: noseRoot,
+            id: "d2-nose", label: label("d2-nose", in: hotspots), rootNode: noseRoot,
             assembledPos: SIMD3(0, 2.26, 0),
             explodedPos: SIMD3(colX[0], rowY[0], 0.15),
             explodedEuler: SIMD3(0.28, -0.22, 0),
@@ -1562,7 +1561,7 @@ enum SpaceXRocketSceneBuilder {
         }
         capRoot.addChildNode(hull); capRoot.addChildNode(pica)
         let capRig = RocketPartRig(
-            id: "d2-cap", label: label("d2-cap"), rootNode: capRoot,
+            id: "d2-cap", label: label("d2-cap", in: hotspots), rootNode: capRoot,
             assembledPos: SIMD3(0, 1.24, 0),
             explodedPos: SIMD3(colX[1], rowY[0], 0.08),
             explodedEuler: SIMD3(0.14, -0.24, 0),
@@ -1597,7 +1596,7 @@ enum SpaceXRocketSceneBuilder {
             ))
         }
         let sdRig = RocketPartRig(
-            id: "d2-sd", label: label("d2-sd"), rootNode: sdRoot,
+            id: "d2-sd", label: label("d2-sd", in: hotspots), rootNode: sdRoot,
             assembledPos: SIMD3(0, 0.80, 0),
             explodedPos: SIMD3(colX[0], rowY[1], 0.14),
             explodedEuler: SIMD3(0.28, 0.28, 0),
@@ -1624,7 +1623,7 @@ enum SpaceXRocketSceneBuilder {
             trunkRoot.addChildNode(fin)
         }
         let trunkRig = RocketPartRig(
-            id: "d2-trunk", label: label("d2-trunk"), rootNode: trunkRoot,
+            id: "d2-trunk", label: label("d2-trunk", in: hotspots), rootNode: trunkRoot,
             assembledPos: SIMD3(0, -1.04, 0),
             explodedPos: SIMD3(colX[1], rowY[1], 0.08),
             explodedEuler: SIMD3(0.16, 0.52, 0),
@@ -1641,7 +1640,6 @@ enum SpaceXRocketSceneBuilder {
 
     private static func buildFalcon1Parts(hotspots: [SpaceXStageHotspot]) -> [RocketPartRig] {
         let mats = SpaceXMaterialLibrary.shared
-        func label(_ id: String) -> String { hotspots.first { $0.id == id }?.label ?? id }
 
         let coreR: Float = 0.26
         let colX: [Float] = [-2.55, 2.55]
@@ -1657,7 +1655,7 @@ enum SpaceXRocketSceneBuilder {
             SubPartMotion(node: rh, assembledPos: SIMD3(0, -0.725, 0), explodedPos: SIMD3(+0.28, -0.725, 0), explodedEuler: SIMD3(0, 0, -0.08))
         ]
         let fairRig = RocketPartRig(
-            id: "f1-fairing", label: label("f1-fairing"), rootNode: fairRoot,
+            id: "f1-fairing", label: label("f1-fairing", in: hotspots), rootNode: fairRoot,
             assembledPos: SIMD3(0, 3.10, 0),
             explodedPos: SIMD3(colX[0], rowY[0], 0.1),
             explodedEuler: SIMD3(0.10, -0.22, 0),
@@ -1676,7 +1674,7 @@ enum SpaceXRocketSceneBuilder {
         kestrel.position = SCNVector3(0, -0.62, 0)
         s2Root.addChildNode(s2Tank); s2Root.addChildNode(kestrel)
         let s2Rig = RocketPartRig(
-            id: "f1-s2", label: label("f1-s2"), rootNode: s2Root,
+            id: "f1-s2", label: label("f1-s2", in: hotspots), rootNode: s2Root,
             assembledPos: SIMD3(0, 1.56, 0),
             explodedPos: SIMD3(colX[1], rowY[0], 0.08),
             explodedEuler: SIMD3(0.12, 0.22, 0),
@@ -1694,7 +1692,7 @@ enum SpaceXRocketSceneBuilder {
         inter.position = SCNVector3(0, 2.08, 0)
         s1Root.addChildNode(s1Tank); s1Root.addChildNode(inter)
         let s1Rig = RocketPartRig(
-            id: "f1-s1", label: label("f1-s1"), rootNode: s1Root,
+            id: "f1-s1", label: label("f1-s1", in: hotspots), rootNode: s1Root,
             assembledPos: SIMD3(0, -1.25, 0),
             explodedPos: SIMD3(colX[0], rowY[1], 0),
             explodedEuler: SIMD3(0.06, 0.24, 0),
@@ -1716,7 +1714,7 @@ enum SpaceXRocketSceneBuilder {
         skirt.position = SCNVector3(0, 0.30, 0)
         engRoot.addChildNode(bell); engRoot.addChildNode(exhaust); engRoot.addChildNode(skirt)
         let engRig = RocketPartRig(
-            id: "f1-eng", label: label("f1-eng"), rootNode: engRoot,
+            id: "f1-eng", label: label("f1-eng", in: hotspots), rootNode: engRoot,
             assembledPos: SIMD3(0, -3.45, 0),
             explodedPos: SIMD3(colX[1], rowY[1], 0.16),
             explodedEuler: SIMD3(0.32, -0.35, 0),

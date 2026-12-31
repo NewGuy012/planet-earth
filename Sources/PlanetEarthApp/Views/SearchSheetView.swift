@@ -110,7 +110,7 @@ struct SearchSheetView: View {
             switch res {
             case .body(let b):
                 Circle()
-                    .fill(Color(red: Double(b.accentTint.x), green: Double(b.accentTint.y), blue: Double(b.accentTint.z)))
+                    .fill(Color(rgb: b.accentTint))
                     .frame(width: 10, height: 10)
                 Text(b.name).fontWeight(.semibold)
                 Spacer()

@@ -305,7 +305,7 @@ public enum SphereMath {
         return SIMD3<Float>(x, z0 * sin(inc), z0 * cos(inc))
     }
 
-    /// Standard look-at and perspective matrix helpers (no SceneKit dependency).
+    /// Right-handed perspective projection mapping view-space [-near, -far] to Metal clip Z [0, 1].
     public static func perspective(fovyRadians: Float, aspect: Float, near: Float, far: Float) -> simd_float4x4 {
         let yScale = 1.0 / tan(fovyRadians * 0.5)
         let xScale = yScale / max(0.01, aspect)
@@ -313,8 +313,8 @@ public enum SphereMath {
         return simd_float4x4(
             SIMD4<Float>(xScale, 0, 0, 0),
             SIMD4<Float>(0, yScale, 0, 0),
-            SIMD4<Float>(0, 0, -(far + near) / zRange, -1),
-            SIMD4<Float>(0, 0, -(2 * far * near) / zRange, 0)
+            SIMD4<Float>(0, 0, -far / zRange, -1),
+            SIMD4<Float>(0, 0, -(far * near) / zRange, 0)
         )
     }
 

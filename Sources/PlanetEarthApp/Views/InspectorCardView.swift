@@ -205,7 +205,7 @@ struct InspectorCardView: View {
                         } label: {
                             HStack(spacing: 5) {
                                 Circle()
-                                    .fill(Color(red: Double(moon.accentTint.x), green: Double(moon.accentTint.y), blue: Double(moon.accentTint.z)))
+                                    .fill(Color(rgb: moon.accentTint))
                                     .frame(width: 6, height: 6)
                                 Text(moon.name)
                                     .font(.system(size: 11, weight: .medium))

@@ -162,9 +162,10 @@ struct SpaceXProfileView: View {
                         drawEarthLaunchProfile(ctx: &ctx, size: size, t: progress)
                     }
                 }
-                .onChange(of: timeline.date) { _, _ in
+                .onChange(of: timeline.date) { oldDate, newDate in
                     guard isPlaying else { return }
-                    progress += 0.0042
+                    let dt = min(0.05, max(0, newDate.timeIntervalSince(oldDate)))
+                    progress += dt * 0.252
                     if progress >= 1.0 {
                         progress = 1.0
                         isPlaying = false

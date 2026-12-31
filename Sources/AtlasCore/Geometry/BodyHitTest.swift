@@ -57,7 +57,7 @@ public struct BodyHitTest: Sendable {
         var bestMicro: (id: UInt8, angleDeg: Double)?
         for ms in microstates {
             let v = SphereMath.latLonToUnitXYZ(latDeg: ms.centroidLat, lonDeg: ms.centroidLon)
-            let angDeg = acos(max(-1.0, min(1.0, Double(simd_dot(targetVec, v))))) * SphereMath.radToDeg
+            let angDeg = Self.angularDistanceDeg(targetVec, v)
             let radius = exact == nil ? assistAngularDeg : min(0.45, assistAngularDeg * 0.6)
             if angDeg <= radius {
                 if bestMicro == nil || angDeg < bestMicro!.angleDeg {
@@ -118,7 +118,7 @@ public struct BodyHitTest: Sendable {
         var best: (PlanetaryLandmark, Double)?
         for lm in landmarks {
             let v = SphereMath.latLonToUnitXYZ(latDeg: lm.lat, lonDeg: lm.lon)
-            let ang = acos(max(-1.0, min(1.0, Double(simd_dot(pVec, v))))) * SphereMath.radToDeg
+            let ang = Self.angularDistanceDeg(pVec, v)
             if ang <= thresholdDeg, best == nil || ang < best!.1 {
                 best = (lm, ang)
             }
@@ -158,9 +158,13 @@ public struct BodyHitTest: Sendable {
         let pVec = SphereMath.latLonToUnitXYZ(latDeg: point.lat, lonDeg: point.lon)
         for pad in SpaceXCatalog.hiddenPads where pad.bodyID == bodyID {
             let v = SphereMath.latLonToUnitXYZ(latDeg: pad.point.lat, lonDeg: pad.point.lon)
-            let ang = acos(max(-1.0, min(1.0, Double(simd_dot(pVec, v))))) * SphereMath.radToDeg
+            let ang = Self.angularDistanceDeg(pVec, v)
             if ang <= thresholdDeg { return pad.missionID }
         }
         return nil
+    }
+
+    private static func angularDistanceDeg(_ a: SIMD3<Float>, _ b: SIMD3<Float>) -> Double {
+        acos(max(-1.0, min(1.0, Double(simd_dot(a, b))))) * SphereMath.radToDeg
     }
 }

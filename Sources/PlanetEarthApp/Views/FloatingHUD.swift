@@ -177,7 +177,7 @@ struct TopFloatingCapsule: View {
                             .foregroundStyle(.cyan)
                     } else {
                         Circle()
-                            .fill(Color(red: Double(vm.activeBody.accentTint.x), green: Double(vm.activeBody.accentTint.y), blue: Double(vm.activeBody.accentTint.z)))
+                            .fill(Color(rgb: vm.activeBody.accentTint))
                             .frame(width: 8, height: 8)
                     }
                     Text(vm.isSolarSystemView ? "Solar System" : vm.activeBody.name)
@@ -443,7 +443,7 @@ struct SolarSystemPickerPopover: View {
                     } label: {
                         HStack(spacing: 8) {
                             Circle()
-                                .fill(Color(red: Double(body.accentTint.x), green: Double(body.accentTint.y), blue: Double(body.accentTint.z)))
+                                .fill(Color(rgb: body.accentTint))
                                 .frame(width: 9, height: 9)
                             Text(body.name)
                                 .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
@@ -646,7 +646,7 @@ struct ProjectedMarkersOverlay: View {
             // Non-hit-tested hover callout so the underlying 3D moon keeps hover/click tracking without flicker
             HStack(spacing: 4) {
                 Circle()
-                    .fill(Color(red: Double(moon.accentTint.x), green: Double(moon.accentTint.y), blue: Double(moon.accentTint.z)))
+                    .fill(Color(rgb: moon.accentTint))
                     .frame(width: 6, height: 6)
                 Text(moon.name)
                     .font(.system(size: 10, weight: .semibold))
@@ -667,7 +667,7 @@ struct ProjectedMarkersOverlay: View {
             let isHot = isSelected || vm.hoveredSolarBodyID == body.id
             HStack(spacing: 4) {
                 Circle()
-                    .fill(Color(red: Double(body.accentTint.x), green: Double(body.accentTint.y), blue: Double(body.accentTint.z)))
+                    .fill(Color(rgb: body.accentTint))
                     .frame(width: 5.5, height: 5.5)
                 Text(body.name)
                     .font(.system(size: 9.5, weight: isHot ? .semibold : .medium, design: .rounded))
