@@ -1,4 +1,27 @@
 import SwiftUI
+import AtlasCore
+
+extension WonderEra {
+    var markerIcon: String {
+        switch self {
+        case .ancient: "sparkle"
+        case .modern: "diamond.fill"
+        case .natural: "mountain.2.fill"
+        case .landmark: "building.columns.fill"
+        case .planetary: "mappin.circle.fill"
+        }
+    }
+
+    var markerColor: Color {
+        switch self {
+        case .ancient: .yellow
+        case .modern: .mint
+        case .natural: .green
+        case .landmark: .cyan
+        case .planetary: .orange
+        }
+    }
+}
 
 extension View {
     /// Sleek Apple-native glass surface: uses Liquid Glass on macOS 26+ with graceful ultraThinMaterial fallback on macOS 15.

@@ -400,9 +400,9 @@ struct ProjectedMarkersOverlay: View {
         case .landmark(let lm):
             Button { vm.selectMarker(m) } label: {
                 HStack(spacing: 3) {
-                    Image(systemName: lm.era == .ancient ? "sparkle" : (lm.era == .modern ? "diamond.fill" : "mappin.circle.fill"))
+                    Image(systemName: lm.era.markerIcon)
                         .font(.system(size: 8.5))
-                        .foregroundStyle(lm.era == .ancient ? .yellow : (lm.era == .modern ? .mint : .orange))
+                        .foregroundStyle(lm.era.markerColor)
                     if vm.renderer.distance < 2.15 || !vm.activeBody.isEarth {
                         Text(lm.name.components(separatedBy: " (").first ?? lm.name)
                             .font(.system(size: 9, weight: .semibold))

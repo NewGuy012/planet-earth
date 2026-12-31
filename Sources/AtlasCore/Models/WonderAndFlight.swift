@@ -4,6 +4,8 @@ import simd
 public enum WonderEra: String, Codable, Sendable, CaseIterable {
     case ancient = "Ancient Wonder"
     case modern = "New 7 Wonder"
+    case natural = "Natural Wonder"
+    case landmark = "Major Landmark"
     case planetary = "Planetary Landmark"
 }
 
@@ -13,7 +15,7 @@ public enum WonderStatus: String, Codable, Sendable {
     case lost = "Lost to History"
     case activeSite = "Active Exploration"
     case historicSite = "Historic Site"
-    case naturalFeature = "Geological Feature"
+    case naturalFeature = "Natural Feature"
 }
 
 public struct PlanetaryLandmark: Identifiable, Hashable, Sendable {
@@ -148,6 +150,218 @@ public enum LandmarkCatalog {
             yearBuilt: "1632–1653", dimensions: "73 m ivory-white marble dome",
             summary: "Commissioned by Mughal Emperor Shah Jahan along the Yamuna River, harmonizing Persian, Islamic, and Indian artistry with intricate semi-precious stone inlay.",
             highlightFact: "Its four outer minarets tilt slightly outward to protect the tomb in an earthquake."
+        ),
+
+        // Natural Wonders of Earth
+        PlanetaryLandmark(
+            id: "mount-everest", bodyID: "earth", name: "Mount Everest",
+            era: .natural, status: .naturalFeature, locationName: "Nepal / Tibet, China",
+            lat: 27.9881, lon: 86.9250, elevationMeters: 8_849,
+            yearBuilt: "~50M years ago", dimensions: "8,849 m above sea level",
+            summary: "Earth's highest peak above sea level, pushed skyward along the Himalayan collision zone between the Indian and Eurasian tectonic plates.",
+            highlightFact: "Continues to rise a few millimeters each year and still holds marine fossils near its summit."
+        ),
+        PlanetaryLandmark(
+            id: "grand-canyon", bodyID: "earth", name: "Grand Canyon",
+            era: .natural, status: .naturalFeature, locationName: "Arizona, United States",
+            lat: 36.1069, lon: -112.1129, elevationMeters: 2_134,
+            yearBuilt: "5–6M years ago", dimensions: "446 km long · 1.8 km deep",
+            summary: "A steep-sided gorge carved by the Colorado River through nearly two billion years of exposed Proterozoic and Paleozoic rock strata.",
+            highlightFact: "Its rim-to-floor drop spans five distinct ecological life zones."
+        ),
+        PlanetaryLandmark(
+            id: "great-barrier-reef", bodyID: "earth", name: "Great Barrier Reef",
+            era: .natural, status: .naturalFeature, locationName: "Queensland, Australia",
+            lat: -18.2871, lon: 147.6992, elevationMeters: 0,
+            yearBuilt: "~20,000 years (modern reef)", dimensions: "2,300+ km · ~344,400 km²",
+            summary: "The world's largest coral reef system, made of roughly 3,000 individual reefs and 900 islands supporting immense marine biodiversity.",
+            highlightFact: "One of the few living structures clearly visible from low Earth orbit."
+        ),
+        PlanetaryLandmark(
+            id: "victoria-falls", bodyID: "earth", name: "Victoria Falls",
+            era: .natural, status: .naturalFeature, locationName: "Zambia / Zimbabwe",
+            lat: -17.9243, lon: 25.8572, elevationMeters: 885,
+            yearBuilt: "Pleistocene era", dimensions: "1,708 m wide · 108 m drop",
+            summary: "Known locally as Mosi-oa-Tunya ('The Smoke That Thunders'), where the Zambezi River plunges into a narrow basalt chasm.",
+            highlightFact: "Forms the largest single sheet of falling water on Earth."
+        ),
+        PlanetaryLandmark(
+            id: "mount-kilimanjaro", bodyID: "earth", name: "Mount Kilimanjaro",
+            era: .natural, status: .naturalFeature, locationName: "Tanzania",
+            lat: -3.0674, lon: 37.3556, elevationMeters: 5_895,
+            yearBuilt: "~2.5M years ago", dimensions: "5,895 m · 3 volcanic cones",
+            summary: "Africa's highest mountain and the world's tallest freestanding peak, rising dramatically above equatorial savanna to glacial summit fields.",
+            highlightFact: "Hikers pass from tropical farmland to arctic desert in under a week."
+        ),
+        PlanetaryLandmark(
+            id: "table-mountain", bodyID: "earth", name: "Table Mountain",
+            era: .natural, status: .naturalFeature, locationName: "Cape Town, South Africa",
+            lat: -33.9628, lon: 18.4098, elevationMeters: 1_085,
+            yearBuilt: "~260M years ago", dimensions: "~3 km flat sandstone plateau",
+            summary: "A sheer, flat-topped massif overlooking Cape Town and the Atlantic Ocean, home to the exceptionally diverse Cape Floristic Kingdom.",
+            highlightFact: "Southeasterly winds routinely drape an orographic 'tablecloth' cloud over its summit."
+        ),
+        PlanetaryLandmark(
+            id: "iguazu-falls", bodyID: "earth", name: "Iguazú Falls",
+            era: .natural, status: .naturalFeature, locationName: "Argentina / Brazil",
+            lat: -25.6953, lon: -54.4367, elevationMeters: 195,
+            yearBuilt: "~130M years (basalt flows)", dimensions: "2.7 km wide · ~275 cascades",
+            summary: "The world's largest waterfall system, spanning the Iguazú River in subtropical rainforest anchored by the roaring Devil's Throat chasm.",
+            highlightFact: "During peak rainy seasons, flow surges past 12 million liters per second."
+        ),
+        PlanetaryLandmark(
+            id: "salar-de-uyuni", bodyID: "earth", name: "Salar de Uyuni",
+            era: .natural, status: .naturalFeature, locationName: "Potosí, Bolivia",
+            lat: -20.1338, lon: -67.4891, elevationMeters: 3_656,
+            yearBuilt: "~40,000 years ago", dimensions: "10,582 km² salt crust",
+            summary: "Earth's largest salt flat, left behind by prehistoric Andean lakes and underlain by vast lithium-rich brine reservoirs.",
+            highlightFact: "A thin film of seasonal rain transforms it into a seamless sky mirror used to calibrate satellites."
+        ),
+        PlanetaryLandmark(
+            id: "mount-fuji", bodyID: "earth", name: "Mount Fuji",
+            era: .natural, status: .naturalFeature, locationName: "Honshu, Japan",
+            lat: 35.3606, lon: 138.7274, elevationMeters: 3_776,
+            yearBuilt: "Active stratovolcano", dimensions: "3,776 m symmetrical cone",
+            summary: "Japan's highest peak and cultural symbol, formed by overlapping basaltic eruptions above the Pacific Ring of Fire.",
+            highlightFact: "Last erupted in 1707, blanketing Edo (modern Tokyo) in volcanic ash."
+        ),
+        PlanetaryLandmark(
+            id: "ha-long-bay", bodyID: "earth", name: "Hạ Long Bay",
+            era: .natural, status: .naturalFeature, locationName: "Quảng Ninh, Vietnam",
+            lat: 20.9101, lon: 107.1839, elevationMeters: 0,
+            yearBuilt: "~500M years (karst formation)", dimensions: "~1,600+ limestone islands",
+            summary: "An emerald bay studded with towering jungle-crowned limestone karst pillars, sea caves, and floating fishing communities.",
+            highlightFact: "Its name translates as 'Descending Dragon Bay' from Vietnamese folklore."
+        ),
+        PlanetaryLandmark(
+            id: "uluru", bodyID: "earth", name: "Uluru",
+            era: .natural, status: .naturalFeature, locationName: "Northern Territory, Australia",
+            lat: -25.3444, lon: 131.0369, elevationMeters: 863,
+            yearBuilt: "~550M years ago", dimensions: "348 m high · 9.4 km perimeter",
+            summary: "An immense arkose sandstone monolith rising from Australia's Red Centre, deeply sacred to the local Aṉangu people.",
+            highlightFact: "Iron oxidation shifts its surface from ochre to glowing crimson at sunrise and sunset."
+        ),
+        PlanetaryLandmark(
+            id: "mariana-trench", bodyID: "earth", name: "Mariana Trench",
+            era: .natural, status: .naturalFeature, locationName: "Western Pacific Ocean",
+            lat: 11.3493, lon: 142.1996, elevationMeters: -10_984,
+            yearBuilt: "Subduction trench", dimensions: "2,550 km long · 10.98 km deep",
+            summary: "Earth's deepest oceanic trench, formed where the Pacific Plate dives beneath the Mariana Plate at Challenger Deep.",
+            highlightFact: "Water pressure at the bottom exceeds 1,000 times standard atmospheric pressure."
+        ),
+        PlanetaryLandmark(
+            id: "galapagos", bodyID: "earth", name: "Galápagos Islands",
+            era: .natural, status: .naturalFeature, locationName: "Ecuador",
+            lat: -0.9538, lon: -90.9656, elevationMeters: 1_707,
+            yearBuilt: "0.5–4M years (hotspot)", dimensions: "13 major volcanic islands",
+            summary: "An isolated Pacific archipelago where converging ocean currents sustain endemic giant tortoises, marine iguanas, and penguins on the equator.",
+            highlightFact: "Charles Darwin's observations here helped shape the theory of evolution by natural selection."
+        ),
+        PlanetaryLandmark(
+            id: "vatnajokull", bodyID: "earth", name: "Vatnajökull Glacier",
+            era: .natural, status: .naturalFeature, locationName: "Southeastern Iceland",
+            lat: 64.4000, lon: -16.8000, elevationMeters: 2_110,
+            yearBuilt: "Holocene ice cap", dimensions: "~7,900 km² · up to 950 m thick",
+            summary: "Europe's largest glacier by volume, blanketing active subglacial volcanoes and feeding dramatic glacial lagoons along Iceland's coast.",
+            highlightFact: "Volcanic eruptions beneath the ice trigger massive meltwater floods called jökulhlaups."
+        ),
+        PlanetaryLandmark(
+            id: "mount-erebus", bodyID: "earth", name: "Mount Erebus",
+            era: .natural, status: .naturalFeature, locationName: "Ross Island, Antarctica",
+            lat: -77.5283, lon: 167.1533, elevationMeters: 3_794,
+            yearBuilt: "~1.3M years ago", dimensions: "3,794 m active volcano",
+            summary: "The southernmost active volcano on Earth, crowned by ice fumarole towers and one of the planet's few persistent phonolite lava lakes.",
+            highlightFact: "Named in 1841 after HMS Erebus during James Clark Ross's Antarctic expedition."
+        ),
+
+        // Major Human-Made Landmarks
+        PlanetaryLandmark(
+            id: "eiffel-tower", bodyID: "earth", name: "Eiffel Tower",
+            era: .landmark, status: .standing, locationName: "Paris, France",
+            lat: 48.8584, lon: 2.2945, elevationMeters: 35,
+            yearBuilt: "1887–1889", dimensions: "330 m tall (incl. antennas)",
+            summary: "Built by Gustave Eiffel's firm as the centerpiece of the 1889 World's Fair, turning exposed wrought-iron engineering into a global icon.",
+            highlightFact: "Thermal expansion makes the tower grow up to ~15 cm taller in summer heat."
+        ),
+        PlanetaryLandmark(
+            id: "statue-of-liberty", bodyID: "earth", name: "Statue of Liberty",
+            era: .landmark, status: .standing, locationName: "New York Harbor, USA",
+            lat: 40.6892, lon: -74.0445, elevationMeters: 10,
+            yearBuilt: "1886", dimensions: "93 m tall (incl. pedestal)",
+            summary: "A colossal neoclassical copper sculpture gifted by France to the United States, engineered internally with a steel-and-iron pylon frame.",
+            highlightFact: "Its blue-green patina is a protective oxidized copper layer barely thicker than a coin."
+        ),
+        PlanetaryLandmark(
+            id: "golden-gate-bridge", bodyID: "earth", name: "Golden Gate Bridge",
+            era: .landmark, status: .standing, locationName: "San Francisco, USA",
+            lat: 37.8199, lon: -122.4783, elevationMeters: 67,
+            yearBuilt: "1933–1937", dimensions: "2,737 m total · 227 m towers",
+            summary: "An Art Deco suspension bridge spanning the Golden Gate strait, painted in 'International Orange' for coastal visibility and fog contrast.",
+            highlightFact: "Held the world record for longest suspension bridge main span (1,280 m) until 1964."
+        ),
+        PlanetaryLandmark(
+            id: "stonehenge", bodyID: "earth", name: "Stonehenge",
+            era: .landmark, status: .ruins, locationName: "Wiltshire, United Kingdom",
+            lat: 51.1789, lon: -1.8262, elevationMeters: 100,
+            yearBuilt: "c. 3000–2000 BCE", dimensions: "Outer ring ~33 m diameter",
+            summary: "A prehistoric ring of standing sarsen and bluestone megaliths aligned precisely with the summer solstice sunrise and winter solstice sunset.",
+            highlightFact: "Smaller bluestones were hauled over 200 km from the Preseli Hills in Wales."
+        ),
+        PlanetaryLandmark(
+            id: "st-basils", bodyID: "earth", name: "St. Basil's Cathedral",
+            era: .landmark, status: .standing, locationName: "Moscow, Russia",
+            lat: 55.7525, lon: 37.6231, elevationMeters: 156,
+            yearBuilt: "1555–1561", dimensions: "47.5 m tall · 9 chapels",
+            summary: "A vivid Red Square landmark composed of clustered brick chapels crowned by brightly patterned onion domes rising around a central tent spire.",
+            highlightFact: "Its iconic multicolor paint scheme was added in stages beginning in the late 17th century."
+        ),
+        PlanetaryLandmark(
+            id: "angkor-wat", bodyID: "earth", name: "Angkor Wat",
+            era: .landmark, status: .standing, locationName: "Siem Reap, Cambodia",
+            lat: 13.4125, lon: 103.8670, elevationMeters: 65,
+            yearBuilt: "Early 12th c. CE", dimensions: "162.6 ha · 65 m central tower",
+            summary: "The largest religious monument on Earth, built by Khmer King Suryavarman II inside a vast rectangular moat with intricate sandstone bas-reliefs.",
+            highlightFact: "Unusually oriented toward the west, echoing Hindu temple symbolism of Vishnu and sunset."
+        ),
+        PlanetaryLandmark(
+            id: "borobudur", bodyID: "earth", name: "Borobudur",
+            era: .landmark, status: .standing, locationName: "Central Java, Indonesia",
+            lat: -7.6079, lon: 110.2038, elevationMeters: 265,
+            yearBuilt: "c. 800 CE", dimensions: "123 m × 123 m · 9 platforms",
+            summary: "The world's largest Buddhist temple, stacked as a giant stone mandala of 2,672 relief panels and 504 Buddha statues overlooking volcanic plains.",
+            highlightFact: "Constructed from interlocking volcanic stone blocks without mortar."
+        ),
+        PlanetaryLandmark(
+            id: "sydney-opera-house", bodyID: "earth", name: "Sydney Opera House",
+            era: .landmark, status: .standing, locationName: "Sydney, Australia",
+            lat: -33.8568, lon: 151.2153, elevationMeters: 5,
+            yearBuilt: "1959–1973", dimensions: "183 m × 120 m · 65 m roof peak",
+            summary: "Jørn Utzon's modernist performing-arts centerpiece on Bennelong Point, clad in over one million self-cleaning matte and glossy ceramic tiles.",
+            highlightFact: "Every sail shell is derived geometrically from sections of a single sphere."
+        ),
+        PlanetaryLandmark(
+            id: "easter-island-moai", bodyID: "earth", name: "Moai of Easter Island",
+            era: .landmark, status: .standing, locationName: "Rapa Nui, Chile",
+            lat: -27.1127, lon: -109.3497, elevationMeters: 160,
+            yearBuilt: "c. 1250–1500 CE", dimensions: "~900 statues · up to ~10 m tall",
+            summary: "Monolithic volcanic-tuff human figures carved by the Rapa Nui people across one of Earth's most isolated inhabited islands to honor ancestors.",
+            highlightFact: "Many statues were transported miles from the Rano Raraku quarry using rhythmic rope-rocking."
+        ),
+        PlanetaryLandmark(
+            id: "burj-khalifa", bodyID: "earth", name: "Burj Khalifa",
+            era: .landmark, status: .standing, locationName: "Dubai, UAE",
+            lat: 25.1972, lon: 55.2744, elevationMeters: 14,
+            yearBuilt: "2004–2010", dimensions: "828 m tall · 163 floors",
+            summary: "The world's tallest building, using a Y-shaped setback footprint inspired by the desert spider lily to confuse wind vortices.",
+            highlightFact: "The spire's tip can be seen from roughly 95 km away across clear desert air."
+        ),
+        PlanetaryLandmark(
+            id: "panama-canal", bodyID: "earth", name: "Panama Canal",
+            era: .landmark, status: .standing, locationName: "Panama",
+            lat: 9.0800, lon: -79.6800, elevationMeters: 26,
+            yearBuilt: "1904–1914", dimensions: "82 km interoceanic waterway",
+            summary: "A transformative lock-based engineering corridor cutting across the Isthmus of Panama to connect the Atlantic and Pacific oceans.",
+            highlightFact: "Saves ships roughly 13,000 km compared with sailing around Cape Horn."
         ),
 
         // Mars Landmarks & Landing Sites

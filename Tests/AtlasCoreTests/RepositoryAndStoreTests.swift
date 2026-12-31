@@ -19,11 +19,16 @@ struct RepositoryAndStoreTests {
         #expect(ids.count == 195)
         #expect(repo.countries.allSatisfy { $0.id >= 1 && !$0.clues.isEmpty && $0.centroidLat.isFinite && $0.centroidLon.isFinite })
 
-        // Wonders (7 Ancient + 7 Modern)
+        // Wonders (7 Ancient + 7 Modern + Natural Wonders + Major Landmarks, unique IDs)
         let ancient = LandmarkCatalog.earthWonders.filter { $0.era == .ancient }
         let modern = LandmarkCatalog.earthWonders.filter { $0.era == .modern }
+        let natural = LandmarkCatalog.earthWonders.filter { $0.era == .natural }
+        let majorLandmarks = LandmarkCatalog.earthWonders.filter { $0.era == .landmark }
         #expect(ancient.count == 7)
         #expect(modern.count == 7)
+        #expect(natural.count == 15)
+        #expect(majorLandmarks.count == 11)
+        #expect(Set(LandmarkCatalog.allLandmarks.map(\.id)).count == LandmarkCatalog.allLandmarks.count)
 
         // Solar System (Sun + 8 planets + 14 moons)
         #expect(SolarSystemCatalog.primaryBodies.count == 9)

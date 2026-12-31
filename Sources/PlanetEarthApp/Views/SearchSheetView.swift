@@ -122,7 +122,7 @@ struct SearchSheetView: View {
                 Spacer()
                 Text(c.region).font(.system(size: 10)).foregroundStyle(.secondary)
             case .landmark(let l):
-                Image(systemName: l.era == .ancient ? "sparkle" : "diamond.fill").foregroundStyle(.yellow)
+                Image(systemName: l.era.markerIcon).foregroundStyle(l.era.markerColor)
                 Text(l.name).fontWeight(.semibold)
                 Spacer()
                 Text(l.era.rawValue).font(.system(size: 10)).foregroundStyle(.secondary)
