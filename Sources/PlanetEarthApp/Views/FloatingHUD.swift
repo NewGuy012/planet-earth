@@ -3,29 +3,13 @@ import AtlasCore
 
 struct TopFloatingCapsule: View {
     @Bindable var vm: AtlasViewModel
+    @State private var showBodyPicker: Bool = false
 
     var body: some View {
         HStack(spacing: 10) {
-            // Solar System Picker (Sun, 8 Planets, and nested Moons)
-            Menu {
-                ForEach(SolarSystemCatalog.primaryBodies) { body in
-                    let moons = SolarSystemCatalog.moons(of: body.id)
-                    if moons.isEmpty {
-                        Button {
-                            vm.switchBody(body)
-                        } label: {
-                            Label(body.name, systemImage: body.isStar ? "sun.max.fill" : "globe")
-                        }
-                    } else {
-                        Menu(body.name) {
-                            Button("Explore \(body.name)") { vm.switchBody(body) }
-                            Divider()
-                            ForEach(moons) { moon in
-                                Button("◦ \(moon.name)") { vm.switchBody(moon) }
-                            }
-                        }
-                    }
-                }
+            // Solar System Picker (clicking any planet goes straight to it; moons sit cleanly inline)
+            Button {
+                showBodyPicker.toggle()
             } label: {
                 HStack(spacing: 6) {
                     Circle()
@@ -39,10 +23,12 @@ struct TopFloatingCapsule: View {
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
-                .background(.white.opacity(0.08), in: Capsule())
+                .background(.white.opacity(showBodyPicker ? 0.16 : 0.08), in: Capsule())
             }
-            .menuStyle(.borderlessButton)
-            .fixedSize()
+            .buttonStyle(.plain)
+            .popover(isPresented: $showBodyPicker, arrowEdge: .bottom) {
+                SolarSystemPickerPopover(vm: vm, isPresented: $showBodyPicker)
+            }
 
             Divider().frame(height: 16).background(.white.opacity(0.2))
 
@@ -223,6 +209,80 @@ struct BottomLayerDock: View {
             .foregroundStyle(isOn ? .cyan : .white.opacity(0.72))
         }
         .buttonStyle(.plain)
+    }
+}
+
+struct SolarSystemPickerPopover: View {
+    @Bindable var vm: AtlasViewModel
+    @Binding var isPresented: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("SOLAR SYSTEM")
+                .font(.system(size: 9, weight: .bold, design: .rounded))
+                .tracking(0.9)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 8)
+                .padding(.bottom, 4)
+
+            ForEach(SolarSystemCatalog.primaryBodies) { body in
+                let isSelected = vm.activeBody.id == body.id
+                let moons = SolarSystemCatalog.moons(of: body.id)
+                VStack(alignment: .leading, spacing: 4) {
+                    Button {
+                        vm.switchBody(body)
+                        isPresented = false
+                    } label: {
+                        HStack(spacing: 8) {
+                            Circle()
+                                .fill(Color(red: Double(body.accentTint.x), green: Double(body.accentTint.y), blue: Double(body.accentTint.z)))
+                                .frame(width: 9, height: 9)
+                            Text(body.name)
+                                .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
+                            Spacer()
+                            if isSelected {
+                                Image(systemName: "checkmark")
+                                    .font(.system(size: 10, weight: .bold))
+                                    .foregroundStyle(.cyan)
+                            } else if body.isStar {
+                                Image(systemName: "sun.max.fill")
+                                    .font(.system(size: 10))
+                                    .foregroundStyle(.orange.opacity(0.8))
+                            }
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 5)
+                        .background(isSelected ? Color.white.opacity(0.12) : Color.clear, in: RoundedRectangle(cornerRadius: 8))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+
+                    if !moons.isEmpty {
+                        HStack(spacing: 4) {
+                            ForEach(moons) { moon in
+                                let moonSel = vm.activeBody.id == moon.id
+                                Button {
+                                    vm.switchBody(moon)
+                                    isPresented = false
+                                } label: {
+                                    Text(moon.name)
+                                        .font(.system(size: 9.5, weight: moonSel ? .semibold : .medium))
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 2.5)
+                                        .background(moonSel ? Color.cyan.opacity(0.28) : Color.white.opacity(0.07), in: Capsule())
+                                        .foregroundStyle(moonSel ? .cyan : .secondary)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(.leading, 22)
+                        .padding(.bottom, 2)
+                    }
+                }
+            }
+        }
+        .padding(10)
+        .frame(width: 310)
     }
 }
 
