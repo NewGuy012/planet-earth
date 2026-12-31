@@ -32,7 +32,6 @@ public struct ProjectedMarker: Identifiable, Sendable {
         case microstate(Country)
         case landmark(PlanetaryLandmark)
         case moon(PlanetaryBody)
-        case mission(SpaceMission)
         case constellation(Constellation)
         case spaceXPad(missionID: String)
         case measurePoint(index: Int)
@@ -519,7 +518,7 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
         u.modelOffset = SIMD4(0, 0, 0, 1)
 
         // Rebuild dynamic vector buffers only when inputs change
-        let sig = "\(activeBody.id)|\(overlays.constellations)|\(overlays.spaceMissions)|\(hoveredConstellationID ?? "")|\(selectedConstellationID ?? "")|\(activeSpaceXMission?.id ?? "")|\(overlays.spaceXEasterEgg)"
+        let sig = "\(activeBody.id)|\(overlays.constellations)|\(hoveredConstellationID ?? "")|\(selectedConstellationID ?? "")|\(activeSpaceXMission?.id ?? "")|\(overlays.spaceXEasterEgg)"
         if sig != lastDynamicSignature {
             rebuildDynamicBuffers(timeSec: elapsed)
             lastDynamicSignature = sig
@@ -714,44 +713,6 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
             }
         }
 
-        // NASA Space Missions & Instruments (JWST at L2, ISS, Hubble, Voyager, Parker, etc.)
-        if overlays.spaceMissions && flatFade < 0.6 {
-            for mission in SpaceMissionCatalog.missions(for: activeBody.id) {
-                let wp: SIMD3<Float>
-                switch mission.orbitKind {
-                case .sunEarthL2:
-                    // Anti-solar L2 point behind Earth's night side
-                    wp = -simd_normalize(solarDir) * mission.orbitAltitudeRatio
-                case .solarDirection:
-                    if mission.bodyID == "sun" {
-                        let phase = Float(timeSec) * 0.42 + 0.5
-                        let inc = Float(mission.inclinationDeg * SphereMath.degToRad)
-                        let r = mission.orbitAltitudeRatio
-                        wp = SIMD3(r * cos(phase), r * sin(phase) * sin(inc), r * sin(phase) * cos(inc))
-                    } else {
-                        wp = simd_normalize(solarDir) * mission.orbitAltitudeRatio
-                    }
-                case .deepSpaceVector:
-                    wp = SphereMath.raDecToUnitXYZ(raDeg: mission.vectorRADeg, decDeg: mission.vectorDecDeg) * mission.orbitAltitudeRatio
-                case .surfaceSite:
-                    wp = SphereMath.latLonToUnitXYZ(latDeg: mission.surfaceLat, lonDeg: mission.surfaceLon) * 1.015
-                    if !isVisibleOnSphere(wp, strict: 0.05) { continue }
-                case .leoRing, .ellipticalHEO, .planetaryOrbiter:
-                    let ring = SphereMath.inclinedOrbitRing(
-                        inclinationDeg: mission.inclinationDeg,
-                        altitudeRatio: mission.orbitAltitudeRatio,
-                        eccentricity: mission.orbitKind == .ellipticalHEO ? 0.35 : 0.0,
-                        ascendingNodeDeg: Double(mission.id.hashValue % 180)
-                    )
-                    let idx = Int((timeSec * 4.0).truncatingRemainder(dividingBy: Double(max(1, ring.count - 1))))
-                    wp = ring[max(0, min(ring.count - 1, idx))]
-                }
-                if let sp = projectToScreen(wp, viewSize: viewSize) {
-                    list.append(ProjectedMarker(id: "msn-\(mission.id)", label: mission.shortLabel, screenPoint: sp, kind: .mission(mission)))
-                }
-            }
-        }
-
         // Constellations (subtle labels in 3D space when toggled ON)
         if overlays.constellations && flatFade < 0.3 {
             let major = Set(["Ori", "UMa", "Cas", "Cyg", "Sco", "Tau", "Leo", "Cru", "And", "Peg", "Gem", "Sgr", "Lyr", "CMa"])
@@ -815,7 +776,7 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
             constellationBuffer = verts.isEmpty ? nil : device.makeBuffer(bytes: verts, length: verts.count * MemoryLayout<WorldLineVert>.stride, options: .storageModeShared)
         }
 
-        // 2. Moon & NASA mission orbit rings
+        // 2. Moon orbit ellipses
         var orbitVerts: [WorldLineVert] = []
         if overlays.moons && activeBody.capabilities.contains(.moons) {
             for moon in SolarSystemCatalog.moons(of: activeBody.id) {
@@ -829,22 +790,6 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
                     let p1 = SIMD3(moon.visualOrbitRadius * cos(a1), moon.visualOrbitRadius * sin(a1) * sin(inc), moon.visualOrbitRadius * sin(a1) * cos(inc))
                     orbitVerts.append(WorldLineVert(pos: p0, color: col))
                     orbitVerts.append(WorldLineVert(pos: p1, color: col))
-                }
-            }
-        }
-        if overlays.spaceMissions {
-            for mission in SpaceMissionCatalog.missions(for: activeBody.id) {
-                guard mission.orbitKind == .leoRing || mission.orbitKind == .ellipticalHEO || mission.orbitKind == .planetaryOrbiter else { continue }
-                let ring = SphereMath.inclinedOrbitRing(
-                    inclinationDeg: mission.inclinationDeg,
-                    altitudeRatio: mission.orbitAltitudeRatio,
-                    eccentricity: mission.orbitKind == .ellipticalHEO ? 0.35 : 0.0,
-                    ascendingNodeDeg: Double(mission.id.hashValue % 180)
-                )
-                let col = SIMD4<Float>(mission.accentColor.x, mission.accentColor.y, mission.accentColor.z, 0.52)
-                for i in 0..<(ring.count - 1) {
-                    orbitVerts.append(WorldLineVert(pos: ring[i], color: col))
-                    orbitVerts.append(WorldLineVert(pos: ring[i + 1], color: col))
                 }
             }
         }

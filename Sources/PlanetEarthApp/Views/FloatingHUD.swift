@@ -174,9 +174,6 @@ struct BottomLayerDock: View {
             if vm.activeBody.capabilities.contains(.moons) {
                 layerPill("Moons", icon: "moon.circle", isOn: vm.overlays.moons) { vm.toggleMoons() }
             }
-            if vm.activeBody.capabilities.contains(.spaceMissions) {
-                layerPill("Missions", icon: "antenna.radiowaves.left.and.right", isOn: vm.overlays.spaceMissions) { vm.toggleSpaceMissions() }
-            }
             layerPill("Stars", icon: "sparkle", isOn: vm.overlays.constellations) { vm.toggleConstellations() }
             if vm.activeBody.capabilities.contains(.dayNight) {
                 layerPill("Day/Night", icon: "circle.lefthalf.filled", isOn: vm.overlays.dayNight) { vm.toggleDayNight() }
@@ -374,23 +371,6 @@ struct ProjectedMarkersOverlay: View {
                 .padding(.vertical, 2.5)
                 .background(.black.opacity(0.62), in: Capsule())
                 .overlay(Capsule().strokeBorder(.white.opacity(0.18), lineWidth: 0.5))
-            }
-            .buttonStyle(.plain)
-
-        case .mission(let msn):
-            Button { vm.selectMarker(m) } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: msn.id == "jwst" ? "hexagon.fill" : (msn.orbitKind == .deepSpaceVector ? "paperplane.fill" : "dot.radiowaves.left.and.right"))
-                        .font(.system(size: 8.5))
-                        .foregroundStyle(Color(red: Double(msn.accentColor.x), green: Double(msn.accentColor.y), blue: Double(msn.accentColor.z)))
-                    Text(msn.shortLabel)
-                        .font(.system(size: 9, weight: .bold, design: .monospaced))
-                        .foregroundStyle(.white.opacity(0.92))
-                }
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2.5)
-                .background(.black.opacity(0.68), in: Capsule())
-                .overlay(Capsule().strokeBorder(.white.opacity(0.22), lineWidth: 0.5))
             }
             .buttonStyle(.plain)
 

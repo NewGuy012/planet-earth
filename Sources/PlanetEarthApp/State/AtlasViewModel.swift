@@ -153,7 +153,6 @@ public final class AtlasViewModel {
     public func toggleTimeZones() { overlays.timeZones.toggle(); syncOverlays() }
     public func toggleWonders() { overlays.wonders.toggle(); syncOverlays() }
     public func toggleMoons() { overlays.moons.toggle(); syncOverlays() }
-    public func toggleSpaceMissions() { overlays.spaceMissions.toggle(); syncOverlays() }
     public func toggleConstellations() { overlays.constellations.toggle(); syncOverlays() }
     public func toggleDayNight() { overlays.dayNight.toggle(); syncOverlays() }
 
@@ -335,8 +334,6 @@ public final class AtlasViewModel {
             else { selectLandmark(lm) }
         case .moon(let moon):
             switchBody(moon)
-        case .mission(let m):
-            selectMission(m)
         case .constellation(let c):
             selectConstellation(c)
         case .spaceXPad(let missionID):

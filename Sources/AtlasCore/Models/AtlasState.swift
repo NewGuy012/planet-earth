@@ -7,7 +7,6 @@ public struct MapOverlays: Codable, Hashable, Sendable {
     public var timeZones: Bool = false
     public var wonders: Bool = true
     public var moons: Bool = true
-    public var spaceMissions: Bool = true
     public var constellations: Bool = true
     public var dayNight: Bool = true
     public var spaceXEasterEgg: Bool = false
