@@ -1,14 +1,22 @@
-# Planet Earth
+<p align="center">
+  <img src="docs/logo.png" width="128" height="128" alt="Planet Earth logo" />
+</p>
 
-An interactive macOS globe, solar-system explorer, and geography quiz built natively with **Swift 6**, **SwiftUI**, and **Metal**.
+<h1 align="center">Planet Earth</h1>
 
-![macOS 15+](https://img.shields.io/badge/macOS-15%2B-000000?style=flat-square&logo=apple&logoColor=white)
-![Swift 6](https://img.shields.io/badge/Swift-6-F05138?style=flat-square&logo=swift&logoColor=white)
-![SwiftUI](https://img.shields.io/badge/UI-SwiftUI-0A84FF?style=flat-square&logo=swift&logoColor=white)
-![Metal](https://img.shields.io/badge/Graphics-Metal-555555?style=flat-square&logo=apple&logoColor=white)
-![Zero Dependencies](https://img.shields.io/badge/Dependencies-0-34C759?style=flat-square)
-![App Sandbox](https://img.shields.io/badge/Security-App_Sandbox-5856D6?style=flat-square)
-![Version 1.0.0](https://img.shields.io/badge/Version-1.0.0-007AFF?style=flat-square)
+<p align="center">
+  An interactive macOS globe, solar-system explorer, and geography quiz built natively with <strong>Swift 6</strong>, <strong>SwiftUI</strong>, and <strong>Metal</strong>.
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/macOS-15%2B-000000?style=flat-square&logo=apple&logoColor=white" alt="macOS 15+" />
+  <img src="https://img.shields.io/badge/Swift-6-F05138?style=flat-square&logo=swift&logoColor=white" alt="Swift 6" />
+  <img src="https://img.shields.io/badge/UI-SwiftUI-0A84FF?style=flat-square&logo=swift&logoColor=white" alt="SwiftUI" />
+  <img src="https://img.shields.io/badge/Graphics-Metal-555555?style=flat-square&logo=apple&logoColor=white" alt="Metal" />
+  <img src="https://img.shields.io/badge/Dependencies-0-34C759?style=flat-square" alt="Zero Dependencies" />
+  <img src="https://img.shields.io/badge/Security-App_Sandbox-5856D6?style=flat-square" alt="App Sandbox" />
+  <img src="https://img.shields.io/badge/Version-1.0.0-007AFF?style=flat-square" alt="Version 1.0.0" />
+</p>
 
 ## Features
 
