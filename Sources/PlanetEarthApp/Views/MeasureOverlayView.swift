@@ -1,0 +1,192 @@
+import SwiftUI
+import AtlasCore
+
+struct MeasureOverlayView: View {
+    @Bindable var vm: AtlasViewModel
+    let tool: MeasurementTool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Picker("", selection: Binding(
+                    get: { tool },
+                    set: { vm.setMode(.measure($0)); vm.clearMeasurements() }
+                )) {
+                    ForEach(MeasurementTool.allCases) { t in
+                        Label(t.title, systemImage: t.systemImage).tag(t)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .frame(width: 340)
+
+                Spacer()
+
+                if !vm.measureWaypoints.isEmpty {
+                    Button("Clear") { vm.clearMeasurements() }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                }
+            }
+
+            switch tool {
+            case .distanceFlight:
+                distanceContent
+            case .area:
+                areaContent
+            case .elevation:
+                elevationContent
+            }
+        }
+        .padding(14)
+        .frame(width: 610)
+        .atlasGlassCard(cornerRadius: 20)
+        .foregroundStyle(.white)
+    }
+
+    @ViewBuilder
+    private var distanceContent: some View {
+        HStack(spacing: 6) {
+            Text("Presets:")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(.secondary)
+            ForEach(FlightPreset.presets) { preset in
+                Button(preset.label) {
+                    vm.selectFlightPreset(preset)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.mini)
+                .tint(.cyan)
+            }
+            Spacer()
+            if vm.activeRoute != nil {
+                Button("Compare Mercator") { vm.setProjection(.mercator) }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.orange)
+            }
+        }
+
+        if let route = vm.activeRoute {
+            HStack(spacing: 10) {
+                StatTile(label: "Great Circle", value: "\(Int(route.greatCircleKm.rounded()).formatted()) km")
+                StatTile(label: "Rhumb (Mercator)", value: "\(Int(route.rhumbLineKm.rounded()).formatted()) km")
+                StatTile(label: "Saved", value: "\(Int(route.distanceSavedKm.rounded()).formatted()) km")
+                if vm.activeBody.isEarth {
+                    StatTile(label: "Commercial", value: fmtMinutes(route.commercialMinutes))
+                    StatTile(label: "Supersonic", value: fmtMinutes(route.supersonicMinutes))
+                    StatTile(label: "Starship P2P", value: fmtMinutes(route.starshipMinutes))
+                }
+            }
+
+            if vm.activeBody.isEarth {
+                HStack(spacing: 12) {
+                    Text(route.windNote)
+                        .font(.system(size: 10))
+                        .foregroundStyle(.cyan.opacity(0.9))
+                    let delta = route.tzDeltaHours
+                    Text(String(format: "UTC shift: %+.1f h", delta))
+                        .font(.system(size: 10, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Text("Cyan = Great-Circle · Amber dashed = Rhumb")
+                        .font(.system(size: 9.5))
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            if vm.elevationSamples.count >= 2 {
+                ElevationSparkline(samples: vm.elevationSamples)
+                    .frame(height: 44)
+            }
+        } else {
+            Text("Click two points on \(vm.activeBody.name) (or pick a flight preset above) to compare great-circle distance, rhumb line, flight times, and elevation.")
+                .font(.system(size: 11.5))
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder
+    private var areaContent: some View {
+        if vm.measureWaypoints.count >= 3 {
+            let mi2 = vm.areaKm2 * 0.386102
+            HStack(spacing: 10) {
+                StatTile(label: "Geodesic Area", value: "\(Int(vm.areaKm2.rounded()).formatted()) km²")
+                StatTile(label: "Square Miles", value: "\(Int(mi2.rounded()).formatted()) mi²")
+                StatTile(label: "Perimeter", value: "\(Int(vm.areaPerimeterKm.rounded()).formatted()) km")
+                if vm.activeBody.isEarth, let comp = vm.repository.nearestCountryByArea(vm.areaKm2) {
+                    StatTile(label: "Comparison", value: String(format: "≈ %.1f× %@", comp.ratio, comp.country.name))
+                }
+            }
+        } else {
+            Text("Click \(3 - vm.measureWaypoints.count) more point\(vm.measureWaypoints.count == 2 ? "" : "s") on \(vm.activeBody.name) to close a geodesic polygon (scaled to R = \(Int(vm.activeBody.meanRadiusKm)) km).")
+                .font(.system(size: 11.5))
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder
+    private var elevationContent: some View {
+        if let e = vm.lastClickedElevation {
+            let feet = e.meters * 3.28084
+            HStack(spacing: 10) {
+                StatTile(label: e.meters >= 0 ? "Elevation" : "Ocean Depth", value: "\(Int(e.meters.rounded()).formatted()) m")
+                StatTile(label: "Feet", value: "\(Int(feet.rounded()).formatted()) ft")
+                StatTile(label: "Coords", value: String(format: "%.2f°, %.2f°", e.point.lat, e.point.lon))
+                if vm.activeBody.isEarth {
+                    StatTile(label: "Time Zone", value: vm.repository.formattedUTCOffset(at: e.point))
+                }
+            }
+        } else {
+            Text("Click anywhere on Earth to inspect elevation / ocean bathymetry (offline DEM upgraded to 90m Copernicus DEM online).")
+                .font(.system(size: 11.5))
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private func fmtMinutes(_ mins: Int) -> String {
+        mins >= 60 ? "\(mins / 60)h \(mins % 60)m" : "\(mins)m"
+    }
+}
+
+struct ElevationSparkline: View {
+    let samples: [ElevationSample]
+
+    var body: some View {
+        let minE = samples.map(\.elevationMeters).min() ?? 0
+        let maxE = samples.map(\.elevationMeters).max() ?? 100
+        let span = max(50.0, maxE - minE)
+
+        ZStack(alignment: .topTrailing) {
+            GeometryReader { geo in
+                let w = geo.size.width
+                let h = geo.size.height
+                let zeroY = h * CGFloat(1.0 - (0.0 - minE) / span)
+
+                // Sea level reference line
+                if minE < 0 && maxE > 0 {
+                    Path { p in
+                        p.move(to: CGPoint(x: 0, y: zeroY))
+                        p.addLine(to: CGPoint(x: w, y: zeroY))
+                    }
+                    .stroke(.white.opacity(0.22), style: StrokeStyle(lineWidth: 0.7, dash: [3, 3]))
+                }
+
+                Path { p in
+                    for (idx, s) in samples.enumerated() {
+                        let x = w * CGFloat(idx) / CGFloat(max(1, samples.count - 1))
+                        let y = h * CGFloat(1.0 - (s.elevationMeters - minE) / span)
+                        if idx == 0 { p.move(to: CGPoint(x: x, y: y)) }
+                        else { p.addLine(to: CGPoint(x: x, y: y)) }
+                    }
+                }
+                .stroke(.cyan, lineWidth: 1.5)
+            }
+            Text("Peak \(Int(maxE.rounded())) m  ·  Min \(Int(minE.rounded())) m")
+                .font(.system(size: 8.5, weight: .semibold, design: .monospaced))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 4)
+        }
+        .padding(6)
+        .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
+    }
+}

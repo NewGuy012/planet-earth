@@ -1,0 +1,83 @@
+import SwiftUI
+import AppKit
+import AtlasCore
+
+@main
+struct PlanetEarthApp: App {
+    @State private var viewModel: AtlasViewModel?
+    @State private var startupError: String?
+
+    init() {
+        NSApplication.shared.setActivationPolicy(.regular)
+    }
+
+    var body: some Scene {
+        WindowGroup("Planet Earth") {
+            Group {
+                if let vm = viewModel {
+                    ContentView(vm: vm)
+                } else if let err = startupError {
+                    VStack(spacing: 12) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.system(size: 36))
+                            .foregroundStyle(.orange)
+                        Text("Unable to initialize Planet Earth")
+                            .font(.headline)
+                        Text(err)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(width: 480, height: 320)
+                } else {
+                    ZStack {
+                        Color(red: 0.014, green: 0.019, blue: 0.038).ignoresSafeArea()
+                        ProgressView("Loading Solar System…")
+                            .foregroundStyle(.white)
+                    }
+                    .frame(minWidth: 1024, minHeight: 680)
+                    .task {
+                        do {
+                            let repo = try AtlasRepository.loadBundled()
+                            let renderer = try GlobeRenderer(repository: repo)
+                            viewModel = AtlasViewModel(repository: repo, renderer: renderer)
+                        } catch {
+                            startupError = error.localizedDescription
+                        }
+                    }
+                }
+            }
+            .preferredColorScheme(.dark)
+        }
+        .windowStyle(.hiddenTitleBar)
+        .defaultSize(width: 1320, height: 840)
+        .commands {
+            CommandGroup(replacing: .newItem) {}
+            CommandMenu("Atlas") {
+                Button("Quick Search…") { viewModel?.showSearch = true }
+                    .keyboardShortcut("k", modifiers: .command)
+                Button("Find…") { viewModel?.showSearch = true }
+                    .keyboardShortcut("f", modifiers: .command)
+                Divider()
+                Button("Toggle Borders") { viewModel?.toggleBorders() }
+                    .keyboardShortcut("1", modifiers: .command)
+                Button("Toggle Terrain") { viewModel?.toggleTerrain() }
+                    .keyboardShortcut("2", modifiers: .command)
+                Button("Toggle Weather") { viewModel?.toggleWeather() }
+                    .keyboardShortcut("3", modifiers: .command)
+                Button("Toggle Time Zones") { viewModel?.toggleTimeZones() }
+                    .keyboardShortcut("4", modifiers: .command)
+                Button("Toggle Wonders & Sites") { viewModel?.toggleWonders() }
+                    .keyboardShortcut("5", modifiers: .command)
+                Button("Toggle Constellations") { viewModel?.toggleConstellations() }
+                    .keyboardShortcut("6", modifiers: .command)
+                Button("Toggle Day / Night") { viewModel?.toggleDayNight() }
+                    .keyboardShortcut("7", modifiers: .command)
+                Divider()
+                Button("Reset Orbit View") { viewModel?.resetView() }
+                    .keyboardShortcut("r", modifiers: .command)
+                Button("Flight Architecture (Easter Egg)") { viewModel?.openSpaceX() }
+                    .keyboardShortcut("x", modifiers: [.option, .shift])
+            }
+        }
+    }
+}

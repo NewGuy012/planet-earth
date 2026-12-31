@@ -1,13 +1,15 @@
+DEV_DIR ?= $(shell [ -d /Applications/Xcode.app/Contents/Developer ] && echo /Applications/Xcode.app/Contents/Developer || xcode-select -p)
+
 .PHONY: assets build test app dmg install verify clean
 
 assets:
-	swift scripts/prepare-assets.swift
+	DEVELOPER_DIR=$(DEV_DIR) swift scripts/prepare-assets.swift
 
 build:
-	swift build
+	DEVELOPER_DIR=$(DEV_DIR) swift build
 
 test:
-	swift test
+	DEVELOPER_DIR=$(DEV_DIR) swift test
 
 app:
 	./scripts/package-app.sh

@@ -1,0 +1,691 @@
+import Foundation
+import SwiftUI
+import Observation
+import AtlasCore
+
+@MainActor
+@Observable
+public final class AtlasViewModel {
+    public let repository: AtlasRepository
+    public let renderer: GlobeRenderer
+    public let weatherService: WeatherService
+    public let progressStore: ProgressStore
+
+    // Core UI State
+    public var progress: AtlasProgress
+    public var activeBody: PlanetaryBody = SolarSystemCatalog.earth
+    public var overlays: MapOverlays
+    public var projection: MapProjection = .globe3D
+    public var mode: AppMode = .explore
+    public var selection: SelectionTarget?
+    public var markers: [ProjectedMarker] = []
+
+    // Hover readout
+    public var hoverLabel: String?
+    public var hoverSublabel: String?
+    public var hoverGeoPoint: GeoPoint?
+
+    // Live Weather & Elevation
+    public var weatherStatus: WeatherDataSourceStatus = .idle
+    public var selectedCapitalWeather: CapitalWeather?
+    public var elevationSamples: [ElevationSample] = []
+    public var lastClickedElevation: (point: GeoPoint, meters: Double, isPrecise: Bool)?
+
+    // Measure State
+    public var measureWaypoints: [GeoPoint] = []
+    public var activeRoute: RouteComparison?
+    public var areaKm2: Double = 0
+    public var areaPerimeterKm: Double = 0
+
+    // Quiz State
+    public var quizMode: QuizMode = .locateOnGlobe
+    public var quizRegion: QuizRegion = .world
+    public var quizAnswerStyle: QuizAnswerStyle = .multipleChoice
+    public var quizEngine: QuizEngine?
+    public var quizTypedAnswer: String = ""
+
+    // Sheets / Easter Eggs / Time Scrubber
+    public var showSearch: Bool = false
+    public var showSolarScrubber: Bool = false
+    public var showSpaceX: Bool = false
+    public var spaceXTab: SpaceXPanelTab = .flightProfile
+    public var activeSpaceXMission: SpaceXMission = SpaceXCatalog.missions[0]
+    public var activeSpaceXRocket: SpaceXRocket = SpaceXCatalog.rockets[1]
+    public var isSolarPlaying: Bool = false
+    private var solarPlayTask: Task<Void, Never>?
+
+    public enum SpaceXPanelTab: String, CaseIterable, Identifiable {
+        case flightProfile = "Flight Profile"
+        case rocketFleet = "Rocket Fleet"
+        public var id: String { rawValue }
+    }
+
+    public init(repository: AtlasRepository, renderer: GlobeRenderer) {
+        self.repository = repository
+        self.renderer = renderer
+        self.weatherService = WeatherService()
+        self.progressStore = ProgressStore()
+        let loaded = progressStore.load()
+        self.progress = loaded
+        self.overlays = loaded.overlays
+        self.renderer.overlays = loaded.overlays
+        self.renderer.activeBody = SolarSystemCatalog.earth
+        self.renderer.onMarkersUpdated = { [weak self] newMarkers in
+            Task { @MainActor in
+                self?.markers = newMarkers
+            }
+        }
+        if overlays.weather {
+            refreshGlobalWeather()
+        }
+    }
+
+    // MARK: - Body & Projection Switching
+
+    public func switchBody(_ body: PlanetaryBody) {
+        activeBody = body
+        renderer.setActiveBody(body)
+        progress.visitedBodyIDs.insert(body.id)
+        saveProgress()
+
+        // If switching to the Sun, ensure 3D globe projection
+        if !body.supportsFlatProjections && projection != .globe3D {
+            setProjection(.globe3D)
+        }
+        // Clear Earth-only measure/quiz state when leaving Earth
+        if !body.isEarth {
+            if case .quiz = mode { mode = .explore; quizEngine = nil }
+            clearMeasurements()
+            selectedCapitalWeather = nil
+            renderer.selectedCountryID = 0
+            renderer.hoveredCountryID = 0
+        }
+        selection = .body(body)
+        renderer.resetView()
+    }
+
+    public func setProjection(_ newProjection: MapProjection) {
+        guard activeBody.supportsFlatProjections || newProjection == .globe3D else { return }
+        projection = newProjection
+        if newProjection == .azimuthalEquidistant, let origin = measureWaypoints.first {
+            renderer.azimuthalOrigin = origin
+        }
+        renderer.projection = newProjection
+    }
+
+    public func setMode(_ newMode: AppMode) {
+        mode = newMode
+        selection = nil
+        renderer.quizCorrectCountryID = 0
+        renderer.quizWrongCountryID = 0
+        switch newMode {
+        case .explore:
+            quizEngine = nil
+        case .measure:
+            quizEngine = nil
+            if activeRoute == nil && measureWaypoints.isEmpty {
+                // Keep globe clean until user clicks or chooses a preset
+            }
+        case .quiz(let qm):
+            if !activeBody.isEarth { switchBody(SolarSystemCatalog.earth) }
+            quizMode = qm
+            startQuiz()
+        }
+    }
+
+    public func resetView() {
+        renderer.resetView()
+    }
+
+    public func dismissOverlays() {
+        if showSearch { showSearch = false; return }
+        if showSpaceX { showSpaceX = false; return }
+        if showSolarScrubber { showSolarScrubber = false; return }
+        selection = nil
+        renderer.selectedCountryID = 0
+        renderer.selectedConstellationID = nil
+    }
+
+    // MARK: - Layer Toggles
+
+    public func toggleBorders() { overlays.borders.toggle(); syncOverlays() }
+    public func toggleTerrain() { overlays.terrain.toggle(); syncOverlays() }
+    public func toggleTimeZones() { overlays.timeZones.toggle(); syncOverlays() }
+    public func toggleWonders() { overlays.wonders.toggle(); syncOverlays() }
+    public func toggleMoons() { overlays.moons.toggle(); syncOverlays() }
+    public func toggleSpaceMissions() { overlays.spaceMissions.toggle(); syncOverlays() }
+    public func toggleConstellations() { overlays.constellations.toggle(); syncOverlays() }
+    public func toggleDayNight() { overlays.dayNight.toggle(); syncOverlays() }
+
+    public func toggleWeather() {
+        overlays.weather.toggle()
+        syncOverlays()
+        if overlays.weather {
+            refreshGlobalWeather()
+        } else {
+            weatherStatus = .idle
+        }
+    }
+
+    public func setSolarOffsetHours(_ hoursFromNow: Double?) {
+        if let h = hoursFromNow {
+            overlays.solarTimeOverride = Date().addingTimeInterval(h * 3600.0)
+            if !overlays.dayNight { overlays.dayNight = true }
+        } else {
+            overlays.solarTimeOverride = nil
+            stopSolarPlayback()
+        }
+        renderer.overlays = overlays
+    }
+
+    public func toggleSolarPlayback() {
+        if isSolarPlaying {
+            stopSolarPlayback()
+            return
+        }
+        isSolarPlaying = true
+        if !overlays.dayNight { overlays.dayNight = true }
+        if overlays.solarTimeOverride == nil { overlays.solarTimeOverride = .now }
+        solarPlayTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(50))
+                guard let self, self.isSolarPlaying else { break }
+                let base = self.overlays.solarTimeOverride ?? .now
+                self.overlays.solarTimeOverride = base.addingTimeInterval(600) // ~10 min per tick
+                self.renderer.overlays = self.overlays
+            }
+        }
+    }
+
+    public func stopSolarPlayback() {
+        isSolarPlaying = false
+        solarPlayTask?.cancel()
+        solarPlayTask = nil
+    }
+
+    private func syncOverlays() {
+        renderer.overlays = overlays
+        progress.overlays = overlays
+        saveProgress()
+    }
+
+    // MARK: - Pointer Hover & Click
+
+    public func handleHover(at viewPoint: CGPoint?, viewSize: CGSize) {
+        guard let viewPoint else {
+            hoverLabel = nil; hoverSublabel = nil; hoverGeoPoint = nil
+            renderer.hoveredCountryID = 0
+            renderer.hoveredTZByte = -1
+            renderer.hoveredConstellationID = nil
+            return
+        }
+        if let gp = renderer.geoPointAtViewPoint(viewPoint, viewSize: viewSize) {
+            hoverGeoPoint = gp
+            renderer.hoveredConstellationID = nil
+            if activeBody.isEarth {
+                let cid = repository.hitTest.countryIDWithMicrostateAssist(at: gp, microstates: repository.microstates) ?? 0
+                renderer.hoveredCountryID = cid
+                let tzOffset = repository.hitTest.utcOffsetHours(at: gp)
+                renderer.hoveredTZByte = Int32(max(-48, min(56, Int((tzOffset * 4.0).rounded()))) + 128)
+
+                var parts: [String] = []
+                if overlays.timeZones {
+                    parts.append("\(repository.formattedUTCOffset(at: gp)) · \(repository.localTimeString(at: gp))")
+                }
+                if case .measure(.elevation) = mode {
+                    let m = repository.hitTest.elevationMeters(at: gp)
+                    parts.append("\(Int(m.rounded())) m")
+                }
+                if cid > 0, let country = repository.countryByID[cid] {
+                    // Hide country names during Name/Clue quizzes so we don't spoil answers
+                    if case .quiz(let qm) = mode, qm != .locateOnGlobe {
+                        hoverLabel = "Highlighted Region"
+                        hoverSublabel = nil
+                    } else {
+                        hoverLabel = "\(country.flagEmoji) \(country.name)"
+                        hoverSublabel = parts.isEmpty ? nil : parts.joined(separator: "  ·  ")
+                    }
+                } else {
+                    hoverLabel = parts.isEmpty ? nil : String(format: "%.1f°, %.1f°", gp.lat, gp.lon)
+                    hoverSublabel = parts.isEmpty ? nil : parts.joined(separator: "  ·  ")
+                }
+            } else {
+                renderer.hoveredCountryID = 0
+                renderer.hoveredTZByte = -1
+                hoverLabel = activeBody.name
+                hoverSublabel = String(format: "%.1f°, %.1f°", gp.lat, gp.lon)
+            }
+        } else {
+            renderer.hoveredCountryID = 0
+            renderer.hoveredTZByte = -1
+            hoverGeoPoint = nil
+            if overlays.constellations && projection == .globe3D {
+                let ray = renderer.rayFromViewPoint(viewPoint, viewSize: viewSize)
+                if let c = BodyHitTest.hitConstellation(rayDir: ray.dir, constellations: repository.constellations) {
+                    renderer.hoveredConstellationID = c.id
+                    hoverLabel = "✦ \(c.name)"
+                    hoverSublabel = c.englishName
+                    return
+                }
+            }
+            renderer.hoveredConstellationID = nil
+            hoverLabel = nil
+            hoverSublabel = nil
+        }
+    }
+
+    public func handleClick(at viewPoint: CGPoint, viewSize: CGSize, clickCount: Int) {
+        if let gp = renderer.geoPointAtViewPoint(viewPoint, viewSize: viewSize) {
+            if case .measure(let tool) = mode {
+                handleMeasureClick(at: gp, tool: tool)
+                return
+            }
+
+            // Hidden SpaceX launchpad easter egg trigger when clicking near a pad in Explore mode
+            if case .explore = mode,
+               let missionID = BodyHitTest.hitHiddenSpaceXPad(at: gp, bodyID: activeBody.id, thresholdDeg: overlays.spaceXEasterEgg ? 2.5 : 1.4) {
+                openSpaceX(missionID: missionID)
+                return
+            }
+
+            // Wonders / Planetary Landmarks
+            let landmark = overlays.wonders
+                ? BodyHitTest.hitLandmark(at: gp, landmarks: LandmarkCatalog.landmarks(for: activeBody.id), thresholdDeg: 2.8)
+                : nil
+
+            // Earth Country resolution
+            let country: Country? = activeBody.isEarth
+                ? repository.hitTest.countryIDWithMicrostateAssist(at: gp, microstates: repository.microstates).flatMap { repository.countryByID[$0] }
+                : nil
+
+            if case .quiz = mode {
+                handleQuizGlobeClick(country: country, wonder: landmark)
+                return
+            }
+
+            if let lm = landmark, clickCount == 1 {
+                selectLandmark(lm)
+                return
+            }
+            if let country {
+                selectCountry(country, zoomIn: clickCount >= 2)
+                return
+            }
+            if !activeBody.isEarth {
+                selection = .body(activeBody)
+                return
+            }
+        } else if overlays.constellations && projection == .globe3D {
+            let ray = renderer.rayFromViewPoint(viewPoint, viewSize: viewSize)
+            if let c = BodyHitTest.hitConstellation(rayDir: ray.dir, constellations: repository.constellations) {
+                selectConstellation(c)
+            }
+        }
+    }
+
+    // MARK: - Selection Helpers
+
+    public func selectMarker(_ marker: ProjectedMarker) {
+        switch marker.kind {
+        case .microstate(let c):
+            if case .quiz = mode { handleQuizGlobeClick(country: c, wonder: nil) }
+            else { selectCountry(c, zoomIn: true) }
+        case .landmark(let lm):
+            if case .quiz = mode { handleQuizGlobeClick(country: nil, wonder: lm) }
+            else { selectLandmark(lm) }
+        case .moon(let moon):
+            switchBody(moon)
+        case .mission(let m):
+            selectMission(m)
+        case .constellation(let c):
+            selectConstellation(c)
+        case .spaceXPad(let missionID):
+            openSpaceX(missionID: missionID)
+        case .measurePoint:
+            break
+        }
+    }
+
+    public func selectCountry(_ country: Country, zoomIn: Bool = false) {
+        if !activeBody.isEarth { switchBody(SolarSystemCatalog.earth) }
+        selection = .country(country)
+        renderer.selectedCountryID = country.id
+        renderer.selectedConstellationID = nil
+        progress.discoveredCountryISOs.insert(country.isoA3)
+        saveProgress()
+        let dist: Float? = zoomIn ? max(1.38, min(2.05, 1.35 + Float(country.boundingSpanDeg) * 0.02)) : nil
+        renderer.flyTo(point: GeoPoint(lat: country.centroidLat, lon: country.centroidLon), distance: dist)
+        fetchCapitalWeather(for: country)
+    }
+
+    public func selectLandmark(_ lm: PlanetaryLandmark) {
+        if activeBody.id != lm.bodyID {
+            switchBody(SolarSystemCatalog.body(id: lm.bodyID))
+        }
+        selection = .landmark(lm)
+        renderer.selectedCountryID = 0
+        progress.visitedLandmarkIDs.insert(lm.id)
+        saveProgress()
+        renderer.flyTo(point: GeoPoint(lat: lm.lat, lon: lm.lon), distance: 1.95)
+    }
+
+    public func stepLandmark(delta: Int) {
+        guard case .landmark(let current) = selection else { return }
+        let list = LandmarkCatalog.landmarks(for: current.bodyID)
+        guard let idx = list.firstIndex(of: current) else { return }
+        let next = list[(idx + delta + list.count) % list.count]
+        selectLandmark(next)
+    }
+
+    public func selectMission(_ mission: SpaceMission) {
+        if activeBody.id != mission.bodyID {
+            switchBody(SolarSystemCatalog.body(id: mission.bodyID))
+        }
+        selection = .mission(mission)
+        renderer.selectedCountryID = 0
+        progress.visitedMissionIDs.insert(mission.id)
+        saveProgress()
+        if mission.orbitKind == .surfaceSite {
+            renderer.flyTo(point: GeoPoint(lat: mission.surfaceLat, lon: mission.surfaceLon), distance: 1.95)
+        }
+    }
+
+    public func selectConstellation(_ c: Constellation) {
+        selection = .constellation(c)
+        renderer.selectedConstellationID = c.id
+        renderer.selectedCountryID = 0
+    }
+
+    // MARK: - Measurement Tools
+
+    public func startMeasureFrom(point: GeoPoint) {
+        if !activeBody.isEarth { return }
+        mode = .measure(.distanceFlight)
+        selection = nil
+        measureWaypoints = [point]
+        renderer.measureWaypoints = measureWaypoints
+        renderer.azimuthalOrigin = point
+        activeRoute = nil
+        renderer.activeRoute = nil
+    }
+
+    public func selectFlightPreset(_ preset: FlightPreset) {
+        if !activeBody.isEarth { switchBody(SolarSystemCatalog.earth) }
+        mode = .measure(.distanceFlight)
+        measureWaypoints = [preset.start, preset.end]
+        renderer.azimuthalOrigin = preset.start
+        recomputeRoute()
+        renderer.flyTo(point: GeoPoint(lat: (preset.start.lat + preset.end.lat) * 0.5, lon: preset.start.lon), distance: 3.15)
+    }
+
+    public func clearMeasurements() {
+        measureWaypoints = []
+        activeRoute = nil
+        elevationSamples = []
+        areaKm2 = 0
+        areaPerimeterKm = 0
+        lastClickedElevation = nil
+        renderer.measureWaypoints = []
+        renderer.activeRoute = nil
+        renderer.areaPoints = []
+    }
+
+    private func handleMeasureClick(at point: GeoPoint, tool: MeasurementTool) {
+        switch tool {
+        case .distanceFlight:
+            if measureWaypoints.count >= 2 {
+                measureWaypoints = [point]
+                activeRoute = nil
+                elevationSamples = []
+                renderer.activeRoute = nil
+            } else {
+                measureWaypoints.append(point)
+            }
+            renderer.measureWaypoints = measureWaypoints
+            renderer.azimuthalOrigin = measureWaypoints[0]
+            if measureWaypoints.count == 2 {
+                recomputeRoute()
+            }
+        case .area:
+            measureWaypoints.append(point)
+            renderer.measureWaypoints = measureWaypoints
+            renderer.areaPoints = measureWaypoints
+            if measureWaypoints.count >= 3 {
+                areaKm2 = SphereMath.sphericalPolygonAreaKm2(measureWaypoints, radiusKm: activeBody.meanRadiusKm)
+                var perim = 0.0
+                for i in 0..<measureWaypoints.count {
+                    perim += SphereMath.greatCircleDistanceKm(
+                        from: measureWaypoints[i],
+                        to: measureWaypoints[(i + 1) % measureWaypoints.count],
+                        radiusKm: activeBody.meanRadiusKm
+                    )
+                }
+                areaPerimeterKm = perim
+            }
+        case .elevation:
+            measureWaypoints = [point]
+            renderer.measureWaypoints = measureWaypoints
+            let offline = activeBody.isEarth ? repository.hitTest.elevationMeters(at: point) : 0
+            lastClickedElevation = (point, offline, false)
+            if activeBody.isEarth {
+                Task { [weak self] in
+                    guard let self else { return }
+                    if let precise = await self.weatherService.fetchPreciseElevations(points: [point])?.first {
+                        self.lastClickedElevation = (point, precise, true)
+                    }
+                }
+            }
+        }
+    }
+
+    private func recomputeRoute() {
+        guard measureWaypoints.count == 2 else { return }
+        let start = measureWaypoints[0], end = measureWaypoints[1]
+        let depUTC = activeBody.isEarth ? repository.hitTest.utcOffsetHours(at: start) : 0
+        let arrUTC = activeBody.isEarth ? repository.hitTest.utcOffsetHours(at: end) : 0
+        let route = SphereMath.compareRoute(from: start, to: end, radiusKm: activeBody.meanRadiusKm, departureUTC: depUTC, arrivalUTC: arrUTC)
+        activeRoute = route
+        renderer.activeRoute = route
+        renderer.measureWaypoints = measureWaypoints
+
+        // Sample 24 elevation points immediately from offline DEM, then refine via Open-Meteo 90m DEM when online
+        let pts = (0..<24).map { idx -> GeoPoint in
+            let rIdx = Int(Double(idx) / 23.0 * Double(route.geodesicPoints.count - 1))
+            return route.geodesicPoints[rIdx]
+        }
+        let offlineSamples = pts.enumerated().map { idx, pt in
+            ElevationSample(
+                distanceKm: route.greatCircleKm * (Double(idx) / 23.0),
+                elevationMeters: activeBody.isEarth ? repository.hitTest.elevationMeters(at: pt) : 0
+            )
+        }
+        elevationSamples = offlineSamples
+        if activeBody.isEarth {
+            Task { [weak self] in
+                guard let self else { return }
+                if let precise = await self.weatherService.fetchPreciseElevations(points: pts), precise.count == pts.count {
+                    self.elevationSamples = zip(pts.indices, precise).map { idx, elev in
+                        ElevationSample(distanceKm: route.greatCircleKm * (Double(idx) / 23.0), elevationMeters: elev)
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - Quiz Flow
+
+    public func startQuiz(region: QuizRegion? = nil, mode: QuizMode? = nil) {
+        if let r = region { quizRegion = r }
+        if let m = mode { quizMode = m }
+        if !activeBody.isEarth { switchBody(SolarSystemCatalog.earth) }
+        quizEngine = QuizEngine(mode: quizMode, region: quizRegion, countries: repository.countries)
+        quizTypedAnswer = ""
+        renderer.quizCorrectCountryID = 0
+        renderer.quizWrongCountryID = 0
+        renderer.selectedCountryID = 0
+        self.mode = .quiz(quizMode)
+        syncQuizHighlight()
+    }
+
+    public func submitQuizChoice(_ choice: String) {
+        guard var eng = quizEngine else { return }
+        let fb = eng.submitAnswerText(choice)
+        quizEngine = eng
+        applyQuizFeedbackVisual(fb, target: eng.currentTarget)
+    }
+
+    public func submitQuizTyped() {
+        let trimmed = quizTypedAnswer.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, var eng = quizEngine else { return }
+        let fb = eng.submitAnswerText(trimmed)
+        quizEngine = eng
+        quizTypedAnswer = ""
+        applyQuizFeedbackVisual(fb, target: eng.currentTarget)
+    }
+
+    public func revealNextQuizClue() {
+        guard var eng = quizEngine else { return }
+        eng.revealNextClue()
+        quizEngine = eng
+        syncQuizHighlight()
+    }
+
+    public func advanceQuiz() {
+        guard var eng = quizEngine else { return }
+        eng.advance()
+        quizEngine = eng
+        quizTypedAnswer = ""
+        renderer.quizCorrectCountryID = 0
+        renderer.quizWrongCountryID = 0
+        if eng.isComplete {
+            let modeKey = eng.mode.rawValue
+            progress.bestScoreByMode[modeKey] = max(progress.bestScoreByMode[modeKey] ?? 0, eng.score)
+            progress.bestStreakByMode[modeKey] = max(progress.bestStreakByMode[modeKey] ?? 0, eng.bestStreak)
+            saveProgress()
+            renderer.selectedCountryID = 0
+        } else {
+            syncQuizHighlight()
+        }
+    }
+
+    private func handleQuizGlobeClick(country: Country?, wonder: PlanetaryLandmark?) {
+        guard var eng = quizEngine, quizMode == .locateOnGlobe else { return }
+        let fb = eng.submitGlobeClick(country: country, wonder: wonder)
+        quizEngine = eng
+        if case .retry = fb, let c = country {
+            renderer.quizWrongCountryID = c.id
+        }
+        applyQuizFeedbackVisual(fb, target: eng.currentTarget)
+    }
+
+    private func applyQuizFeedbackVisual(_ fb: QuizFeedback, target: QuizTarget?) {
+        switch fb {
+        case .correct:
+            if case .country(let c) = target {
+                renderer.quizCorrectCountryID = c.id
+                renderer.quizWrongCountryID = 0
+                progress.discoveredCountryISOs.insert(c.isoA3)
+                saveProgress()
+                renderer.flyTo(point: GeoPoint(lat: c.centroidLat, lon: c.centroidLon))
+            }
+        case .revealed:
+            if case .country(let c) = target {
+                renderer.quizCorrectCountryID = c.id
+                renderer.flyTo(point: GeoPoint(lat: c.centroidLat, lon: c.centroidLon))
+            }
+        case .retry:
+            break
+        }
+    }
+
+    private func syncQuizHighlight() {
+        guard let eng = quizEngine, let target = eng.currentTarget else { return }
+        let shouldRevealOnGlobe: Bool = {
+            if eng.mode == .nameHighlighted { return true }
+            if eng.mode == .clueDeduction && eng.revealedClueCount >= 5 { return true }
+            return false
+        }()
+        if shouldRevealOnGlobe, case .country(let c) = target {
+            renderer.selectedCountryID = c.id
+            let dist = max(1.42, min(2.35, 1.38 + Float(c.boundingSpanDeg) * 0.025))
+            renderer.flyTo(point: GeoPoint(lat: c.centroidLat, lon: c.centroidLon), distance: dist)
+        } else if shouldRevealOnGlobe, case .wonder(let w) = target {
+            renderer.flyTo(point: GeoPoint(lat: w.lat, lon: w.lon), distance: 1.95)
+        } else {
+            renderer.selectedCountryID = 0
+        }
+    }
+
+    // MARK: - SpaceX Easter Egg
+
+    public func openSpaceX(missionID: String? = nil, rocketID: SpaceXRocketID? = nil, tab: SpaceXPanelTab = .flightProfile) {
+        if !progress.spaceXUnlocked {
+            progress.spaceXUnlocked = true
+        }
+        overlays.spaceXEasterEgg = true
+        spaceXTab = tab
+        if let mid = missionID {
+            selectSpaceXMission(SpaceXCatalog.mission(id: mid))
+        } else if let rid = rocketID {
+            let r = SpaceXCatalog.rocket(id: rid)
+            activeSpaceXRocket = r
+            selectSpaceXMission(SpaceXCatalog.mission(id: r.linkedMissionID))
+        }
+        showSpaceX = true
+        syncOverlays()
+    }
+
+    public func selectSpaceXMission(_ mission: SpaceXMission) {
+        activeSpaceXMission = mission
+        activeSpaceXRocket = SpaceXCatalog.rocket(id: mission.linkedRocketID)
+        renderer.activeSpaceXMission = mission
+        overlays.spaceXEasterEgg = true
+        renderer.overlays = overlays
+        if activeBody.id != mission.bodyID {
+            switchBody(SolarSystemCatalog.body(id: mission.bodyID))
+        }
+        renderer.flyTo(point: mission.isMarsEDL ? mission.boosterLandCoord : mission.launchCoord, distance: mission.isMarsEDL ? 2.8 : 2.35)
+    }
+
+    public func cycleSpaceXRocket(delta: Int) {
+        let all = SpaceXCatalog.rockets
+        guard let idx = all.firstIndex(of: activeSpaceXRocket) else { return }
+        activeSpaceXRocket = all[(idx + delta + all.count) % all.count]
+    }
+
+    // MARK: - Live Weather Sync
+
+    public func refreshGlobalWeather() {
+        weatherStatus = .loading
+        Task { [weak self] in
+            guard let self else { return }
+            async let precip = self.weatherService.fetchGlobalPrecipitationPNG()
+            async let grid = self.weatherService.fetchGlobalWeatherGrid()
+            let (precipRes, gridRes) = await (precip, grid)
+            self.renderer.updateWeatherGrid(gridRes)
+            if let p = precipRes {
+                self.renderer.updateWeatherPrecip(pngData: p.data)
+            }
+            if (precipRes?.isLive == true) || gridRes.isLive {
+                self.weatherStatus = .live(.now)
+            } else {
+                self.weatherStatus = .offlineFallback("Offline")
+            }
+        }
+    }
+
+    private func fetchCapitalWeather(for country: Country) {
+        selectedCapitalWeather = nil
+        Task { [weak self] in
+            guard let self else { return }
+            let cw = await self.weatherService.fetchCapitalWeather(countryISO: country.isoA3, lat: country.capitalLat, lon: country.capitalLon)
+            if case .country(let current) = self.selection, current.isoA3 == country.isoA3 {
+                self.selectedCapitalWeather = cw
+            }
+        }
+    }
+
+    private func saveProgress() {
+        progressStore.save(progress)
+    }
+}
