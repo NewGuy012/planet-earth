@@ -33,6 +33,11 @@ struct RepositoryAndStoreTests {
         // Solar System (Sun + 8 planets + 14 moons)
         #expect(SolarSystemCatalog.primaryBodies.count == 9)
         #expect(SolarSystemCatalog.allBodies.filter { $0.kind == .moon }.count == 14)
+        #expect(SolarSystemCatalog.allBodies.allSatisfy {
+            !$0.surfaceExperience.survivalTime.isEmpty &&
+            !$0.surfaceExperience.feelTag.isEmpty &&
+            !$0.surfaceExperience.summary.isEmpty
+        })
 
         // NASA Missions include JWST, ISS, Hubble, Voyager, Parker Solar Probe
         let missionIDs = Set(SpaceMissionCatalog.allMissions.map(\.id))

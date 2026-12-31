@@ -5,6 +5,7 @@ import AtlasCore
 
 final class InteractiveMTKView: MTKView {
     var onDrag: ((Float, Float) -> Void)?
+    var onDragStateChanged: ((Bool) -> Void)?
     var onZoom: ((Float) -> Void)?
     var onClick: ((CGPoint, Int) -> Void)?
     var onHover: ((CGPoint?) -> Void)?
@@ -29,6 +30,7 @@ final class InteractiveMTKView: MTKView {
         dragOrigin = p
         lastDrag = p
         didDragFar = false
+        onDragStateChanged?(true)
     }
 
     override func mouseDragged(with event: NSEvent) {
@@ -51,6 +53,7 @@ final class InteractiveMTKView: MTKView {
         }
         dragOrigin = nil
         lastDrag = nil
+        onDragStateChanged?(false)
     }
 
     override func mouseMoved(with event: NSEvent) {
@@ -91,6 +94,9 @@ struct GlobeCanvasView: NSViewRepresentable {
 
         view.onDrag = { [weak renderer] dx, dy in
             renderer?.applyDrag(dx: dx, dy: dy)
+        }
+        view.onDragStateChanged = { [weak renderer] dragging in
+            renderer?.isUserDragging = dragging
         }
         view.onZoom = { [weak renderer] delta in
             renderer?.applyZoom(delta: delta)

@@ -2,7 +2,19 @@ import SwiftUI
 import AtlasCore
 
 struct ContentView: View {
+    private enum FloatingToolbarID { case top, bottom }
+    private static let hudCoordinateSpace = "atlasHUDCanvas"
+
     @Bindable var vm: AtlasViewModel
+    @State private var containerSize: CGSize = .zero
+    @State private var bottomDockWidth: CGFloat = 0
+    @State private var frontToolbar: FloatingToolbarID = .top
+
+    private var hoverPillBottomPadding: CGFloat {
+        guard containerSize.width > 0, bottomDockWidth > 0 else { return 16 }
+        let sideSpace = (containerSize.width - bottomDockWidth) / 2 - 18
+        return sideSpace < 260 ? 66 : 16
+    }
 
     var body: some View {
         ZStack {
@@ -17,13 +29,6 @@ struct ContentView: View {
             // Projected interactive pins (microstates, Wonders, orbiting moons, JWST/ISS/Voyager, SpaceX pads)
             ProjectedMarkersOverlay(vm: vm)
                 .ignoresSafeArea()
-
-            // Top Center Floating Capsule
-            VStack {
-                TopFloatingCapsule(vm: vm)
-                    .padding(.top, 14)
-                Spacer()
-            }
 
             // Left Quiz HUD when playing Quiz Mode
             if case .quiz = vm.mode {
@@ -47,27 +52,64 @@ struct ContentView: View {
                         InspectorCardView(vm: vm, target: selection)
                             .padding(.trailing, 20)
                             .padding(.top, 72)
-                        Spacer()
+                            .padding(.bottom, 20)
+                        Spacer(minLength: 0)
                     }
                 }
                 .transition(.move(edge: .trailing).combined(with: .opacity))
             }
 
-            // Bottom HUD Bar: Contextual Hover/Weather Pill (Left) + Adaptive Layer Dock (Right)
+            // Measure Overlay (centered above the resting bottom toolbar)
+            if case .measure(let tool) = vm.mode {
+                VStack {
+                    Spacer()
+                    MeasureOverlayView(vm: vm, tool: tool)
+                        .padding(.bottom, 66)
+                }
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+
+            // Contextual Hover / Weather Status Pill (bottom-left, lifting cleanly above the dock when narrow)
             VStack {
                 Spacer()
-                if case .measure(let tool) = vm.mode {
-                    MeasureOverlayView(vm: vm, tool: tool)
-                        .padding(.bottom, 10)
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                }
-                HStack(alignment: .bottom) {
+                HStack {
                     HoverStatusPill(vm: vm)
                     Spacer()
+                }
+                .padding(.leading, 18)
+                .padding(.bottom, hoverPillBottomPadding)
+            }
+
+            // Draggable Floating Toolbars (isolated ZStack keeps their zIndex below modal overlays)
+            ZStack {
+                DraggableFloatingToolbar(
+                    anchor: .top(inset: 14),
+                    containerSize: containerSize,
+                    coordinateSpace: Self.hudCoordinateSpace,
+                    trailingPadding: 12,
+                    verticalPadding: 7,
+                    onBringToFront: {
+                        if frontToolbar != .top { frontToolbar = .top }
+                    }
+                ) {
+                    TopFloatingCapsule(vm: vm)
+                }
+                .zIndex(frontToolbar == .top ? 1 : 0)
+
+                DraggableFloatingToolbar(
+                    anchor: .bottom(inset: 16),
+                    containerSize: containerSize,
+                    coordinateSpace: Self.hudCoordinateSpace,
+                    trailingPadding: 10,
+                    verticalPadding: 6,
+                    onBringToFront: {
+                        if frontToolbar != .bottom { frontToolbar = .bottom }
+                    },
+                    onSizeChange: { bottomDockWidth = $0.width }
+                ) {
                     BottomLayerDock(vm: vm)
                 }
-                .padding(.horizontal, 18)
-                .padding(.bottom, 16)
+                .zIndex(frontToolbar == .bottom ? 1 : 0)
             }
 
             // Quick Search Overlay (⌘K)
@@ -88,6 +130,8 @@ struct ContentView: View {
                     .transition(.scale(scale: 0.95).combined(with: .opacity))
             }
         }
+        .coordinateSpace(name: Self.hudCoordinateSpace)
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { containerSize = $0 }
         .animation(.spring(response: 0.32, dampingFraction: 0.86), value: vm.selection != nil)
         .animation(.spring(response: 0.28, dampingFraction: 0.88), value: vm.showSearch)
         .animation(.spring(response: 0.30, dampingFraction: 0.86), value: vm.showSpaceX)

@@ -57,6 +57,8 @@ struct PlanetEarthApp: App {
                     .keyboardShortcut("k", modifiers: .command)
                 Button("Find…") { viewModel?.showSearch = true }
                     .keyboardShortcut("f", modifiers: .command)
+                Button("Solar System Overview") { viewModel?.enterSolarSystemView() }
+                    .keyboardShortcut("0", modifiers: .command)
                 Divider()
                 Button("Toggle Borders") { viewModel?.toggleBorders() }
                     .keyboardShortcut("1", modifiers: .command)

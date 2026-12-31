@@ -6,6 +6,18 @@ struct InspectorCardView: View {
     let target: SelectionTarget
 
     var body: some View {
+        ViewThatFits(in: .vertical) {
+            cardContent
+            ScrollView(.vertical, showsIndicators: false) {
+                cardContent
+            }
+        }
+        .frame(width: 318)
+        .atlasGlassCard(cornerRadius: 22)
+        .foregroundStyle(.white)
+    }
+
+    private var cardContent: some View {
         VStack(alignment: .leading, spacing: 12) {
             switch target {
             case .country(let country):
@@ -21,9 +33,6 @@ struct InspectorCardView: View {
             }
         }
         .padding(16)
-        .frame(width: 318)
-        .atlasGlassCard(cornerRadius: 22)
-        .foregroundStyle(.white)
     }
 
     // MARK: - Country Inspector
@@ -111,7 +120,18 @@ struct InspectorCardView: View {
         let kindLabel = b.kind == .star ? "STAR" : (b.kind == .moon ? "MOON" : "PLANET")
         header(badge: kindLabel, title: b.name, subtitle: b.subtitle)
 
-        if let parentID = b.parentID, b.kind == .moon {
+        if vm.isSolarSystemView {
+            Button {
+                vm.switchBody(b)
+            } label: {
+                Label("Explore \(b.name)", systemImage: "scope")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(.cyan)
+            .controlSize(.small)
+        } else if let parentID = b.parentID, b.kind == .moon {
             let parent = SolarSystemCatalog.body(id: parentID)
             Button {
                 vm.switchBody(parent)
@@ -141,6 +161,35 @@ struct InspectorCardView: View {
             .font(.system(size: 12))
             .foregroundStyle(.white.opacity(0.86))
             .fixedSize(horizontal: false, vertical: true)
+
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 5) {
+                Image(systemName: b.isEarth ? "sun.max.fill" : "figure.stand")
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .foregroundStyle(.cyan)
+                Text("ON THE SURFACE")
+                    .font(.system(size: 9, weight: .bold, design: .rounded))
+                    .tracking(0.7)
+                    .foregroundStyle(.cyan.opacity(0.92))
+            }
+
+            HStack(spacing: 5) {
+                pill(b.surfaceExperience.feelTag, color: .cyan)
+                pill(b.surfaceExperience.survivalTime, color: b.isEarth ? .green : .orange)
+            }
+
+            Text(b.surfaceExperience.summary)
+                .font(.system(size: 11.5))
+                .foregroundStyle(.white.opacity(0.88))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(.cyan.opacity(0.18), lineWidth: 0.6)
+        )
 
         let moons = SolarSystemCatalog.moons(of: b.id)
         if !moons.isEmpty {
@@ -290,6 +339,7 @@ struct InspectorCardView: View {
                 vm.selection = nil
                 vm.renderer.selectedCountryID = 0
                 vm.renderer.selectedConstellationID = nil
+                vm.renderer.selectedSolarBodyID = nil
             } label: {
                 Image(systemName: "xmark.circle.fill")
                     .font(.system(size: 18))
@@ -304,6 +354,8 @@ struct InspectorCardView: View {
         Text(text)
             .font(.system(size: 10, weight: .semibold))
             .foregroundStyle(color)
+            .lineLimit(1)
+            .minimumScaleFactor(0.82)
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
             .background(color.opacity(0.14), in: Capsule())

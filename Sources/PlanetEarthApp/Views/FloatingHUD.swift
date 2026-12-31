@@ -1,6 +1,165 @@
 import SwiftUI
 import AtlasCore
 
+enum FloatingToolbarAnchor {
+    case top(inset: CGFloat)
+    case bottom(inset: CGFloat)
+
+    var edge: Edge.Set {
+        switch self {
+        case .top: .top
+        case .bottom: .bottom
+        }
+    }
+
+    var inset: CGFloat {
+        switch self {
+        case .top(let inset), .bottom(let inset): inset
+        }
+    }
+
+    func clampedOffset(
+        _ offset: CGSize,
+        toolbarSize: CGSize,
+        containerSize: CGSize,
+        margin: CGFloat = 12
+    ) -> CGSize {
+        guard containerSize.width > 0, containerSize.height > 0,
+              toolbarSize.width > 0, toolbarSize.height > 0 else {
+            return offset
+        }
+
+        let maxX = max(0, (containerSize.width - toolbarSize.width) / 2 - margin)
+        let clampedX = min(max(offset.width, -maxX), maxX)
+
+        let minY: CGFloat
+        let maxY: CGFloat
+        switch self {
+        case .top(let inset):
+            minY = margin - inset
+            maxY = max(minY, containerSize.height - margin - inset - toolbarSize.height)
+        case .bottom(let inset):
+            maxY = inset - margin
+            minY = min(maxY, -(containerSize.height - inset - margin - toolbarSize.height))
+        }
+        let clampedY = min(max(offset.height, minY), maxY)
+        return CGSize(width: clampedX, height: clampedY)
+    }
+}
+
+struct ToolbarDragHandle: View {
+    let isDragging: Bool
+    let onReset: () -> Void
+    @State private var isHovering = false
+
+    var body: some View {
+        VStack(spacing: 2.5) {
+            ForEach(0..<3, id: \.self) { _ in
+                HStack(spacing: 2.5) {
+                    Circle().frame(width: 2.2, height: 2.2)
+                    Circle().frame(width: 2.2, height: 2.2)
+                }
+            }
+        }
+        .foregroundStyle(.white.opacity(isDragging ? 0.85 : (isHovering ? 0.65 : 0.30)))
+        .padding(.horizontal, 3)
+        .padding(.vertical, 5)
+        .contentShape(Rectangle())
+        .onHover { isHovering = $0 }
+        .pointerStyle(isDragging ? .grabActive : .grabIdle)
+        .onTapGesture(count: 2, perform: onReset)
+        .help("Drag to move · Double-click to reset position")
+        .accessibilityLabel("Drag toolbar")
+        .accessibilityHint("Drag to reposition, or double-click to reset position")
+    }
+}
+
+struct DraggableFloatingToolbar<Content: View>: View {
+    let anchor: FloatingToolbarAnchor
+    let containerSize: CGSize
+    let coordinateSpace: String
+    let trailingPadding: CGFloat
+    let verticalPadding: CGFloat
+    let onBringToFront: () -> Void
+    var onSizeChange: ((CGSize) -> Void)? = nil
+    @ViewBuilder let content: () -> Content
+
+    @State private var storedOffset: CGSize = .zero
+    @GestureState private var liveTranslation: CGSize? = nil
+    @State private var toolbarSize: CGSize = .zero
+
+    private var isDragging: Bool { liveTranslation != nil }
+
+    private var effectiveOffset: CGSize {
+        let delta = liveTranslation ?? .zero
+        return anchor.clampedOffset(
+            CGSize(width: storedOffset.width + delta.width, height: storedOffset.height + delta.height),
+            toolbarSize: toolbarSize,
+            containerSize: containerSize
+        )
+    }
+
+    var body: some View {
+        VStack {
+            if case .bottom = anchor { Spacer() }
+            HStack(spacing: 4) {
+                ToolbarDragHandle(isDragging: isDragging, onReset: resetPosition)
+                content()
+            }
+            .padding(.leading, 9)
+            .padding(.trailing, trailingPadding)
+            .padding(.vertical, verticalPadding)
+            .atlasGlassCapsule()
+            .foregroundStyle(.white)
+            .contentShape(Capsule())
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { newSize in
+                toolbarSize = newSize
+                onSizeChange?(newSize)
+                clampStoredOffset()
+            }
+            .pointerStyle(isDragging ? .grabActive : nil)
+            .gesture(dragGesture)
+            .offset(effectiveOffset)
+            .padding(anchor.edge, anchor.inset)
+            if case .top = anchor { Spacer() }
+        }
+        .onChange(of: containerSize) { _, _ in
+            clampStoredOffset()
+        }
+    }
+
+    private var dragGesture: some Gesture {
+        DragGesture(minimumDistance: 5, coordinateSpace: .named(coordinateSpace))
+            .updating($liveTranslation) { value, state, _ in
+                state = value.translation
+            }
+            .onChanged { _ in
+                onBringToFront()
+            }
+            .onEnded { value in
+                storedOffset = anchor.clampedOffset(
+                    CGSize(width: storedOffset.width + value.translation.width, height: storedOffset.height + value.translation.height),
+                    toolbarSize: toolbarSize,
+                    containerSize: containerSize
+                )
+            }
+    }
+
+    private func clampStoredOffset() {
+        let clamped = anchor.clampedOffset(storedOffset, toolbarSize: toolbarSize, containerSize: containerSize)
+        if clamped != storedOffset {
+            storedOffset = clamped
+        }
+    }
+
+    private func resetPosition() {
+        guard storedOffset != .zero else { return }
+        withAnimation(.spring(response: 0.30, dampingFraction: 0.85)) {
+            storedOffset = .zero
+        }
+    }
+}
+
 struct TopFloatingCapsule: View {
     @Bindable var vm: AtlasViewModel
     @State private var showBodyPicker: Bool = false
@@ -12,10 +171,16 @@ struct TopFloatingCapsule: View {
                 showBodyPicker.toggle()
             } label: {
                 HStack(spacing: 6) {
-                    Circle()
-                        .fill(Color(red: Double(vm.activeBody.accentTint.x), green: Double(vm.activeBody.accentTint.y), blue: Double(vm.activeBody.accentTint.z)))
-                        .frame(width: 8, height: 8)
-                    Text(vm.activeBody.name)
+                    if vm.isSolarSystemView {
+                        Image(systemName: "sparkles")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(.cyan)
+                    } else {
+                        Circle()
+                            .fill(Color(red: Double(vm.activeBody.accentTint.x), green: Double(vm.activeBody.accentTint.y), blue: Double(vm.activeBody.accentTint.z)))
+                            .frame(width: 8, height: 8)
+                    }
+                    Text(vm.isSolarSystemView ? "Solar System" : vm.activeBody.name)
                         .font(.system(size: 12.5, weight: .semibold, design: .rounded))
                     Image(systemName: "chevron.down")
                         .font(.system(size: 9, weight: .semibold))
@@ -30,55 +195,57 @@ struct TopFloatingCapsule: View {
                 SolarSystemPickerPopover(vm: vm, isPresented: $showBodyPicker)
             }
 
-            Divider().frame(height: 16).background(.white.opacity(0.2))
+            if !vm.isSolarSystemView {
+                Divider().frame(height: 16).background(.white.opacity(0.2))
 
-            // Mode Switcher
-            HStack(spacing: 3) {
-                modeButton("Explore", systemImage: "globe.americas", isActive: isExplore) {
-                    vm.setMode(.explore)
-                }
-                modeButton("Measure", systemImage: "ruler", isActive: isMeasure) {
-                    vm.setMode(.measure(.distanceFlight))
-                }
-                if vm.activeBody.isEarth {
-                    modeButton("Quiz", systemImage: "scope", isActive: isQuiz) {
-                        vm.setMode(.quiz(vm.quizMode))
+                // Mode Switcher
+                HStack(spacing: 3) {
+                    modeButton("Explore", systemImage: "globe.americas", isActive: isExplore) {
+                        vm.setMode(.explore)
+                    }
+                    modeButton("Measure", systemImage: "ruler", isActive: isMeasure) {
+                        vm.setMode(.measure(.distanceFlight))
+                    }
+                    if vm.activeBody.isEarth {
+                        modeButton("Quiz", systemImage: "scope", isActive: isQuiz) {
+                            vm.setMode(.quiz(vm.quizMode))
+                        }
                     }
                 }
-            }
 
-            // Map Projection Picker
-            if vm.activeBody.supportsFlatProjections {
-                Divider().frame(height: 16).background(.white.opacity(0.2))
-                Menu {
-                    ForEach(MapProjection.allCases) { proj in
-                        Button {
-                            vm.setProjection(proj)
-                        } label: {
-                            HStack {
-                                Text("\(proj.title) — \(proj.badge)")
-                                if proj == vm.projection {
-                                    Image(systemName: "checkmark")
+                // Map Projection Picker
+                if vm.activeBody.supportsFlatProjections {
+                    Divider().frame(height: 16).background(.white.opacity(0.2))
+                    Menu {
+                        ForEach(MapProjection.allCases) { proj in
+                            Button {
+                                vm.setProjection(proj)
+                            } label: {
+                                HStack {
+                                    Text("\(proj.title) — \(proj.badge)")
+                                    if proj == vm.projection {
+                                        Image(systemName: "checkmark")
+                                    }
                                 }
                             }
                         }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: vm.projection == .globe3D ? "globe" : "map")
+                                .font(.system(size: 11))
+                            Text(vm.projection.title)
+                                .font(.system(size: 12, weight: .medium))
+                            Image(systemName: "chevron.down")
+                                .font(.system(size: 9, weight: .semibold))
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(.white.opacity(0.07), in: Capsule())
                     }
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: vm.projection == .globe3D ? "globe" : "map")
-                            .font(.system(size: 11))
-                        Text(vm.projection.title)
-                            .font(.system(size: 12, weight: .medium))
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 9, weight: .semibold))
-                            .foregroundStyle(.secondary)
-                    }
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(.white.opacity(0.07), in: Capsule())
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
                 }
-                .menuStyle(.borderlessButton)
-                .fixedSize()
             }
 
             Divider().frame(height: 16).background(.white.opacity(0.2))
@@ -102,17 +269,13 @@ struct TopFloatingCapsule: View {
             .help("Search countries, planets, wonders, NASA missions & constellations (⌘K)")
 
             // Compact Discovery Progress Chip
-            if vm.activeBody.isEarth && !isQuiz {
+            if !vm.isSolarSystemView && vm.activeBody.isEarth && !isQuiz {
                 Text("\(vm.progress.discoveredCountryISOs.count)/195")
                     .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
                     .foregroundStyle(.cyan.opacity(0.9))
                     .padding(.horizontal, 6)
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 7)
-        .atlasGlassCapsule()
-        .foregroundStyle(.white)
     }
 
     private var isExplore: Bool { if case .explore = vm.mode { true } else { false } }
@@ -141,40 +304,52 @@ struct BottomLayerDock: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            if vm.activeBody.capabilities.contains(.borders) {
-                layerPill("Borders", icon: "map.circle", isOn: vm.overlays.borders) { vm.toggleBorders() }
-            }
-            if vm.activeBody.capabilities.contains(.terrain) {
-                layerPill("Terrain", icon: "mountain.2", isOn: vm.overlays.terrain) { vm.toggleTerrain() }
-            }
-            if vm.activeBody.capabilities.contains(.weather) {
-                layerPill("Weather", icon: "cloud.sun", isOn: vm.overlays.weather) { vm.toggleWeather() }
-            }
-            if vm.activeBody.capabilities.contains(.timeZones) {
-                layerPill("Zones", icon: "clock.badge.checkmark", isOn: vm.overlays.timeZones) { vm.toggleTimeZones() }
-            }
-            if vm.activeBody.capabilities.contains(.wonders) || vm.activeBody.capabilities.contains(.landmarks) {
-                let label = vm.activeBody.isEarth ? "Wonders" : "Sites"
-                layerPill(label, icon: "sparkles", isOn: vm.overlays.wonders) { vm.toggleWonders() }
-            }
-            if vm.activeBody.capabilities.contains(.moons) {
-                layerPill("Moons", icon: "moon.circle", isOn: vm.overlays.moons) { vm.toggleMoons() }
-            }
-            layerPill("Constellations", icon: "sparkle", isOn: vm.overlays.constellations) { vm.toggleConstellations() }
-            if vm.activeBody.capabilities.contains(.dayNight) {
-                layerPill("Day/Night", icon: "circle.lefthalf.filled", isOn: vm.overlays.dayNight) { vm.toggleDayNight() }
-                Button {
-                    vm.showSolarScrubber.toggle()
-                } label: {
-                    Image(systemName: "slider.horizontal.3")
-                        .font(.system(size: 11))
-                        .padding(6)
-                        .background(vm.showSolarScrubber ? .white.opacity(0.22) : .white.opacity(0.06), in: Circle())
+            if vm.isSolarSystemView {
+                layerPill(
+                    vm.isSolarSystemPaused ? "Play Orbits" : "Pause Orbits",
+                    icon: vm.isSolarSystemPaused ? "play.fill" : "pause.fill",
+                    isOn: !vm.isSolarSystemPaused
+                ) {
+                    vm.toggleSolarSystemPlayback()
                 }
-                .buttonStyle(.plain)
-                .help("Scrub Solar Time (Day/Night terminator)")
-                .popover(isPresented: $vm.showSolarScrubber, arrowEdge: .top) {
-                    SolarScrubberPopover(vm: vm)
+                layerPill("Constellations", icon: "sparkle", isOn: vm.overlays.constellations) { vm.toggleConstellations() }
+                layerPill("Day/Night", icon: "circle.lefthalf.filled", isOn: vm.overlays.dayNight) { vm.toggleDayNight() }
+            } else {
+                if vm.activeBody.capabilities.contains(.borders) {
+                    layerPill("Borders", icon: "map.circle", isOn: vm.overlays.borders) { vm.toggleBorders() }
+                }
+                if vm.activeBody.capabilities.contains(.terrain) {
+                    layerPill("Terrain", icon: "mountain.2", isOn: vm.overlays.terrain) { vm.toggleTerrain() }
+                }
+                if vm.activeBody.capabilities.contains(.weather) {
+                    layerPill("Weather", icon: "cloud.sun", isOn: vm.overlays.weather) { vm.toggleWeather() }
+                }
+                if vm.activeBody.capabilities.contains(.timeZones) {
+                    layerPill("Zones", icon: "clock.badge.checkmark", isOn: vm.overlays.timeZones) { vm.toggleTimeZones() }
+                }
+                if vm.activeBody.capabilities.contains(.wonders) || vm.activeBody.capabilities.contains(.landmarks) {
+                    let label = vm.activeBody.isEarth ? "Wonders" : "Sites"
+                    layerPill(label, icon: "sparkles", isOn: vm.overlays.wonders) { vm.toggleWonders() }
+                }
+                if vm.activeBody.capabilities.contains(.moons) {
+                    layerPill("Moons", icon: "moon.circle", isOn: vm.overlays.moons) { vm.toggleMoons() }
+                }
+                layerPill("Constellations", icon: "sparkle", isOn: vm.overlays.constellations) { vm.toggleConstellations() }
+                if vm.activeBody.capabilities.contains(.dayNight) {
+                    layerPill("Day/Night", icon: "circle.lefthalf.filled", isOn: vm.overlays.dayNight) { vm.toggleDayNight() }
+                    Button {
+                        vm.showSolarScrubber.toggle()
+                    } label: {
+                        Image(systemName: "slider.horizontal.3")
+                            .font(.system(size: 11))
+                            .padding(6)
+                            .background(vm.showSolarScrubber ? .white.opacity(0.22) : .white.opacity(0.06), in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Scrub Solar Time (Day/Night terminator)")
+                    .popover(isPresented: $vm.showSolarScrubber, arrowEdge: .top) {
+                        SolarScrubberPopover(vm: vm)
+                    }
                 }
             }
             Divider().frame(height: 16).background(.white.opacity(0.18))
@@ -189,10 +364,6 @@ struct BottomLayerDock: View {
             .buttonStyle(.plain)
             .help("Reset camera view (⌘R)")
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .atlasGlassCapsule()
-        .foregroundStyle(.white)
     }
 
     private func layerPill(_ title: String, icon: String, isOn: Bool, action: @escaping () -> Void) -> some View {
@@ -225,8 +396,45 @@ struct SolarSystemPickerPopover: View {
                 .padding(.horizontal, 8)
                 .padding(.bottom, 4)
 
+            // Full Solar System Orrery Overview
+            Button {
+                vm.enterSolarSystemView()
+                isPresented = false
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.cyan)
+                        .frame(width: 9)
+                    Text("Solar System")
+                        .font(.system(size: 13, weight: vm.isSolarSystemView ? .semibold : .medium))
+                    Text("All Planets")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    if vm.isSolarSystemView {
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(.cyan)
+                    } else {
+                        Text("⌘0")
+                            .font(.system(size: 9.5, weight: .semibold, design: .rounded))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 6)
+                .background(vm.isSolarSystemView ? Color.cyan.opacity(0.18) : Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            Divider()
+                .background(.white.opacity(0.12))
+                .padding(.vertical, 4)
+
             ForEach(SolarSystemCatalog.primaryBodies) { body in
-                let isSelected = vm.activeBody.id == body.id
+                let isSelected = !vm.isSolarSystemView && vm.activeBody.id == body.id
                 let moons = SolarSystemCatalog.moons(of: body.id)
                 VStack(alignment: .leading, spacing: 4) {
                     Button {
@@ -260,7 +468,7 @@ struct SolarSystemPickerPopover: View {
                     if !moons.isEmpty {
                         HStack(spacing: 4) {
                             ForEach(moons) { moon in
-                                let moonSel = vm.activeBody.id == moon.id
+                                let moonSel = !vm.isSolarSystemView && vm.activeBody.id == moon.id
                                 Button {
                                     vm.switchBody(moon)
                                     isPresented = false
@@ -418,21 +626,50 @@ struct ProjectedMarkersOverlay: View {
             .help(lm.name)
 
         case .moon(let moon):
-            Button { vm.selectMarker(m) } label: {
-                HStack(spacing: 4) {
-                    Circle()
-                        .fill(Color(red: Double(moon.accentTint.x), green: Double(moon.accentTint.y), blue: Double(moon.accentTint.z)))
-                        .frame(width: 6, height: 6)
-                    Text(moon.name)
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.9))
-                }
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2.5)
-                .background(.black.opacity(0.62), in: Capsule())
-                .overlay(Capsule().strokeBorder(.white.opacity(0.18), lineWidth: 0.5))
+            // Non-hit-tested hover callout so the underlying 3D moon keeps hover/click tracking without flicker
+            HStack(spacing: 4) {
+                Circle()
+                    .fill(Color(red: Double(moon.accentTint.x), green: Double(moon.accentTint.y), blue: Double(moon.accentTint.z)))
+                    .frame(width: 6, height: 6)
+                Text(moon.name)
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.9))
             }
-            .buttonStyle(.plain)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2.5)
+            .background(.black.opacity(0.62), in: Capsule())
+            .overlay(Capsule().strokeBorder(.white.opacity(0.18), lineWidth: 0.5))
+            .offset(y: -24)
+            .allowsHitTesting(false)
+
+        case .solarBody(let body):
+            let isSelected: Bool = {
+                if case .body(let sel) = vm.selection { return sel.id == body.id }
+                return false
+            }()
+            let isHot = isSelected || vm.hoveredSolarBodyID == body.id
+            HStack(spacing: 4) {
+                Circle()
+                    .fill(Color(red: Double(body.accentTint.x), green: Double(body.accentTint.y), blue: Double(body.accentTint.z)))
+                    .frame(width: 5.5, height: 5.5)
+                Text(body.name)
+                    .font(.system(size: 9.5, weight: isHot ? .semibold : .medium, design: .rounded))
+                    .foregroundStyle(.white.opacity(isHot ? 0.98 : 0.78))
+            }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(.black.opacity(isHot ? 0.72 : 0.45), in: Capsule())
+            .overlay(Capsule().strokeBorder(isHot ? Color.cyan.opacity(0.75) : .white.opacity(0.14), lineWidth: 0.6))
+            .offset(y: body.isStar ? 38 : 20)
+            .onHover { hovering in
+                if hovering {
+                    vm.setHoveredSolarBody(body)
+                } else if vm.hoveredSolarBodyID == body.id {
+                    vm.setHoveredSolarBody(nil)
+                }
+            }
+            .onTapGesture(count: 2) { vm.switchBody(body) }
+            .onTapGesture(count: 1) { vm.inspectSolarSystemBody(body) }
 
         case .constellation:
             Button { vm.selectMarker(m) } label: {

@@ -27,7 +27,7 @@ struct GlobeUniforms {
     uint4 highlightIDs;      // x = selectedID, y = hoveredID, z = quizCorrectID, w = quizWrongID
     int4 shaderStyle;        // x = style (0 tex, 1 sun, 2..8 moon), y = hoveredTZByte, z = hasCountryMask, w = isSubSphere
     float4 accentTint;       // rgb = moon tint or model offset, w = modelScale
-    float4 modelOffset;      // xyz = translation for orbiting moon, w = 1.0
+    float4 modelOffset;      // xyz = translation for sub-sphere, w = axial spin deg (when shaderStyle.w == 1)
 };
 
 struct BodyVertexIn {
@@ -103,9 +103,9 @@ static float solveMollweide(float phi) {
     return clamp(theta, -PI * 0.5, PI * 0.5);
 }
 
-static float3 projectSingle(float latDeg, float lonDeg, int projID, float2 azOriginDeg, float radius) {
+static float3 projectSingle(float latDeg, float lonDeg, int projID, float2 azOriginDeg, float radius, float spinDeg) {
     if (projID == 0) {
-        return latLonToSphere(latDeg, lonDeg) * radius;
+        return latLonToSphere(latDeg, lonDeg + spinDeg) * radius;
     }
     float phi = latDeg * DEG_TO_RAD;
     float lam = lonDeg * DEG_TO_RAD;
@@ -147,13 +147,14 @@ static float3 projectMorphed(float latDeg, float lonDeg, constant GlobeUniforms&
     int toP = int(u.projectionParams.y + 0.5);
     float t = clamp(u.projectionParams.z, 0.0, 1.0);
     if (u.shaderStyle.w == 1) {
-        return latLonToSphere(latDeg, lonDeg) * u.accentTint.w + u.modelOffset.xyz;
+        return latLonToSphere(latDeg, lonDeg + u.modelOffset.w) * u.accentTint.w + u.modelOffset.xyz;
     }
-    float3 a = projectSingle(latDeg, lonDeg, fromP, u.azimuthalOrigin.xy, radius);
+    float spinDeg = u.modelOffset.w;
+    float3 a = projectSingle(latDeg, lonDeg, fromP, u.azimuthalOrigin.xy, radius, spinDeg);
     if (fromP == toP || t >= 0.999) {
-        return projectSingle(latDeg, lonDeg, toP, u.azimuthalOrigin.xy, radius);
+        return projectSingle(latDeg, lonDeg, toP, u.azimuthalOrigin.xy, radius, spinDeg);
     }
-    float3 b = projectSingle(latDeg, lonDeg, toP, u.azimuthalOrigin.xy, radius);
+    float3 b = projectSingle(latDeg, lonDeg, toP, u.azimuthalOrigin.xy, radius, spinDeg);
     return mix(a, b, t);
 }
 
@@ -199,12 +200,13 @@ static float fbm(float3 p) {
 
 vertex BodyVertexOut bodyVertex(BodyVertexIn in [[stage_in]], constant GlobeUniforms& u [[buffer(1)]]) {
     BodyVertexOut out;
-    float3 sphereDir = latLonToSphere(in.latLon.x, in.latLon.y);
+    float spinAmt = (u.shaderStyle.w == 1) ? u.modelOffset.w : u.modelOffset.w * (1.0 - u.projectionParams.w);
+    float3 sphereDir = latLonToSphere(in.latLon.x, in.latLon.y + spinAmt);
     float3 pos = projectMorphed(in.latLon.x, in.latLon.y, u, 1.0);
     out.position = u.viewProj * float4(pos, 1.0);
     out.worldPos = pos;
     out.sphereNormal = sphereDir;
-    out.localDir = sphereDir;
+    out.localDir = latLonToSphere(in.latLon.x, in.latLon.y);
     out.uv = in.uv;
     return out;
 }
@@ -412,8 +414,10 @@ fragment float4 bodyFragment(
 vertex BodyVertexOut atmosphereVertex(BodyVertexIn in [[stage_in]], constant GlobeUniforms& u [[buffer(1)]]) {
     BodyVertexOut out;
     float haloScale = (u.shaderStyle.x == 1) ? 1.19 : 1.048;
+    float bodyScale = (u.shaderStyle.w == 1) ? u.accentTint.w : 1.0;
+    float3 bodyCenter = (u.shaderStyle.w == 1) ? u.modelOffset.xyz : float3(0.0);
     float3 dir = latLonToSphere(in.latLon.x, in.latLon.y);
-    float3 pos = dir * haloScale;
+    float3 pos = dir * (haloScale * bodyScale) + bodyCenter;
     out.position = u.viewProj * float4(pos, 1.0);
     out.worldPos = pos;
     out.sphereNormal = dir;
@@ -460,6 +464,9 @@ vertex RingOut ringVertex(RingIn in [[stage_in]], constant GlobeUniforms& u [[bu
     float ct = cos(tilt);
     float st = sin(tilt);
     p = float3(p.x * ct - p.y * st, p.x * st + p.y * ct, p.z);
+    if (u.shaderStyle.w == 1) {
+        p = p * u.accentTint.w + u.modelOffset.xyz;
+    }
     out.position = u.viewProj * float4(p, 1.0);
     out.worldPos = p;
     out.radiusNorm = in.posXZ.y;
@@ -479,11 +486,14 @@ fragment float4 ringFragment(RingOut in [[stage_in]], constant GlobeUniforms& u 
     float alpha = bands * cassini * encke * fadeEdges * 0.68 * (1.0 - flatFade);
 
     // Real planetary shadow cast across the back of the rings
+    float3 relPos = (u.shaderStyle.w == 1)
+        ? (in.worldPos - u.modelOffset.xyz) / max(u.accentTint.w, 1e-4)
+        : in.worldPos;
     float3 L = normalize(u.solarDir.xyz);
-    float proj = dot(in.worldPos, L);
+    float proj = dot(relPos, L);
     float shadow = 1.0;
     if (proj < 0.0 && u.solarDir.w > 0.5) {
-        float3 closest = in.worldPos - L * proj;
+        float3 closest = relPos - L * proj;
         shadow = smoothstep(0.94, 1.06, length(closest));
         shadow = mix(0.18, 1.0, shadow);
     }
@@ -518,7 +528,14 @@ fragment float4 lineFragment(LineOut in [[stage_in]]) {
 
 vertex LineOut worldLineVertex(WorldLineIn in [[stage_in]], constant GlobeUniforms& u [[buffer(1)]]) {
     LineOut out;
-    out.position = u.viewProj * float4(in.pos, 1.0);
+    float3 p = in.pos;
+    if (u.shaderStyle.w == 2) {
+        float r = u.modelOffset.w * DEG_TO_RAD;
+        float c = cos(r);
+        float s = sin(r);
+        p = float3(p.x * c + p.z * s, p.y, -p.x * s + p.z * c);
+    }
+    out.position = u.viewProj * float4(p, 1.0);
     out.color = in.color;
     return out;
 }

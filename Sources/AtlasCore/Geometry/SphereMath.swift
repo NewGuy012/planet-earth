@@ -25,6 +25,14 @@ public enum SphereMath {
         return GeoPoint(lat: lat, lon: lon)
     }
 
+    /// Rotates a vector around the polar +Y axis by `radians` (matches adding longitude in `latLonToUnitXYZ`).
+    public static func rotateY(_ v: SIMD3<Float>, radians: Float) -> SIMD3<Float> {
+        guard abs(radians) > 1e-6 else { return v }
+        let c = cos(radians)
+        let s = sin(radians)
+        return SIMD3<Float>(v.x * c + v.z * s, v.y, -v.x * s + v.z * c)
+    }
+
     /// Maps (latDeg, lonDeg) to standard EPSG:4326 equirectangular UV (u=0 at -180°, v=0 at +90°N).
     public static func latLonToUV(latDeg: Double, lonDeg: Double) -> SIMD2<Float> {
         let u = Float((lonDeg + 180.0) / 360.0)
@@ -67,16 +75,41 @@ public enum SphereMath {
         return latLonToUnitXYZ(latDeg: declinationDeg, lonDeg: subsolarLonDeg)
     }
 
-    /// Ray-sphere intersection returning the nearest hit point in front of rayOrigin.
-    public static func raySphereIntersection(rayOrigin: SIMD3<Float>, rayDirection: SIMD3<Float>, radius: Float = 1.0) -> SIMD3<Float>? {
+    /// Nearest non-negative distance along a ray to a sphere at `center`, or nil if missed.
+    public static func raySphereDistance(
+        rayOrigin: SIMD3<Float>,
+        rayDirection: SIMD3<Float>,
+        center: SIMD3<Float> = .zero,
+        radius: Float = 1.0
+    ) -> Float? {
         let dir = simd_normalize(rayDirection)
-        let b = simd_dot(rayOrigin, dir)
-        let c = simd_dot(rayOrigin, rayOrigin) - radius * radius
+        let oc = rayOrigin - center
+        let b = simd_dot(oc, dir)
+        let c = simd_dot(oc, oc) - radius * radius
         let disc = b * b - c
         guard disc >= 0 else { return nil }
         let t = -b - sqrt(disc)
-        guard t >= 0 else { return nil }
+        return t >= 0 ? t : nil
+    }
+
+    /// Ray-sphere intersection returning the nearest hit point in front of rayOrigin.
+    public static func raySphereIntersection(rayOrigin: SIMD3<Float>, rayDirection: SIMD3<Float>, radius: Float = 1.0) -> SIMD3<Float>? {
+        let dir = simd_normalize(rayDirection)
+        guard let t = raySphereDistance(rayOrigin: rayOrigin, rayDirection: dir, center: .zero, radius: radius) else {
+            return nil
+        }
         return rayOrigin + dir * t
+    }
+
+    /// Returns true when the unit planet sphere at the origin blocks the line of sight from `cameraEye` to `point`.
+    public static func isOccludedByUnitSphere(point: SIMD3<Float>, from cameraEye: SIMD3<Float>, sphereRadius: Float = 1.0) -> Bool {
+        let toPoint = point - cameraEye
+        let dist = simd_length(toPoint)
+        guard dist > 1e-5 else { return false }
+        guard let tHit = raySphereDistance(rayOrigin: cameraEye, rayDirection: toPoint / dist, center: .zero, radius: sphereRadius) else {
+            return false
+        }
+        return tHit < dist
     }
 
     /// Shortest angular distance (radians) between a unit ray direction and a great-circle arc segment.
@@ -291,6 +324,17 @@ public enum SphereMath {
         let y = z0 * sin(inc)
         let z = z0 * cos(inc)
         return SIMD3<Float>(x, y, z)
+    }
+
+    /// World position of a primary body in the Solar System overview at animation time `timeSec`.
+    public static func solarSystemBodyPosition(_ spec: SolarSystemOrbitSpec, timeSec: Double) -> SIMD3<Float> {
+        guard spec.orbitRadius > 0 else { return .zero }
+        let phase = spec.initialPhaseRad + Float(timeSec) * spec.angularSpeed
+        let inc = spec.inclinationDeg * Float(degToRad)
+        let r = spec.orbitRadius
+        let x = r * cos(phase)
+        let z0 = r * sin(phase)
+        return SIMD3<Float>(x, z0 * sin(inc), z0 * cos(inc))
     }
 
     /// Standard look-at and perspective matrix helpers (no SceneKit dependency).

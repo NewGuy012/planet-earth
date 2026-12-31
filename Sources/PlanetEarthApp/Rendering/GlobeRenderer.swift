@@ -32,6 +32,7 @@ public struct ProjectedMarker: Identifiable, Sendable {
         case microstate(Country)
         case landmark(PlanetaryLandmark)
         case moon(PlanetaryBody)
+        case solarBody(PlanetaryBody)
         case constellation(Constellation)
         case spaceXPad(missionID: String)
         case measurePoint(index: Int)
@@ -126,6 +127,13 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
     public var hoveredTZByte: Int32 = -1
     public var hoveredConstellationID: String?
     public var selectedConstellationID: String?
+    public var hoveredMoonID: String?
+    public var isSolarSystemView: Bool = false
+    public var isSolarSystemPaused: Bool = false
+    public var isAutoRotatePaused: Bool = false
+    public var isUserDragging: Bool = false
+    public var hoveredSolarBodyID: String?
+    public var selectedSolarBodyID: String?
     public var activeSpaceXMission: SpaceXMission?
     public var activeRoute: RouteComparison? { didSet { rebuildRouteBuffers() } }
     public var areaPoints: [GeoPoint] = [] { didSet { rebuildAreaBuffer() } }
@@ -137,6 +145,10 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
     private var currentViewSize: CGSize = CGSize(width: 1200, height: 800)
     private var lastViewProj: simd_float4x4 = matrix_identity_float4x4
     private var lastEye: SIMD3<Float> = SIMD3(0, 0, 3.15)
+    private var lastElapsed: Double = 0
+    private var solarSystemTime: Double = 0
+    private var bodySpinDeg: Float = 0
+    private var bodySpinRad: Float { bodySpinDeg * Float(SphereMath.degToRad) }
     private var frameCounter: Int = 0
     public var onMarkersUpdated: (([ProjectedMarker]) -> Void)?
     private var lastDynamicSignature: String = ""
@@ -304,7 +316,7 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
 
     public func flyTo(point: GeoPoint, distance targetDist: Float? = nil) {
         if projection == .globe3D {
-            targetYaw = Float(point.lon * SphereMath.degToRad)
+            targetYaw = Float((point.lon + Double(bodySpinDeg)) * SphereMath.degToRad)
             targetPitch = max(-1.45, min(1.45, Float(point.lat * SphereMath.degToRad)))
             targetDistance = targetDist ?? max(1.45, min(distance, 2.35))
         } else {
@@ -318,13 +330,19 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
     public func resetView() {
         panX = 0; panY = 0
         velocityYaw = 0; velocityPitch = 0
+        if isSolarSystemView {
+            targetYaw = 0.48
+            targetPitch = 0.50
+            targetDistance = 27.5
+            return
+        }
         if projection == .globe3D {
             let sun = SphereMath.solarSubpointDirection(
                 for: overlays.solarTimeOverride ?? .now,
                 axialTiltDeg: activeBody.axialTiltDeg,
                 rotationPeriodHours: activeBody.rotationPeriodHours
             )
-            let sunLon = SphereMath.unitXYZToLatLon(sun).lon
+            let sunLon = SphereMath.unitXYZToLatLon(sun).lon + (activeBody.isEarth ? Double(bodySpinDeg) : 0.0)
             targetYaw = Float((sunLon + 48.0) * SphereMath.degToRad)
             targetPitch = 0.34
             targetDistance = activeBody.hasRings ? 4.45 : 3.55
@@ -333,10 +351,25 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
         }
     }
 
+    public func enterSolarSystemView() {
+        isSolarSystemView = true
+        hoveredMoonID = nil
+        hoveredSolarBodyID = nil
+        selectedSolarBodyID = nil
+        projection = .globe3D
+        morphT = 1.0
+        for body in SolarSystemCatalog.primaryBodies {
+            if let day = body.dayTextureName { preloadTexture(named: day) }
+            if let night = body.nightTextureName { preloadTexture(named: night) }
+        }
+        lastDynamicSignature = ""
+        resetView()
+    }
+
     public func applyDrag(dx: Float, dy: Float) {
         targetYaw = nil; targetPitch = nil
-        if projection == .globe3D {
-            let scale = max(0.0018, (distance - 1.0) * 0.0022)
+        if isSolarSystemView || projection == .globe3D {
+            let scale: Float = isSolarSystemView ? 0.0055 : max(0.0018, (distance - 1.0) * 0.0022)
             let dYaw = -dx * scale
             let dPitch = dy * scale
             yaw += dYaw
@@ -353,7 +386,9 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
     public func applyZoom(delta: Float) {
         targetDistance = nil
         let factor: Float = delta > 0 ? (1.0 - min(0.28, delta * 0.04)) : (1.0 + min(0.28, -delta * 0.04))
-        distance = max(1.26, min(6.2, distance * factor))
+        let minD: Float = isSolarSystemView ? 6.5 : 1.26
+        let maxD: Float = isSolarSystemView ? 38.0 : 6.2
+        distance = max(minD, min(maxD, distance * factor))
     }
 
     public func updateWeatherPrecip(pngData: Data) {
@@ -367,6 +402,10 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
     }
 
     public func setActiveBody(_ body: PlanetaryBody) {
+        isSolarSystemView = false
+        hoveredSolarBodyID = nil
+        selectedSolarBodyID = nil
+        bodySpinDeg = 0
         activeBody = body
         if let day = body.dayTextureName { preloadTexture(named: day) }
         if let night = body.nightTextureName { preloadTexture(named: night) }
@@ -395,13 +434,50 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
         return (lastEye, simd_normalize(far - near))
     }
 
+    public func solarSystemBodyAtViewPoint(_ pt: CGPoint, viewSize: CGSize) -> PlanetaryBody? {
+        guard isSolarSystemView else { return nil }
+        let ray = rayFromViewPoint(pt, viewSize: viewSize)
+        var bestBody: PlanetaryBody?
+        var bestDist = Float.greatestFiniteMagnitude
+        for spec in SolarSystemCatalog.orrerySpecs {
+            let pos = SphereMath.solarSystemBodyPosition(spec, timeSec: solarSystemTime)
+            let hitRadius = spec.orbitRadius == 0 ? spec.visualRadius : max(spec.visualRadius * 1.5, 0.44)
+            if let t = SphereMath.raySphereDistance(rayOrigin: ray.origin, rayDirection: ray.dir, center: pos, radius: hitRadius),
+               t < bestDist {
+                bestDist = t
+                bestBody = SolarSystemCatalog.body(id: spec.bodyID)
+            }
+        }
+        return bestBody
+    }
+
+    public func orbitingMoonAtViewPoint(_ pt: CGPoint, viewSize: CGSize) -> PlanetaryBody? {
+        guard !isSolarSystemView, projection == .globe3D, overlays.moons, activeBody.capabilities.contains(.moons) else { return nil }
+        let ray = rayFromViewPoint(pt, viewSize: viewSize)
+        let planetDist = SphereMath.raySphereDistance(rayOrigin: ray.origin, rayDirection: ray.dir, center: .zero, radius: 1.0) ?? .greatestFiniteMagnitude
+        var bestMoon: PlanetaryBody?
+        var bestDist = planetDist
+        for moon in SolarSystemCatalog.moons(of: activeBody.id) {
+            let mp = SphereMath.moonWorldPosition(moon, timeSec: lastElapsed)
+            guard !SphereMath.isOccludedByUnitSphere(point: mp, from: ray.origin) else { continue }
+            let hitRadius = max(moon.visualScaleRelativeToParent * 1.35, 0.085)
+            if let t = SphereMath.raySphereDistance(rayOrigin: ray.origin, rayDirection: ray.dir, center: mp, radius: hitRadius),
+               t < bestDist {
+                bestDist = t
+                bestMoon = moon
+            }
+        }
+        return bestMoon
+    }
+
     public func geoPointAtViewPoint(_ pt: CGPoint, viewSize: CGSize) -> GeoPoint? {
         let ray = rayFromViewPoint(pt, viewSize: viewSize)
         if projection == .globe3D {
             guard let hit = SphereMath.raySphereIntersection(rayOrigin: ray.origin, rayDirection: ray.dir, radius: 1.0) else {
                 return nil
             }
-            return SphereMath.unitXYZToLatLon(hit)
+            let localHit = SphereMath.rotateY(hit, radians: -bodySpinRad)
+            return SphereMath.unitXYZToLatLon(localHit)
         } else {
             // Intersect z = 0 plane
             guard abs(ray.dir.z) > 1e-5 else { return nil }
@@ -434,6 +510,14 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
         let dt = Float(min(0.05, max(0.001, now - lastFrameTime)))
         lastFrameTime = now
         let elapsed = now - startTime
+        lastElapsed = elapsed
+        if isSolarSystemView {
+            if !isSolarSystemPaused {
+                solarSystemTime += Double(dt)
+            }
+        } else if projection == .globe3D && morphT >= 0.999 && !isAutoRotatePaused && !isUserDragging && targetYaw == nil && targetPitch == nil {
+            bodySpinDeg = (bodySpinDeg + activeBody.visualAutoSpinDegPerSec * dt).truncatingRemainder(dividingBy: 360.0)
+        }
         currentViewSize = view.bounds.size
 
         guard let drawable = view.currentDrawable,
@@ -467,8 +551,13 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
         }
 
         let aspect = Float(max(1.0, view.drawableSize.width) / max(1.0, view.drawableSize.height))
-        let projM = SphereMath.perspective(fovyRadians: 42.0 * Float(SphereMath.degToRad), aspect: aspect, near: 0.1, far: 100.0)
-        let flatFade: Float = {
+        let projM = SphereMath.perspective(
+            fovyRadians: 42.0 * Float(SphereMath.degToRad),
+            aspect: aspect,
+            near: isSolarSystemView ? 0.25 : 0.1,
+            far: isSolarSystemView ? 160.0 : 100.0
+        )
+        let flatFade: Float = isSolarSystemView ? 0.0 : {
             let fromFlat: Float = (fromProjection == .globe3D) ? 0.0 : 1.0
             let toFlat: Float = (projection == .globe3D) ? 0.0 : 1.0
             return fromFlat + (toFlat - fromFlat) * easedMorph
@@ -488,11 +577,15 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
         lastEye = eye
 
         let solarDate = overlays.solarTimeOverride ?? .now
-        let solarDir = SphereMath.solarSubpointDirection(
+        let baseSolarDir = SphereMath.solarSubpointDirection(
             for: solarDate,
             axialTiltDeg: activeBody.axialTiltDeg,
             rotationPeriodHours: activeBody.rotationPeriodHours
         )
+        // Keep Earth's live UTC day/night terminator synced with geographic time zones while other worlds turn through sunlight
+        let solarDir = (activeBody.isEarth && projection == .globe3D)
+            ? SphereMath.rotateY(baseSolarDir, radians: bodySpinRad)
+            : baseSolarDir
 
         var u = GlobeUniforms()
         u.viewProj = viewProj
@@ -515,10 +608,10 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
         u.highlightIDs = SIMD4(UInt32(selectedCountryID), UInt32(hoveredCountryID), UInt32(quizCorrectCountryID), UInt32(quizWrongCountryID))
         u.shaderStyle = SIMD4(shaderStyleIndex(for: activeBody), hoveredTZByte, activeBody.capabilities.contains(.countries) ? 1 : 0, 0)
         u.accentTint = SIMD4(activeBody.accentTint.x, activeBody.accentTint.y, activeBody.accentTint.z, 1.0)
-        u.modelOffset = SIMD4(0, 0, 0, 1)
+        u.modelOffset = SIMD4(0, 0, 0, bodySpinDeg)
 
         // Rebuild dynamic vector buffers only when inputs change
-        let sig = "\(activeBody.id)|\(overlays.constellations)|\(hoveredConstellationID ?? "")|\(selectedConstellationID ?? "")|\(activeSpaceXMission?.id ?? "")|\(overlays.spaceXEasterEgg)"
+        let sig = "\(isSolarSystemView)|\(activeBody.id)|\(overlays.moons)|\(overlays.constellations)|\(hoveredConstellationID ?? "")|\(selectedConstellationID ?? "")|\(hoveredSolarBodyID ?? "")|\(selectedSolarBodyID ?? "")|\(activeSpaceXMission?.id ?? "")|\(overlays.spaceXEasterEgg)"
         if sig != lastDynamicSignature {
             rebuildDynamicBuffers(timeSec: elapsed)
             lastDynamicSignature = sig
@@ -540,122 +633,129 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
             }
         }
 
-        // 2. Primary Celestial Body
-        let dayTex = activeBody.dayTextureName.flatMap { textureCache[$0] } ?? whiteFallbackTex
-        let nightTex = activeBody.nightTextureName.flatMap { textureCache[$0] } ?? whiteFallbackTex
-        let terrainTex = activeBody.terrainTextureName.flatMap { textureCache[$0] } ?? dayTex
+        if isSolarSystemView {
+            encodeSolarSystemPasses(enc: enc, baseUniforms: u)
+        } else {
+            // 2. Primary Celestial Body
+            let dayTex = activeBody.dayTextureName.flatMap { textureCache[$0] } ?? whiteFallbackTex
+            let nightTex = activeBody.nightTextureName.flatMap { textureCache[$0] } ?? whiteFallbackTex
+            let terrainTex = activeBody.terrainTextureName.flatMap { textureCache[$0] } ?? dayTex
 
-        enc.setDepthStencilState(depthWriteState)
-        enc.setRenderPipelineState(bodyPipeline)
-        enc.setVertexBuffer(bodyVertexBuffer, offset: 0, index: 0)
-        enc.setVertexBytes(&u, length: MemoryLayout<GlobeUniforms>.stride, index: 1)
-        enc.setFragmentBytes(&u, length: MemoryLayout<GlobeUniforms>.stride, index: 1)
-        enc.setFragmentTexture(dayTex, index: 0)
-        enc.setFragmentTexture(nightTex, index: 1)
-        enc.setFragmentTexture(terrainTex, index: 2)
-        enc.setFragmentTexture(countryMaskTex, index: 3)
-        enc.setFragmentTexture(timezoneMaskTex, index: 4)
-        enc.setFragmentTexture(weatherPrecipTex, index: 5)
-        enc.setFragmentTexture(weatherGridTex, index: 6)
-        enc.drawIndexedPrimitives(type: .triangle, indexCount: bodyIndexCount, indexType: .uint32, indexBuffer: bodyIndexBuffer, indexBufferOffset: 0)
-
-        // 3. Orbiting Moons / Natural Satellites (when viewing a host planet in 3D space)
-        if overlays.moons && flatFade < 0.7 && activeBody.capabilities.contains(.moons) {
-            let moons = SolarSystemCatalog.moons(of: activeBody.id)
-            for moon in moons {
-                let pos = SphereMath.moonWorldPosition(moon, timeSec: elapsed)
-                var mu = u
-                mu.shaderStyle = SIMD4(shaderStyleIndex(for: moon), -1, 0, 1)
-                mu.accentTint = SIMD4(moon.accentTint.x, moon.accentTint.y, moon.accentTint.z, moon.visualScaleRelativeToParent)
-                mu.modelOffset = SIMD4(pos.x, pos.y, pos.z, 1.0)
-                mu.atmosphereColor = SIMD4(moon.atmosphereColor.x, moon.atmosphereColor.y, moon.atmosphereColor.z, moon.atmosphereIntensity)
-                mu.overlayFlags = SIMD4(0, 0, 0, 0)
-                let mTex = moon.dayTextureName.flatMap { texture(named: $0) } ?? whiteFallbackTex
-                enc.setVertexBytes(&mu, length: MemoryLayout<GlobeUniforms>.stride, index: 1)
-                enc.setFragmentBytes(&mu, length: MemoryLayout<GlobeUniforms>.stride, index: 1)
-                enc.setFragmentTexture(mTex, index: 0)
-                enc.drawIndexedPrimitives(type: .triangle, indexCount: bodyIndexCount, indexType: .uint32, indexBuffer: bodyIndexBuffer, indexBufferOffset: 0)
-            }
-        }
-
-        // 4. Projected Vector Overlays (Borders, Time Zones, Flight Routes, Area Polygon)
-        enc.setDepthStencilState(depthReadOnlyState)
-        enc.setRenderPipelineState(projectedLinePipeline)
-        enc.setVertexBytes(&u, length: MemoryLayout<GlobeUniforms>.stride, index: 1)
-
-        if overlays.borders && activeBody.capabilities.contains(.borders) {
-            var colorAlt = SIMD4<Float>(0.88, 0.94, 1.0, 0.0022)
-            enc.setVertexBuffer(borderLineBuffer, offset: 0, index: 0)
-            enc.setVertexBytes(&colorAlt, length: 16, index: 2)
-            enc.drawPrimitives(type: .line, vertexStart: 0, vertexCount: borderVertexCount)
-        }
-        if overlays.timeZones && activeBody.capabilities.contains(.timeZones) {
-            var tzU = u
-            tzU.overlayFlags.y = 0.42
-            var colorAlt = SIMD4<Float>(0.36, 0.86, 1.0, 0.0028)
-            enc.setVertexBytes(&tzU, length: MemoryLayout<GlobeUniforms>.stride, index: 1)
-            enc.setVertexBuffer(timezoneLineBuffer, offset: 0, index: 0)
-            enc.setVertexBytes(&colorAlt, length: 16, index: 2)
-            enc.drawPrimitives(type: .line, vertexStart: 0, vertexCount: timezoneVertexCount)
-            enc.setVertexBytes(&u, length: MemoryLayout<GlobeUniforms>.stride, index: 1)
-        }
-        if let gBuf = routeGeodesicBuffer, routeGeodesicCount > 1 {
-            var ru = u; ru.overlayFlags.y = 0.95
-            var colorAlt = SIMD4<Float>(0.24, 0.92, 1.0, 0.012)
-            enc.setVertexBytes(&ru, length: MemoryLayout<GlobeUniforms>.stride, index: 1)
-            enc.setVertexBuffer(gBuf, offset: 0, index: 0)
-            enc.setVertexBytes(&colorAlt, length: 16, index: 2)
-            enc.drawPrimitives(type: .line, vertexStart: 0, vertexCount: routeGeodesicCount)
-        }
-        if let rBuf = routeRhumbBuffer, routeRhumbCount > 1 {
-            var ru = u; ru.overlayFlags.y = 0.78
-            var colorAlt = SIMD4<Float>(1.0, 0.72, 0.24, 0.009)
-            enc.setVertexBytes(&ru, length: MemoryLayout<GlobeUniforms>.stride, index: 1)
-            enc.setVertexBuffer(rBuf, offset: 0, index: 0)
-            enc.setVertexBytes(&colorAlt, length: 16, index: 2)
-            enc.drawPrimitives(type: .line, vertexStart: 0, vertexCount: routeRhumbCount)
-        }
-        if let aBuf = areaPolygonBuffer, areaPolygonCount > 1 {
-            var au = u; au.overlayFlags.y = 0.92
-            var colorAlt = SIMD4<Float>(0.36, 0.96, 0.68, 0.008)
-            enc.setVertexBytes(&au, length: MemoryLayout<GlobeUniforms>.stride, index: 1)
-            enc.setVertexBuffer(aBuf, offset: 0, index: 0)
-            enc.setVertexBytes(&colorAlt, length: 16, index: 2)
-            enc.drawPrimitives(type: .line, vertexStart: 0, vertexCount: areaPolygonCount)
-        }
-
-        // 5. 3D Orbits (NASA Missions, Moon Ellipses, SpaceX Elevated Launch Arcs)
-        if flatFade < 0.85 {
-            enc.setRenderPipelineState(worldLinePipeline)
-            enc.setVertexBytes(&u, length: MemoryLayout<GlobeUniforms>.stride, index: 1)
-            if let oBuf = orbitRingsBuffer, orbitRingsVertexCount > 0 {
-                enc.setVertexBuffer(oBuf, offset: 0, index: 0)
-                enc.drawPrimitives(type: .line, vertexStart: 0, vertexCount: orbitRingsVertexCount)
-            }
-            if overlays.spaceXEasterEgg, let sBuf = spaceXArcBuffer, spaceXArcVertexCount > 0 {
-                enc.setVertexBuffer(sBuf, offset: 0, index: 0)
-                enc.drawPrimitives(type: .line, vertexStart: 0, vertexCount: spaceXArcVertexCount)
-            }
-        }
-
-        // 6. Planetary Rings (Saturn & Uranus)
-        if activeBody.hasRings && flatFade < 0.9 {
-            var ringU = u
-            ringU.atmosphereColor = SIMD4(activeBody.ringTint.x, activeBody.ringTint.y, activeBody.ringTint.z, 1.0)
-            enc.setRenderPipelineState(ringPipeline)
-            enc.setVertexBuffer(ringVertexBuffer, offset: 0, index: 0)
-            enc.setVertexBytes(&ringU, length: MemoryLayout<GlobeUniforms>.stride, index: 1)
-            enc.setFragmentBytes(&ringU, length: MemoryLayout<GlobeUniforms>.stride, index: 1)
-            enc.drawIndexedPrimitives(type: .triangle, indexCount: ringIndexCount, indexType: .uint32, indexBuffer: ringIndexBuffer, indexBufferOffset: 0)
-        }
-
-        // 7. Atmosphere Fresnel Halo / Solar Corona (additive glow)
-        if flatFade < 0.95 && activeBody.atmosphereIntensity > 0.01 {
-            enc.setRenderPipelineState(atmospherePipeline)
+            enc.setDepthStencilState(depthWriteState)
+            enc.setRenderPipelineState(bodyPipeline)
             enc.setVertexBuffer(bodyVertexBuffer, offset: 0, index: 0)
             enc.setVertexBytes(&u, length: MemoryLayout<GlobeUniforms>.stride, index: 1)
             enc.setFragmentBytes(&u, length: MemoryLayout<GlobeUniforms>.stride, index: 1)
+            enc.setFragmentTexture(dayTex, index: 0)
+            enc.setFragmentTexture(nightTex, index: 1)
+            enc.setFragmentTexture(terrainTex, index: 2)
+            enc.setFragmentTexture(countryMaskTex, index: 3)
+            enc.setFragmentTexture(timezoneMaskTex, index: 4)
+            enc.setFragmentTexture(weatherPrecipTex, index: 5)
+            enc.setFragmentTexture(weatherGridTex, index: 6)
             enc.drawIndexedPrimitives(type: .triangle, indexCount: bodyIndexCount, indexType: .uint32, indexBuffer: bodyIndexBuffer, indexBufferOffset: 0)
+
+            // 3. Orbiting Moons / Natural Satellites (when viewing a host planet in 3D space)
+            if overlays.moons && flatFade < 0.7 && activeBody.capabilities.contains(.moons) {
+                let moons = SolarSystemCatalog.moons(of: activeBody.id)
+                for moon in moons {
+                    let pos = SphereMath.moonWorldPosition(moon, timeSec: elapsed)
+                    var mu = u
+                    mu.shaderStyle = SIMD4(shaderStyleIndex(for: moon), -1, 0, 1)
+                    mu.accentTint = SIMD4(moon.accentTint.x, moon.accentTint.y, moon.accentTint.z, moon.visualScaleRelativeToParent)
+                    mu.modelOffset = SIMD4(pos.x, pos.y, pos.z, 0.0)
+                    mu.atmosphereColor = SIMD4(moon.atmosphereColor.x, moon.atmosphereColor.y, moon.atmosphereColor.z, moon.atmosphereIntensity)
+                    mu.overlayFlags = SIMD4(0, 0, 0, 0)
+                    let mTex = moon.dayTextureName.flatMap { texture(named: $0) } ?? whiteFallbackTex
+                    enc.setVertexBytes(&mu, length: MemoryLayout<GlobeUniforms>.stride, index: 1)
+                    enc.setFragmentBytes(&mu, length: MemoryLayout<GlobeUniforms>.stride, index: 1)
+                    enc.setFragmentTexture(mTex, index: 0)
+                    enc.drawIndexedPrimitives(type: .triangle, indexCount: bodyIndexCount, indexType: .uint32, indexBuffer: bodyIndexBuffer, indexBufferOffset: 0)
+                }
+            }
+
+            // 4. Projected Vector Overlays (Borders, Time Zones, Flight Routes, Area Polygon)
+            enc.setDepthStencilState(depthReadOnlyState)
+            enc.setRenderPipelineState(projectedLinePipeline)
+            enc.setVertexBytes(&u, length: MemoryLayout<GlobeUniforms>.stride, index: 1)
+
+            if overlays.borders && activeBody.capabilities.contains(.borders) {
+                var colorAlt = SIMD4<Float>(0.88, 0.94, 1.0, 0.0022)
+                enc.setVertexBuffer(borderLineBuffer, offset: 0, index: 0)
+                enc.setVertexBytes(&colorAlt, length: 16, index: 2)
+                enc.drawPrimitives(type: .line, vertexStart: 0, vertexCount: borderVertexCount)
+            }
+            if overlays.timeZones && activeBody.capabilities.contains(.timeZones) {
+                var tzU = u
+                tzU.overlayFlags.y = 0.42
+                var colorAlt = SIMD4<Float>(0.36, 0.86, 1.0, 0.0028)
+                enc.setVertexBytes(&tzU, length: MemoryLayout<GlobeUniforms>.stride, index: 1)
+                enc.setVertexBuffer(timezoneLineBuffer, offset: 0, index: 0)
+                enc.setVertexBytes(&colorAlt, length: 16, index: 2)
+                enc.drawPrimitives(type: .line, vertexStart: 0, vertexCount: timezoneVertexCount)
+                enc.setVertexBytes(&u, length: MemoryLayout<GlobeUniforms>.stride, index: 1)
+            }
+            if let gBuf = routeGeodesicBuffer, routeGeodesicCount > 1 {
+                var ru = u; ru.overlayFlags.y = 0.95
+                var colorAlt = SIMD4<Float>(0.24, 0.92, 1.0, 0.012)
+                enc.setVertexBytes(&ru, length: MemoryLayout<GlobeUniforms>.stride, index: 1)
+                enc.setVertexBuffer(gBuf, offset: 0, index: 0)
+                enc.setVertexBytes(&colorAlt, length: 16, index: 2)
+                enc.drawPrimitives(type: .line, vertexStart: 0, vertexCount: routeGeodesicCount)
+            }
+            if let rBuf = routeRhumbBuffer, routeRhumbCount > 1 {
+                var ru = u; ru.overlayFlags.y = 0.78
+                var colorAlt = SIMD4<Float>(1.0, 0.72, 0.24, 0.009)
+                enc.setVertexBytes(&ru, length: MemoryLayout<GlobeUniforms>.stride, index: 1)
+                enc.setVertexBuffer(rBuf, offset: 0, index: 0)
+                enc.setVertexBytes(&colorAlt, length: 16, index: 2)
+                enc.drawPrimitives(type: .line, vertexStart: 0, vertexCount: routeRhumbCount)
+            }
+            if let aBuf = areaPolygonBuffer, areaPolygonCount > 1 {
+                var au = u; au.overlayFlags.y = 0.92
+                var colorAlt = SIMD4<Float>(0.36, 0.96, 0.68, 0.008)
+                enc.setVertexBytes(&au, length: MemoryLayout<GlobeUniforms>.stride, index: 1)
+                enc.setVertexBuffer(aBuf, offset: 0, index: 0)
+                enc.setVertexBytes(&colorAlt, length: 16, index: 2)
+                enc.drawPrimitives(type: .line, vertexStart: 0, vertexCount: areaPolygonCount)
+            }
+
+            // 5. 3D Orbits (NASA Missions, Moon Ellipses, SpaceX Elevated Launch Arcs)
+            if flatFade < 0.85 {
+                enc.setRenderPipelineState(worldLinePipeline)
+                enc.setVertexBytes(&u, length: MemoryLayout<GlobeUniforms>.stride, index: 1)
+                if let oBuf = orbitRingsBuffer, orbitRingsVertexCount > 0 {
+                    enc.setVertexBuffer(oBuf, offset: 0, index: 0)
+                    enc.drawPrimitives(type: .line, vertexStart: 0, vertexCount: orbitRingsVertexCount)
+                }
+                if overlays.spaceXEasterEgg, let sBuf = spaceXArcBuffer, spaceXArcVertexCount > 0 {
+                    var sxU = u
+                    sxU.shaderStyle.w = 2
+                    enc.setVertexBytes(&sxU, length: MemoryLayout<GlobeUniforms>.stride, index: 1)
+                    enc.setVertexBuffer(sBuf, offset: 0, index: 0)
+                    enc.drawPrimitives(type: .line, vertexStart: 0, vertexCount: spaceXArcVertexCount)
+                }
+            }
+
+            // 6. Planetary Rings (Saturn & Uranus)
+            if activeBody.hasRings && flatFade < 0.9 {
+                var ringU = u
+                ringU.atmosphereColor = SIMD4(activeBody.ringTint.x, activeBody.ringTint.y, activeBody.ringTint.z, 1.0)
+                enc.setRenderPipelineState(ringPipeline)
+                enc.setVertexBuffer(ringVertexBuffer, offset: 0, index: 0)
+                enc.setVertexBytes(&ringU, length: MemoryLayout<GlobeUniforms>.stride, index: 1)
+                enc.setFragmentBytes(&ringU, length: MemoryLayout<GlobeUniforms>.stride, index: 1)
+                enc.drawIndexedPrimitives(type: .triangle, indexCount: ringIndexCount, indexType: .uint32, indexBuffer: ringIndexBuffer, indexBufferOffset: 0)
+            }
+
+            // 7. Atmosphere Fresnel Halo / Solar Corona (additive glow)
+            if flatFade < 0.95 && activeBody.atmosphereIntensity > 0.01 {
+                enc.setRenderPipelineState(atmospherePipeline)
+                enc.setVertexBuffer(bodyVertexBuffer, offset: 0, index: 0)
+                enc.setVertexBytes(&u, length: MemoryLayout<GlobeUniforms>.stride, index: 1)
+                enc.setFragmentBytes(&u, length: MemoryLayout<GlobeUniforms>.stride, index: 1)
+                enc.drawIndexedPrimitives(type: .triangle, indexCount: bodyIndexCount, indexType: .uint32, indexBuffer: bodyIndexBuffer, indexBufferOffset: 0)
+            }
         }
 
         enc.endEncoding()
@@ -670,11 +770,128 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
         }
     }
 
+    // MARK: - Full Solar System Orrery Render Passes
+
+    private func encodeSolarSystemPasses(enc: MTLRenderCommandEncoder, baseUniforms u: GlobeUniforms) {
+        // 1. Sun + All 8 Planets (opaque depth-writing spheres with heliocentric lighting & axial spin)
+        enc.setDepthStencilState(depthWriteState)
+        enc.setRenderPipelineState(bodyPipeline)
+        enc.setVertexBuffer(bodyVertexBuffer, offset: 0, index: 0)
+        enc.setFragmentTexture(countryMaskTex, index: 3)
+        enc.setFragmentTexture(timezoneMaskTex, index: 4)
+        enc.setFragmentTexture(weatherPrecipTex, index: 5)
+        enc.setFragmentTexture(weatherGridTex, index: 6)
+
+        for spec in SolarSystemCatalog.orrerySpecs {
+            let body = SolarSystemCatalog.body(id: spec.bodyID)
+            let pos = SphereMath.solarSystemBodyPosition(spec, timeSec: solarSystemTime)
+            let toSun = spec.orbitRadius > 0 ? simd_normalize(-pos) : SIMD3<Float>(0, 0, 1)
+            let spinDeg = Float((solarSystemTime * Double(spec.spinSpeedDegPerSec)).truncatingRemainder(dividingBy: 360.0))
+
+            var bu = u
+            bu.solarDir = SIMD4(toSun.x, toSun.y, toSun.z, (!body.isStar && overlays.dayNight) ? 1.0 : 0.0)
+            bu.atmosphereColor = SIMD4(body.atmosphereColor.x, body.atmosphereColor.y, body.atmosphereColor.z, body.atmosphereIntensity)
+            bu.azimuthalOrigin = .zero
+            bu.overlayFlags = SIMD4(0, 0, body.nightTextureName != nil ? 1.0 : 0.0, 0)
+            bu.shaderStyle = SIMD4(shaderStyleIndex(for: body), -1, 0, 1)
+            bu.accentTint = SIMD4(body.accentTint.x, body.accentTint.y, body.accentTint.z, spec.visualRadius)
+            bu.modelOffset = SIMD4(pos.x, pos.y, pos.z, spinDeg)
+
+            let dayTex = body.dayTextureName.flatMap { texture(named: $0) } ?? whiteFallbackTex
+            let nightTex = body.nightTextureName.flatMap { texture(named: $0) } ?? whiteFallbackTex
+            enc.setVertexBytes(&bu, length: MemoryLayout<GlobeUniforms>.stride, index: 1)
+            enc.setFragmentBytes(&bu, length: MemoryLayout<GlobeUniforms>.stride, index: 1)
+            enc.setFragmentTexture(dayTex, index: 0)
+            enc.setFragmentTexture(nightTex, index: 1)
+            enc.setFragmentTexture(dayTex, index: 2)
+            enc.drawIndexedPrimitives(type: .triangle, indexCount: bodyIndexCount, indexType: .uint32, indexBuffer: bodyIndexBuffer, indexBufferOffset: 0)
+        }
+
+        // 2. 3D Planetary Orbit Paths
+        enc.setDepthStencilState(depthReadOnlyState)
+        if let oBuf = orbitRingsBuffer, orbitRingsVertexCount > 0 {
+            var lineU = u
+            enc.setRenderPipelineState(worldLinePipeline)
+            enc.setVertexBytes(&lineU, length: MemoryLayout<GlobeUniforms>.stride, index: 1)
+            enc.setVertexBuffer(oBuf, offset: 0, index: 0)
+            enc.drawPrimitives(type: .line, vertexStart: 0, vertexCount: orbitRingsVertexCount)
+        }
+
+        // 3. Planetary Rings (Saturn & Uranus) with real solar shadows
+        enc.setRenderPipelineState(ringPipeline)
+        enc.setVertexBuffer(ringVertexBuffer, offset: 0, index: 0)
+        for spec in SolarSystemCatalog.orrerySpecs {
+            let body = SolarSystemCatalog.body(id: spec.bodyID)
+            guard body.hasRings else { continue }
+            let pos = SphereMath.solarSystemBodyPosition(spec, timeSec: solarSystemTime)
+            let toSun = simd_normalize(-pos)
+            var ru = u
+            ru.solarDir = SIMD4(toSun.x, toSun.y, toSun.z, overlays.dayNight ? 1.0 : 0.0)
+            ru.atmosphereColor = SIMD4(body.ringTint.x, body.ringTint.y, body.ringTint.z, 1.0)
+            ru.ringParams = SIMD4(body.ringInnerRadius, body.ringOuterRadius, 1.0, Float(body.axialTiltDeg * SphereMath.degToRad))
+            ru.shaderStyle = SIMD4(0, -1, 0, 1)
+            ru.accentTint = SIMD4(body.ringTint.x, body.ringTint.y, body.ringTint.z, spec.visualRadius)
+            ru.modelOffset = SIMD4(pos.x, pos.y, pos.z, 0)
+            enc.setVertexBytes(&ru, length: MemoryLayout<GlobeUniforms>.stride, index: 1)
+            enc.setFragmentBytes(&ru, length: MemoryLayout<GlobeUniforms>.stride, index: 1)
+            enc.drawIndexedPrimitives(type: .triangle, indexCount: ringIndexCount, indexType: .uint32, indexBuffer: ringIndexBuffer, indexBufferOffset: 0)
+        }
+
+        // 4. Solar Corona & Planetary Atmosphere Halos
+        enc.setRenderPipelineState(atmospherePipeline)
+        enc.setVertexBuffer(bodyVertexBuffer, offset: 0, index: 0)
+        for spec in SolarSystemCatalog.orrerySpecs {
+            let body = SolarSystemCatalog.body(id: spec.bodyID)
+            guard body.atmosphereIntensity > 0.05 else { continue }
+            let pos = SphereMath.solarSystemBodyPosition(spec, timeSec: solarSystemTime)
+            let toSun = spec.orbitRadius > 0 ? simd_normalize(-pos) : SIMD3<Float>(0, 0, 1)
+            var au = u
+            au.solarDir = SIMD4(toSun.x, toSun.y, toSun.z, (!body.isStar && overlays.dayNight) ? 1.0 : 0.0)
+            au.atmosphereColor = SIMD4(body.atmosphereColor.x, body.atmosphereColor.y, body.atmosphereColor.z, body.atmosphereIntensity)
+            au.shaderStyle = SIMD4(shaderStyleIndex(for: body), -1, 0, 1)
+            au.accentTint = SIMD4(body.accentTint.x, body.accentTint.y, body.accentTint.z, spec.visualRadius)
+            au.modelOffset = SIMD4(pos.x, pos.y, pos.z, 0)
+            enc.setVertexBytes(&au, length: MemoryLayout<GlobeUniforms>.stride, index: 1)
+            enc.setFragmentBytes(&au, length: MemoryLayout<GlobeUniforms>.stride, index: 1)
+            enc.drawIndexedPrimitives(type: .triangle, indexCount: bodyIndexCount, indexType: .uint32, indexBuffer: bodyIndexBuffer, indexBufferOffset: 0)
+        }
+    }
+
     // MARK: - Projected Floating Beacons
 
     private func computeProjectedMarkers(viewSize: CGSize, timeSec: Double, solarDir: SIMD3<Float>, flatFade: Float) -> [ProjectedMarker] {
         var list: [ProjectedMarker] = []
+
+        if isSolarSystemView {
+            let sunRadius = SolarSystemCatalog.orrerySpecByID["sun"]?.visualRadius ?? 1.4
+            for spec in SolarSystemCatalog.orrerySpecs {
+                let pos = SphereMath.solarSystemBodyPosition(spec, timeSec: solarSystemTime)
+                if spec.orbitRadius > 0 && SphereMath.isOccludedByUnitSphere(point: pos, from: lastEye, sphereRadius: sunRadius) {
+                    continue
+                }
+                if let sp = projectToScreen(pos, viewSize: viewSize) {
+                    let body = SolarSystemCatalog.body(id: spec.bodyID)
+                    list.append(ProjectedMarker(id: "ss-\(body.id)", label: body.name, screenPoint: sp, kind: .solarBody(body)))
+                }
+            }
+            if overlays.constellations {
+                let major = Set(["Ori", "UMa", "Cas", "Cyg", "Sco", "Tau", "Leo", "Cru", "And", "Peg", "Gem", "Sgr", "Lyr", "CMa"])
+                for c in repository.constellations where major.contains(c.id) || c.id == selectedConstellationID {
+                    let p = SphereMath.raDecToUnitXYZ(raDeg: Double(c.centroidRA), decDeg: Double(c.centroidDec)) * 44.0
+                    if let sp = projectToScreen(p, viewSize: viewSize) {
+                        list.append(ProjectedMarker(id: "con-\(c.id)", label: c.name.uppercased(), screenPoint: sp, kind: .constellation(c)))
+                    }
+                }
+            }
+            return list
+        }
+
         let cameraDir = simd_normalize(lastEye)
+        let spinRad = projection == .globe3D ? bodySpinRad : 0
+
+        func surfaceWorldPoint(_ p: SIMD3<Float>) -> SIMD3<Float> {
+            projection == .globe3D ? SphereMath.rotateY(p, radians: spinRad) : p
+        }
 
         func isVisibleOnSphere(_ worldDir: SIMD3<Float>, strict: Float = 0.08) -> Bool {
             if projection != .globe3D { return true }
@@ -684,7 +901,7 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
         // Microstate dots on Earth
         if activeBody.isEarth && distance < 3.4 {
             for ms in repository.microstates {
-                let p = MapProjections.project3D(point: GeoPoint(lat: ms.centroidLat, lon: ms.centroidLon), projection: projection, azimuthalOrigin: azimuthalOrigin, altitudeOffset: 0.005)
+                let p = surfaceWorldPoint(MapProjections.project3D(point: GeoPoint(lat: ms.centroidLat, lon: ms.centroidLon), projection: projection, azimuthalOrigin: azimuthalOrigin, altitudeOffset: 0.005))
                 if projection == .globe3D && !isVisibleOnSphere(p, strict: 0.14) { continue }
                 if let sp = projectToScreen(p, viewSize: viewSize) {
                     list.append(ProjectedMarker(id: "ms-\(ms.isoA3)", label: ms.name, screenPoint: sp, kind: .microstate(ms)))
@@ -695,7 +912,7 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
         // Wonders & Planetary Landmarks
         if overlays.wonders {
             for lm in LandmarkCatalog.landmarks(for: activeBody.id) {
-                let p = MapProjections.project3D(point: GeoPoint(lat: lm.lat, lon: lm.lon), projection: projection, azimuthalOrigin: azimuthalOrigin, altitudeOffset: 0.01)
+                let p = surfaceWorldPoint(MapProjections.project3D(point: GeoPoint(lat: lm.lat, lon: lm.lon), projection: projection, azimuthalOrigin: azimuthalOrigin, altitudeOffset: 0.01))
                 if projection == .globe3D && !isVisibleOnSphere(p, strict: 0.08) { continue }
                 if let sp = projectToScreen(p, viewSize: viewSize) {
                     list.append(ProjectedMarker(id: "lm-\(lm.id)", label: lm.name, screenPoint: sp, kind: .landmark(lm)))
@@ -703,13 +920,14 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
             }
         }
 
-        // Orbiting Moons
-        if overlays.moons && flatFade < 0.5 && activeBody.capabilities.contains(.moons) {
-            for moon in SolarSystemCatalog.moons(of: activeBody.id) {
-                let mp = SphereMath.moonWorldPosition(moon, timeSec: timeSec)
-                if let sp = projectToScreen(mp, viewSize: viewSize) {
-                    list.append(ProjectedMarker(id: "moon-\(moon.id)", label: moon.name, screenPoint: sp, kind: .moon(moon)))
-                }
+        // Orbiting Moon label: hidden by default; shown only while hovering an unoccluded moon
+        if overlays.moons && flatFade < 0.5 && activeBody.capabilities.contains(.moons),
+           let hoveredMoonID,
+           let moon = SolarSystemCatalog.moons(of: activeBody.id).first(where: { $0.id == hoveredMoonID }) {
+            let mp = SphereMath.moonWorldPosition(moon, timeSec: timeSec)
+            if !SphereMath.isOccludedByUnitSphere(point: mp, from: lastEye),
+               let sp = projectToScreen(mp, viewSize: viewSize) {
+                list.append(ProjectedMarker(id: "moon-\(moon.id)", label: moon.name, screenPoint: sp, kind: .moon(moon)))
             }
         }
 
@@ -727,7 +945,7 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
         // Subtle SpaceX Hidden Pad Beacons (when zoomed in or easter egg unlocked)
         if overlays.spaceXEasterEgg || distance < 2.15 {
             for pad in SpaceXCatalog.hiddenPads where pad.bodyID == activeBody.id {
-                let p = MapProjections.project3D(point: pad.point, projection: projection, azimuthalOrigin: azimuthalOrigin, altitudeOffset: 0.015)
+                let p = surfaceWorldPoint(MapProjections.project3D(point: pad.point, projection: projection, azimuthalOrigin: azimuthalOrigin, altitudeOffset: 0.015))
                 if projection == .globe3D && !isVisibleOnSphere(p, strict: 0.1) { continue }
                 if let sp = projectToScreen(p, viewSize: viewSize) {
                     list.append(ProjectedMarker(id: "sx-\(pad.missionID)-\(pad.name)", label: pad.name, screenPoint: sp, kind: .spaceXPad(missionID: pad.missionID)))
@@ -737,7 +955,7 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
 
         // Measurement waypoints
         for (idx, pt) in measureWaypoints.enumerated() {
-            let p = MapProjections.project3D(point: pt, projection: projection, azimuthalOrigin: azimuthalOrigin, altitudeOffset: 0.012)
+            let p = surfaceWorldPoint(MapProjections.project3D(point: pt, projection: projection, azimuthalOrigin: azimuthalOrigin, altitudeOffset: 0.012))
             if projection == .globe3D && !isVisibleOnSphere(p, strict: 0.05) { continue }
             if let sp = projectToScreen(p, viewSize: viewSize) {
                 list.append(ProjectedMarker(id: "mp-\(idx)", label: "\(idx + 1)", screenPoint: sp, kind: .measurePoint(index: idx)))
@@ -776,9 +994,25 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
             constellationBuffer = verts.isEmpty ? nil : device.makeBuffer(bytes: verts, length: verts.count * MemoryLayout<WorldLineVert>.stride, options: .storageModeShared)
         }
 
-        // 2. Moon orbit ellipses
+        // 2. Orbit ellipses (planetary orbits in Solar System view, or moon orbits around host planet)
         var orbitVerts: [WorldLineVert] = []
-        if overlays.moons && activeBody.capabilities.contains(.moons) {
+        if isSolarSystemView {
+            let steps = 128
+            for spec in SolarSystemCatalog.orrerySpecs where spec.orbitRadius > 0 {
+                let body = SolarSystemCatalog.body(id: spec.bodyID)
+                let highlighted = (spec.bodyID == hoveredSolarBodyID || spec.bodyID == selectedSolarBodyID)
+                let col = SIMD4<Float>(body.accentTint.x, body.accentTint.y, body.accentTint.z, highlighted ? 0.65 : 0.22)
+                let inc = spec.inclinationDeg * Float(SphereMath.degToRad)
+                for i in 0..<steps {
+                    let a0 = Float(i) / Float(steps) * Float.pi * 2.0
+                    let a1 = Float(i + 1) / Float(steps) * Float.pi * 2.0
+                    let p0 = SIMD3(spec.orbitRadius * cos(a0), spec.orbitRadius * sin(a0) * sin(inc), spec.orbitRadius * sin(a0) * cos(inc))
+                    let p1 = SIMD3(spec.orbitRadius * cos(a1), spec.orbitRadius * sin(a1) * sin(inc), spec.orbitRadius * sin(a1) * cos(inc))
+                    orbitVerts.append(WorldLineVert(pos: p0, color: col))
+                    orbitVerts.append(WorldLineVert(pos: p1, color: col))
+                }
+            }
+        } else if overlays.moons && activeBody.capabilities.contains(.moons) {
             for moon in SolarSystemCatalog.moons(of: activeBody.id) {
                 let col = SIMD4<Float>(moon.accentTint.x, moon.accentTint.y, moon.accentTint.z, 0.20)
                 let steps = 72

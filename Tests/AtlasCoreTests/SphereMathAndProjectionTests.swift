@@ -96,4 +96,70 @@ struct SphereMathAndProjectionTests {
         #expect(SphereMath.unitXYZToLatLon(sunDec).lat < -22.0)
         #expect(abs(SphereMath.unitXYZToLatLon(sunJune).lon) < 2.0) // Noon UTC -> ~0° lon
     }
+
+    @Test("Planet sphere occlusion hides moons behind the planet while keeping transiting and limb-clear moons visible")
+    func unitSphereOcclusionAndOffsetRayHit() {
+        let eye = SIMD3<Float>(0, 0, 3.55)
+        // Behind the planet (far side) -> occluded
+        #expect(SphereMath.isOccludedByUnitSphere(point: SIMD3<Float>(0, 0, -1.95), from: eye))
+        #expect(SphereMath.isOccludedByUnitSphere(point: SIMD3<Float>(0.85, 0, -1.75), from: eye))
+        // Transiting directly in front of the planet -> visible
+        #expect(!SphereMath.isOccludedByUnitSphere(point: SIMD3<Float>(0, 0, 1.95), from: eye))
+        // Clearly beside the planet -> visible
+        #expect(!SphereMath.isOccludedByUnitSphere(point: SIMD3<Float>(-1.95, 0, 0), from: eye))
+
+        // Offset sphere ray-distance hit matches expected distance to a moon sphere
+        let moonCenter = SIMD3<Float>(-1.95, 0, 0)
+        let dir = simd_normalize(moonCenter - eye)
+        let t = SphereMath.raySphereDistance(rayOrigin: eye, rayDirection: dir, center: moonCenter, radius: 0.11)
+        let expected = simd_length(moonCenter - eye) - 0.11
+        #expect(t != nil && abs(t! - expected) < 1e-4)
+    }
+
+    @Test("Solar System orrery layout spaces all 8 planets cleanly without ring overlap and advances orbits")
+    func solarSystemOrreryLayoutAndMotion() {
+        let specs = SolarSystemCatalog.orrerySpecs
+        #expect(specs.count == 9)
+        #expect(specs.first?.bodyID == "sun")
+        #expect(specs.first?.orbitRadius == 0)
+
+        // Verify strictly increasing orbits with non-overlapping visual/ring clearances
+        for i in 1..<specs.count {
+            let prev = specs[i - 1]
+            let curr = specs[i]
+            let prevBody = SolarSystemCatalog.body(id: prev.bodyID)
+            let currBody = SolarSystemCatalog.body(id: curr.bodyID)
+            let prevOuter = prev.orbitRadius + prev.visualRadius * (prevBody.hasRings ? prevBody.ringOuterRadius : (prevBody.isStar ? 1.19 : 1.0))
+            let currInner = curr.orbitRadius - curr.visualRadius * (currBody.hasRings ? currBody.ringOuterRadius : 1.0)
+            #expect(currInner > prevOuter, "\(curr.bodyID) inner edge (\(currInner)) must clear \(prev.bodyID) outer edge (\(prevOuter))")
+
+            let p0 = SphereMath.solarSystemBodyPosition(curr, timeSec: 0)
+            let p1 = SphereMath.solarSystemBodyPosition(curr, timeSec: 5.0)
+            #expect(abs(simd_length(p0) - curr.orbitRadius) < 1e-4)
+            #expect(abs(simd_length(p1) - curr.orbitRadius) < 1e-4)
+            #expect(simd_distance(p0, p1) > 0.1)
+        }
+    }
+
+    @Test("Y-axis spin matches longitude offset and respects prograde/retrograde planetary rotation")
+    func axialSpinRotationAndDirection() {
+        let spinDeg = 37.5
+        let spinRad = Float(spinDeg * SphereMath.degToRad)
+        let base = SphereMath.latLonToUnitXYZ(latDeg: 35.0, lonDeg: 25.0)
+        let rotated = SphereMath.rotateY(base, radians: spinRad)
+        let expected = SphereMath.latLonToUnitXYZ(latDeg: 35.0, lonDeg: 25.0 + spinDeg)
+        #expect(simd_distance(rotated, expected) < 1e-5)
+
+        // Inverse rotation recovers exact original geographic coordinates for hit-testing
+        let back = SphereMath.unitXYZToLatLon(SphereMath.rotateY(rotated, radians: -spinRad))
+        #expect(abs(back.lat - 35.0) < 0.01)
+        #expect(abs(back.lon - 25.0) < 0.01)
+
+        // Prograde vs retrograde directions & gentle speed ordering
+        #expect(SolarSystemCatalog.earth.visualAutoSpinDegPerSec > 0)
+        #expect(SolarSystemCatalog.body(id: "jupiter").visualAutoSpinDegPerSec > SolarSystemCatalog.earth.visualAutoSpinDegPerSec)
+        #expect(SolarSystemCatalog.body(id: "venus").visualAutoSpinDegPerSec < 0)
+        #expect(SolarSystemCatalog.body(id: "uranus").visualAutoSpinDegPerSec < 0)
+        #expect(SolarSystemCatalog.body(id: "triton").visualAutoSpinDegPerSec < 0)
+    }
 }
