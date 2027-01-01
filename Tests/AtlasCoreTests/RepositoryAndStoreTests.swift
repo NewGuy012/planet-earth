@@ -57,6 +57,14 @@ struct RepositoryAndStoreTests {
             let ids = Set(r.hotspots.map(\.id))
             return ids.count == r.hotspots.count && r.hotspots.allSatisfy { !$0.inFlight.isEmpty && !$0.metrics.isEmpty }
         })
+        // Audited SpaceX spec invariants
+        #expect(SpaceXCatalog.rocket(id: .falconHeavy).widthLabel == "WIDTH")
+        #expect(SpaceXCatalog.rocket(id: .falcon9).widthLabel == "DIAMETER")
+        #expect(SpaceXCatalog.rocket(id: .dragon2).thrustKN.contains("568"))
+        #expect(SpaceXCatalog.rocket(id: .dragon2).hotspots.first { $0.id == "d2-nose" }?.specs.contains("IDSS") == true)
+        #expect(SpaceXCatalog.rocket(id: .dragon2).hotspots.first { $0.id == "d2-nose" }?.specs.contains("IDSA") == false)
+        #expect(SpaceXCatalog.rocket(id: .falcon1).thrustKN == "349 kN")
+        #expect(SpaceXCatalog.rocket(id: .starshipMars).hotspots.first { $0.id == "sm-isru" }?.inFlight.contains("2H₂O") == true)
     }
 
     @Test("ProgressStore performs atomic 0600 save/reload and recovers from corrupt JSON")
