@@ -19,7 +19,7 @@ struct InspectorCardView: View {
     @State private var cardSize: CGSize = .zero
     @State private var isPinHovering = false
     @State private var hoveredInteriorLayerIndex: Int? = nil
-    @State private var isSurfaceExpanded = false
+    @State private var isSurfaceExpanded = true
     @State private var isInteriorExpanded = false
 
     private var isDragging: Bool { liveTranslation != nil }
@@ -62,7 +62,7 @@ struct InspectorCardView: View {
         }
         .onChange(of: target) { _, _ in
             hoveredInteriorLayerIndex = nil
-            isSurfaceExpanded = false
+            isSurfaceExpanded = true
             isInteriorExpanded = false
         }
         .onDisappear {

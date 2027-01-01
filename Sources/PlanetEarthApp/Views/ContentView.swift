@@ -118,19 +118,22 @@ struct ContentView: View {
 
             // Draggable Floating HUD (isolated ZStack keeps their zIndex below modal overlays)
             ZStack {
-                // Subtle left / right planet cycling buttons in Explore mode
+                // Subtle left / right planet cycling buttons aligned with the top bar in Explore mode
                 if !vm.isSolarSystemView && !vm.showSearch && !vm.showSpaceX, case .explore = vm.mode {
-                    let isInspectorVisible = vm.selection != nil && !vm.showSpaceX
-                    HStack {
-                        PlanetCycleButton(direction: .previous, targetBody: vm.adjacentBody(delta: -1)) {
-                            vm.stepBody(delta: -1)
+                    VStack {
+                        HStack {
+                            PlanetCycleButton(direction: .previous, targetBody: vm.adjacentBody(delta: -1)) {
+                                vm.stepBody(delta: -1)
+                            }
+                            .padding(.leading, 16)
+                            Spacer()
+                            PlanetCycleButton(direction: .next, targetBody: vm.adjacentBody(delta: 1)) {
+                                vm.stepBody(delta: 1)
+                            }
+                            .padding(.trailing, 16)
                         }
-                        .padding(.leading, 16)
+                        .padding(.top, 17)
                         Spacer()
-                        PlanetCycleButton(direction: .next, targetBody: vm.adjacentBody(delta: 1)) {
-                            vm.stepBody(delta: 1)
-                        }
-                        .padding(.trailing, isInspectorVisible ? 352 : 16)
                     }
                     .transition(.opacity)
                 }

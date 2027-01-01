@@ -106,7 +106,7 @@ if [ "$CREATE_DMG" -eq 1 ]; then
     cp -R "$APP_BUNDLE" "$DMG_STAGE/"
     ln -s /Applications "$DMG_STAGE/Applications"
     echo "[package-app] Creating drag-to-Applications DMG..."
-    hdiutil create -volname "Planet Earth" -srcfolder "$DMG_STAGE" -ov -format UDZO "$DMG_OUT" >/dev/null
+    diskutil image create from --volumeName "Planet Earth" --format UDZO "$DMG_STAGE" "$DMG_OUT" >/dev/null
     rm -rf "$DMG_STAGE"
     echo "[package-app] Created $DMG_OUT"
 fi
