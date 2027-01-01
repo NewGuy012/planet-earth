@@ -15,6 +15,7 @@ final class SpaceXMaterialLibrary {
     let stainlessBrushedDark: SCNMaterial
     let heatShieldTiles: SCNMaterial
     let falconWhite: SCNMaterial
+    let falconWhiteClean: SCNMaterial
     let falconCoastBand: SCNMaterial
     let fairingWhite: SCNMaterial
     let dragonHull: SCNMaterial
@@ -70,19 +71,33 @@ final class SpaceXMaterialLibrary {
         heatShieldTiles.normal.mipFilter = .linear
         heatShieldTiles.roughness.mipFilter = .linear
 
-        let (falconDiff, falconNormal, falconRough) = Self.makeFalconHullTextures()
+        let (falconDiff, falconNormal, falconRough) = Self.makeFalconHullTextures(withSoot: true)
         falconWhite = Self.pbrMaterial(
             diffuse: falconDiff,
-            metalness: 0.06,
+            metalness: 0.05,
             roughness: 1.0,
             doubleSided: false
         )
         falconWhite.normal.contents = falconNormal
-        falconWhite.normal.intensity = 0.55
+        falconWhite.normal.intensity = 0.45
         falconWhite.roughness.contents = falconRough
         falconWhite.diffuse.mipFilter = .linear
         falconWhite.normal.mipFilter = .linear
         falconWhite.roughness.mipFilter = .linear
+
+        let (falconCleanDiff, _, falconCleanRough) = Self.makeFalconHullTextures(withSoot: false)
+        falconWhiteClean = Self.pbrMaterial(
+            diffuse: falconCleanDiff,
+            metalness: 0.05,
+            roughness: 1.0,
+            doubleSided: false
+        )
+        falconWhiteClean.normal.contents = falconNormal
+        falconWhiteClean.normal.intensity = 0.45
+        falconWhiteClean.roughness.contents = falconCleanRough
+        falconWhiteClean.diffuse.mipFilter = .linear
+        falconWhiteClean.normal.mipFilter = .linear
+        falconWhiteClean.roughness.mipFilter = .linear
 
         falconCoastBand = Self.pbrMaterial(
             diffuse: NSColor(calibratedRed: 0.20, green: 0.22, blue: 0.26, alpha: 1),
@@ -135,8 +150,8 @@ final class SpaceXMaterialLibrary {
 
         titaniumGrid = Self.pbrMaterial(
             diffuse: NSColor(calibratedRed: 0.34, green: 0.38, blue: 0.44, alpha: 1),
-            metalness: 0.84,
-            roughness: 0.32,
+            metalness: 0.72,
+            roughness: 0.44,
             doubleSided: true
         )
 
@@ -220,10 +235,13 @@ final class SpaceXMaterialLibrary {
 
         turntableDisc = Self.pbrMaterial(
             diffuse: Self.makeTurntableTexture(),
-            metalness: 0.35,
-            roughness: 0.52,
+            metalness: 0.0,
+            roughness: 0.96,
             doubleSided: false
         )
+        turntableDisc.lightingModel = .lambert
+        turntableDisc.transparencyMode = .aOne
+        turntableDisc.writesToDepthBuffer = false
         turntableDisc.diffuse.mipFilter = .linear
     }
 
@@ -384,15 +402,15 @@ final class SpaceXMaterialLibrary {
         }
 
         let roughness = drawImage(width: w, height: h) { ctx, size in
-            ctx.setFillColor(CGColor(gray: 0.24, alpha: 1))
+            ctx.setFillColor(CGColor(gray: 0.32, alpha: 1))
             ctx.fill(CGRect(origin: .zero, size: size))
             for i in 0..<ringCount {
                 let y = CGFloat(i) * ringH
-                let rVal: CGFloat = 0.20 + CGFloat((i * 13) % 7) * 0.018
+                let rVal: CGFloat = 0.28 + CGFloat((i * 13) % 7) * 0.022
                 ctx.setFillColor(CGColor(gray: rVal, alpha: 1))
                 ctx.fill(CGRect(x: 0, y: y, width: size.width, height: ringH))
                 // Weld seams slightly rougher than rolled sheets
-                ctx.setFillColor(CGColor(gray: 0.44, alpha: 1))
+                ctx.setFillColor(CGColor(gray: 0.50, alpha: 1))
                 ctx.fill(CGRect(x: 0, y: y, width: size.width, height: 6.0))
             }
         }
@@ -491,41 +509,50 @@ final class SpaceXMaterialLibrary {
         return p
     }
 
-    /// 1024×2048 Falcon Al-Li satin white hull with realistic soot weathering, panel seams, normal & roughness maps.
-    private static func makeFalconHullTextures() -> (NSImage, NSImage, NSImage) {
+    /// 1024×2048 Falcon Al-Li satin white hull with optional aft reentry soot, panel seams, normal & roughness maps.
+    private static func makeFalconHullTextures(withSoot: Bool) -> (NSImage, NSImage, NSImage) {
         let w = 1024
         let h = 2048
         let seamFracs: [CGFloat] = [0.16, 0.30, 0.45, 0.62, 0.78, 0.89]
 
         let diff = drawImage(width: w, height: h) { ctx, size in
             let cs = CGColorSpaceCreateDeviceRGB()
-            let colors: [CGColor] = [
-                CGColor(red: 0.38, green: 0.39, blue: 0.42, alpha: 1), // aft reentry kerolox soot
-                CGColor(red: 0.59, green: 0.61, blue: 0.65, alpha: 1),
-                CGColor(red: 0.74, green: 0.76, blue: 0.79, alpha: 1),
-                CGColor(red: 0.79, green: 0.81, blue: 0.84, alpha: 1)
-            ]
-            if let g = CGGradient(colorsSpace: cs, colors: colors as CFArray, locations: [0, 0.18, 0.55, 1]) {
-                ctx.drawLinearGradient(g, start: CGPoint(x: 0, y: 0), end: CGPoint(x: 0, y: size.height), options: [])
+            if withSoot {
+                let colors: [CGColor] = [
+                    CGColor(red: 0.40, green: 0.41, blue: 0.44, alpha: 1), // aft reentry kerolox soot
+                    CGColor(red: 0.60, green: 0.62, blue: 0.66, alpha: 1),
+                    CGColor(red: 0.75, green: 0.77, blue: 0.80, alpha: 1),
+                    CGColor(red: 0.79, green: 0.81, blue: 0.84, alpha: 1)
+                ]
+                if let g = CGGradient(colorsSpace: cs, colors: colors as CFArray, locations: [0, 0.20, 0.56, 1]) {
+                    ctx.drawLinearGradient(g, start: CGPoint(x: 0, y: 0), end: CGPoint(x: 0, y: size.height), options: [])
+                }
+                for i in 0..<24 {
+                    let x = CGFloat((i * 71) % w)
+                    ctx.setFillColor(CGColor(red: 0.20, green: 0.21, blue: 0.24, alpha: 0.08))
+                    ctx.fill(CGRect(x: x, y: 0, width: 14, height: size.height * 0.52))
+                }
+            } else {
+                let colors: [CGColor] = [
+                    CGColor(red: 0.73, green: 0.75, blue: 0.79, alpha: 1),
+                    CGColor(red: 0.78, green: 0.80, blue: 0.84, alpha: 1)
+                ]
+                if let g = CGGradient(colorsSpace: cs, colors: colors as CFArray, locations: [0, 1]) {
+                    ctx.drawLinearGradient(g, start: CGPoint(x: 0, y: 0), end: CGPoint(x: 0, y: size.height), options: [])
+                }
             }
-            // Subtle longitudinal reentry streak weathering
-            for i in 0..<24 {
-                let x = CGFloat((i * 71) % w)
-                ctx.setFillColor(CGColor(red: 0.20, green: 0.21, blue: 0.24, alpha: 0.08))
-                ctx.fill(CGRect(x: x, y: 0, width: 14, height: size.height * 0.52))
-            }
-            // Crisp panel seams & fastener dots
-            ctx.setFillColor(CGColor(red: 0.40, green: 0.43, blue: 0.48, alpha: 0.52))
+            // Crisp panel seams
+            ctx.setFillColor(CGColor(red: 0.42, green: 0.45, blue: 0.50, alpha: 0.46))
             for frac in seamFracs {
                 ctx.fill(CGRect(x: 0, y: size.height * frac, width: size.width, height: 3.5))
             }
             // Black vertical avionics raceway cable channel
-            ctx.setFillColor(CGColor(red: 0.10, green: 0.12, blue: 0.16, alpha: 0.98))
+            ctx.setFillColor(CGColor(red: 0.11, green: 0.13, blue: 0.17, alpha: 0.98))
             ctx.fill(CGRect(x: size.width * 0.48, y: 0, width: size.width * 0.04, height: size.height))
-            // SpaceX vertical dark livery stripe + thin twin accent
-            ctx.setFillColor(CGColor(red: 0.14, green: 0.17, blue: 0.22, alpha: 0.88))
+            // Subtle vertical dark livery stripe
+            ctx.setFillColor(CGColor(red: 0.16, green: 0.19, blue: 0.24, alpha: 0.84))
             ctx.fill(CGRect(x: size.width * 0.16, y: size.height * 0.34, width: size.width * 0.032, height: size.height * 0.42))
-            ctx.setFillColor(CGColor(red: 0.18, green: 0.22, blue: 0.28, alpha: 0.55))
+            ctx.setFillColor(CGColor(red: 0.20, green: 0.24, blue: 0.30, alpha: 0.50))
             ctx.fill(CGRect(x: size.width * 0.82, y: size.height * 0.28, width: size.width * 0.018, height: size.height * 0.48))
         }
 
@@ -534,30 +561,28 @@ final class SpaceXMaterialLibrary {
             ctx.fill(CGRect(origin: .zero, size: size))
             for frac in seamFracs {
                 let y = size.height * frac
-                ctx.setFillColor(CGColor(red: 0.5, green: 0.30, blue: 0.88, alpha: 1))
+                ctx.setFillColor(CGColor(red: 0.5, green: 0.32, blue: 0.88, alpha: 1))
                 ctx.fill(CGRect(x: 0, y: y, width: size.width, height: 3.0))
-                ctx.setFillColor(CGColor(red: 0.5, green: 0.70, blue: 0.88, alpha: 1))
+                ctx.setFillColor(CGColor(red: 0.5, green: 0.68, blue: 0.88, alpha: 1))
                 ctx.fill(CGRect(x: 0, y: y + 3.0, width: size.width, height: 3.0))
             }
-            // Raised bevel for avionics raceway
             ctx.setFillColor(CGColor(red: 0.25, green: 0.5, blue: 0.90, alpha: 1))
             ctx.fill(CGRect(x: size.width * 0.478, y: 0, width: 5, height: size.height))
             ctx.setFillColor(CGColor(red: 0.75, green: 0.5, blue: 0.90, alpha: 1))
             ctx.fill(CGRect(x: size.width * 0.52, y: 0, width: 5, height: size.height))
         }
 
+        // High sRGB roughness values compensate for linear sampling so painted aluminum reads satin-matte, never chrome
         let rough = drawImage(width: w, height: h) { ctx, size in
             let cs = CGColorSpaceCreateDeviceGray()
-            let colors: [CGColor] = [
-                CGColor(gray: 0.66, alpha: 1), // matte soot aft
-                CGColor(gray: 0.50, alpha: 1),
-                CGColor(gray: 0.38, alpha: 1)  // satin painted forward
-            ]
-            if let g = CGGradient(colorsSpace: cs, colors: colors as CFArray, locations: [0, 0.28, 1]) {
+            let colors: [CGColor] = withSoot
+                ? [CGColor(gray: 0.84, alpha: 1), CGColor(gray: 0.74, alpha: 1), CGColor(gray: 0.66, alpha: 1)]
+                : [CGColor(gray: 0.68, alpha: 1), CGColor(gray: 0.66, alpha: 1)]
+            let locs: [CGFloat] = withSoot ? [0, 0.30, 1] : [0, 1]
+            if let g = CGGradient(colorsSpace: cs, colors: colors as CFArray, locations: locs) {
                 ctx.drawLinearGradient(g, start: CGPoint(x: 0, y: 0), end: CGPoint(x: 0, y: size.height), options: [])
             }
-            // Matte carbon raceway strip
-            ctx.setFillColor(CGColor(gray: 0.52, alpha: 1))
+            ctx.setFillColor(CGColor(gray: 0.78, alpha: 1))
             ctx.fill(CGRect(x: size.width * 0.48, y: 0, width: size.width * 0.04, height: size.height))
         }
         return (diff, normal, rough)
@@ -628,10 +653,6 @@ final class SpaceXMaterialLibrary {
                 ctx.addLine(to: CGPoint(x: size.width * xFrac, y: size.height))
             }
             ctx.strokePath()
-            // Crew hatch rounded outline on +Z front sector
-            ctx.setStrokeColor(CGColor(red: 0.24, green: 0.27, blue: 0.32, alpha: 0.78))
-            ctx.setLineWidth(3.5)
-            ctx.stroke(CGRect(x: size.width * 0.20, y: size.height * 0.28, width: size.width * 0.10, height: size.height * 0.30))
             // Recessed Draco RCS thruster dark dots around upper shoulder
             ctx.setFillColor(CGColor(red: 0.12, green: 0.14, blue: 0.18, alpha: 0.92))
             for k in 0..<8 {
@@ -656,7 +677,7 @@ final class SpaceXMaterialLibrary {
         }
         let rough = drawImage(width: w, height: h) { ctx, size in
             let cs = CGColorSpaceCreateDeviceGray()
-            let colors: [CGColor] = [CGColor(gray: 0.72, alpha: 1), CGColor(gray: 0.46, alpha: 1)]
+            let colors: [CGColor] = [CGColor(gray: 0.86, alpha: 1), CGColor(gray: 0.68, alpha: 1)]
             if let g = CGGradient(colorsSpace: cs, colors: colors as CFArray, locations: [0, 0.35]) {
                 ctx.drawLinearGradient(g, start: CGPoint(x: 0, y: 0), end: CGPoint(x: 0, y: size.height), options: [])
             }
@@ -789,33 +810,34 @@ final class SpaceXMaterialLibrary {
         }
     }
 
-    /// Sleek radial dark brushed-graphite studio turntable disc texture.
+    /// Sleek radial dark brushed-graphite studio turntable disc with smooth edge fade.
     private static func makeTurntableTexture() -> NSImage {
         drawImage(width: 512, height: 512) { ctx, size in
+            ctx.clear(CGRect(origin: .zero, size: size))
             let center = CGPoint(x: size.width * 0.5, y: size.height * 0.5)
             let cs = CGColorSpaceCreateDeviceRGB()
             let colors: [CGColor] = [
-                CGColor(red: 0.14, green: 0.16, blue: 0.21, alpha: 0.95),
-                CGColor(red: 0.09, green: 0.11, blue: 0.15, alpha: 0.82),
-                CGColor(red: 0.05, green: 0.06, blue: 0.08, alpha: 0.0)
+                CGColor(red: 0.16, green: 0.18, blue: 0.24, alpha: 0.88),
+                CGColor(red: 0.10, green: 0.12, blue: 0.17, alpha: 0.62),
+                CGColor(red: 0.06, green: 0.07, blue: 0.10, alpha: 0.0)
             ]
-            if let g = CGGradient(colorsSpace: cs, colors: colors as CFArray, locations: [0, 0.58, 1.0]) {
-                ctx.drawRadialGradient(g, startCenter: center, startRadius: 8, endCenter: center, endRadius: size.width * 0.5, options: [])
+            if let g = CGGradient(colorsSpace: cs, colors: colors as CFArray, locations: [0, 0.52, 0.88]) {
+                ctx.drawRadialGradient(g, startCenter: center, startRadius: 0, endCenter: center, endRadius: size.width * 0.49, options: [.drawsBeforeStartLocation])
             }
             // Concentric technical reference rings
-            ctx.setStrokeColor(CGColor(red: 0.58, green: 0.70, blue: 0.90, alpha: 0.22))
+            ctx.setStrokeColor(CGColor(red: 0.58, green: 0.70, blue: 0.90, alpha: 0.26))
             ctx.setLineWidth(1.2)
-            for rad in [72, 138, 198] as [CGFloat] {
+            for rad in [72, 134, 188] as [CGFloat] {
                 ctx.strokeEllipse(in: CGRect(x: center.x - rad, y: center.y - rad, width: rad * 2, height: rad * 2))
             }
             // Radial degree tick marks
-            ctx.setStrokeColor(CGColor(red: 0.62, green: 0.74, blue: 0.92, alpha: 0.18))
+            ctx.setStrokeColor(CGColor(red: 0.62, green: 0.74, blue: 0.92, alpha: 0.20))
             ctx.setLineWidth(1.0)
             for k in 0..<24 {
                 let a = CGFloat(k) * (.pi / 12.0)
-                let inner: CGFloat = (k % 6 == 0) ? 174 : 188
+                let inner: CGFloat = (k % 6 == 0) ? 166 : 178
                 ctx.move(to: CGPoint(x: center.x + cos(a) * inner, y: center.y + sin(a) * inner))
-                ctx.addLine(to: CGPoint(x: center.x + cos(a) * 198, y: center.y + sin(a) * 198))
+                ctx.addLine(to: CGPoint(x: center.x + cos(a) * 188, y: center.y + sin(a) * 188))
             }
             ctx.strokePath()
         }
@@ -963,7 +985,7 @@ final class RocketPartRig {
             let copies = geom.materials.map { mat -> SCNMaterial in
                 let c = mat.copy() as! SCNMaterial
                 c.shaderModifiers = [.fragment: rimFragmentModifier]
-                c.setValue(NSNumber(value: Float(0.18)), forKey: "uRimStrength")
+                c.setValue(NSNumber(value: Float(0.09)), forKey: "uRimStrength")
                 c.setValue(NSNumber(value: Float(0.0)), forKey: "uSelectAmount")
                 c.setValue(NSNumber(value: Float(0.0)), forKey: "uHoverAmount")
                 c.setValue(NSNumber(value: Float(0.0)), forKey: "uDimAmount")
@@ -981,7 +1003,7 @@ final class RocketPartRig {
         let sel: Float = isSelected ? 1.0 : 0.0
         let hov: Float = (!isSelected && isHovered) ? 1.0 : 0.0
         let dim: Float = (isSelected || isHovered) ? 0.0 : dimAmount
-        let rim: Float = isSelected ? 0.34 : 0.18
+        let rim: Float = isSelected ? 0.22 : 0.09
         for mat in highlightMaterials {
             mat.setValue(NSNumber(value: rim), forKey: "uRimStrength")
             mat.setValue(NSNumber(value: sel), forKey: "uSelectAmount")
@@ -1034,7 +1056,7 @@ enum SpaceXRocketSceneBuilder {
             assembledDist = 14.0
             explodedDist = 15.2
             isolatedDist = 5.2
-            defaultYaw = -0.92
+            defaultYaw = -0.38
             floorRadius = 2.8
         case .falcon9:
             parts = buildFalcon9Parts(hotspots: rocket.hotspots)
@@ -1567,14 +1589,15 @@ enum SpaceXRocketSceneBuilder {
         // Panoramic arched observation window array with dark metallic frames on leeward front (+Z)
         for rowIdx in 0..<2 {
             let yPos: Float = rowIdx == 0 ? -0.18 : -0.44
-            let localR = r * (rowIdx == 0 ? 0.78 : 0.90)
+            let t = (yPos + 1.125) / 2.25
+            let localR = r * pow(max(0, 1 - pow(t, 1.85)), 0.52) + 0.008
             let count = rowIdx == 0 ? 5 : 7
             for k in 0..<count {
                 let frac = Float(k) / Float(max(1, count - 1)) - 0.5
                 let a = frac * 0.85
-                let frame = SCNNode(geometry: SCNBox(width: 0.105, height: 0.16, length: 0.025, chamferRadius: 0.012))
+                let frame = SCNNode(geometry: SCNBox(width: 0.105, height: 0.16, length: 0.032, chamferRadius: 0.012))
                 frame.geometry?.materials = [mats.stainlessBrushedDark]
-                let win = SCNNode(geometry: SCNBox(width: 0.082, height: 0.132, length: 0.032, chamferRadius: 0.01))
+                let win = SCNNode(geometry: SCNBox(width: 0.082, height: 0.132, length: 0.038, chamferRadius: 0.01))
                 win.geometry?.materials = [mats.cabinWindow]
                 frame.addChildNode(win)
                 frame.position = SCNVector3(sin(a) * localR, yPos, cos(a) * localR)
@@ -1628,7 +1651,7 @@ enum SpaceXRocketSceneBuilder {
         var tpsSub: [SubPartMotion] = []
         let angles: [(Float, Float)] = [(-Float.pi * 0.48, 0), (0, Float.pi * 0.48)]
         let ys: [Float] = [0.78, -0.78]
-        let exXY: [(Float, Float)] = [(-0.56, 0.56), (0.56, 0.56), (-0.56, -0.56), (0.56, -0.56)]
+        let exXY: [(Float, Float)] = [(0.16, 0.62), (-0.16, 0.62), (0.16, -0.62), (-0.16, -0.62)]
         for row in 0..<2 {
             for col in 0..<2 {
                 let idx = row * 2 + col
@@ -1642,7 +1665,7 @@ enum SpaceXRocketSceneBuilder {
                     node: shell,
                     assembledPos: SIMD3(0, ys[row], 0),
                     explodedPos: SIMD3(exXY[idx].0, exXY[idx].1, 0),
-                    explodedEuler: SIMD3(0.08, col == 0 ? 0.3 : -0.3, 0),
+                    explodedEuler: SIMD3(0.06, col == 0 ? -0.28 : 0.28, 0),
                     assembledScale: 1.0,
                     explodedScale: 0.72
                 ))
@@ -1652,7 +1675,7 @@ enum SpaceXRocketSceneBuilder {
             id: "sm-tps", label: label("sm-tps", in: hotspots), rootNode: tpsRoot,
             assembledPos: SIMD3(0, -0.35, 0),
             explodedPos: SIMD3(colX[2], rowY[0], 0.08),
-            explodedEuler: SIMD3(0.10, -0.18, 0),
+            explodedEuler: SIMD3(0.10, Float.pi - 0.14, 0),
             explodedScale: 0.96,
             isolatedScale: 1.50,
             arcOffset: SIMD3(0.9, 0.4, 0.8),
@@ -1811,7 +1834,7 @@ enum SpaceXRocketSceneBuilder {
 
         // 2. Upper Stage & MVac
         let s2Root = SCNNode()
-        let s2Tank = makeRingedBarrelNode(radius: coreR, height: 1.32, rings: 2, material: mats.falconWhite)
+        let s2Tank = makeRingedBarrelNode(radius: coreR, height: 1.32, rings: 2, material: mats.falconWhiteClean)
         s2Tank.position = SCNVector3(0, 0.22, 0)
         let mvac = makeEngineBellNode(throatR: 0.06, exitR: 0.20, height: 0.56, outerMat: mats.niobiumVac, innerMat: mats.raptorInner)
         mvac.position = SCNVector3(0, -0.68, 0)
@@ -1871,9 +1894,9 @@ enum SpaceXRocketSceneBuilder {
             subParts: interSub
         )
 
-        // 4. Booster Core Tanks (2 white Al-Li sections splitting side-by-side)
+        // 4. Booster Core Tanks (2 white Al-Li sections: clean upper + soot-weathered aft)
         let bTankRoot = SCNNode()
-        let segTop = makeRingedBarrelNode(radius: coreR, height: 2.25, rings: 3, material: mats.falconWhite)
+        let segTop = makeRingedBarrelNode(radius: coreR, height: 2.25, rings: 3, material: mats.falconWhiteClean)
         let segBot = makeRingedBarrelNode(radius: coreR, height: 2.25, rings: 3, material: mats.falconWhite)
         bTankRoot.addChildNode(segTop); bTankRoot.addChildNode(segBot)
         let bTankSub: [SubPartMotion] = [
@@ -1986,7 +2009,7 @@ enum SpaceXRocketSceneBuilder {
 
         // 2. Upper Stage & MVac (with Falcon Heavy dark gray thermal coast-band coating!)
         let s2Root = SCNNode()
-        let s2Tank = makeRingedBarrelNode(radius: coreR, height: 1.28, rings: 2, material: mats.falconWhite)
+        let s2Tank = makeRingedBarrelNode(radius: coreR, height: 1.28, rings: 2, material: mats.falconWhiteClean)
         s2Tank.position = SCNVector3(0, 0.22, 0)
         let coastBand = SCNNode(geometry: SCNCylinder(radius: CGFloat(coreR * 1.006), height: 0.76))
         coastBand.geometry?.materials = [mats.falconCoastBand]
@@ -2164,9 +2187,9 @@ enum SpaceXRocketSceneBuilder {
         let colX: [Float] = [-2.55, 2.55]
         let rowY: [Float] = [1.55, -1.55]
 
-        // 1. Hinged Nosecone & IDSS Docking Ring (flush closed seam hiding gold ring until exploded!)
+        // 1. Hinged Nosecone & IDSS Docking Ring (clean white fairing cap hiding gold ring until exploded!)
         let noseRoot = SCNNode()
-        let cap = SCNNode(geometry: makeOgiveGeometry(radius: 0.448, height: 0.56, segments: 16, radialSegments: 36, material: mats.dragonHull))
+        let cap = SCNNode(geometry: makeOgiveGeometry(radius: 0.448, height: 0.56, segments: 16, radialSegments: 36, material: mats.fairingWhite))
         let sealRing = SCNNode(geometry: makeRingGeometry(radius: 0.446, tube: 0.018, material: mats.carbonComposite))
         sealRing.position = SCNVector3(0, 0.005, 0)
         let dockGroup = SCNNode()
@@ -2238,7 +2261,7 @@ enum SpaceXRocketSceneBuilder {
             focusDistance: 5.6
         )
 
-        // 3. SuperDraco Launch Escape Pods (4 sculpted aerodynamic nacelles = 8 Inconel engines)
+        // 3. SuperDraco Launch Escape Pods (4 sculpted aerodynamic nacelles angled flush along capsule taper!)
         let sdRoot = SCNNode()
         var sdSub: [SubPartMotion] = []
         for i in 0..<4 {
@@ -2247,10 +2270,10 @@ enum SpaceXRocketSceneBuilder {
             sdRoot.addChildNode(pod)
             sdSub.append(SubPartMotion(
                 node: pod,
-                assembledPos: SIMD3(cos(a) * (baseR * 0.89), 0, sin(a) * (baseR * 0.89)),
-                assembledEuler: SIMD3(0.24, -a + Float.pi * 0.5, 0),
+                assembledPos: SIMD3(cos(a) * (baseR * 0.87), 0, sin(a) * (baseR * 0.87)),
+                assembledEuler: SIMD3(-0.25, -a + Float.pi * 0.5, 0),
                 explodedPos: SIMD3(cos(a) * 0.92, 0, sin(a) * 0.92),
-                explodedEuler: SIMD3(0.18, -a + Float.pi * 0.5, 0)
+                explodedEuler: SIMD3(-0.18, -a + Float.pi * 0.5, 0)
             ))
         }
         let sdRig = RocketPartRig(
@@ -2341,12 +2364,12 @@ enum SpaceXRocketSceneBuilder {
             subParts: fairSub
         )
 
-        // 2. Stage 2 & Kestrel Engine (Al 2014 tank + niobium nozzle flush on interstage)
+        // 2. Stage 2 & Kestrel Engine (Al 2014 tank + niobium nozzle tucked into interstage)
         let s2Root = SCNNode()
         let s2Tank = makeRingedBarrelNode(radius: coreR, height: 1.28, rings: 2, material: mats.stainlessSteel)
         s2Tank.position = SCNVector3(0, 0.20, 0)
         let kestrel = makeEngineBellNode(throatR: 0.045, exitR: 0.145, height: 0.44, outerMat: mats.niobiumVac, innerMat: mats.raptorInner)
-        kestrel.position = SCNVector3(0, -0.62, 0)
+        kestrel.position = SCNVector3(0, -0.58, 0)
         s2Root.addChildNode(s2Tank); s2Root.addChildNode(kestrel)
         let s2Rig = RocketPartRig(
             id: "f1-s2", label: label("f1-s2", in: hotspots), rootNode: s2Root,
@@ -2830,8 +2853,8 @@ enum SpaceXRocketSceneBuilder {
 
         let strut = SCNNode(geometry: SCNCylinder(radius: CGFloat(width * 0.16), height: CGFloat(length * 0.72)))
         strut.geometry?.materials = [mats.stainlessSteel]
-        strut.position = SCNVector3(0, length * 0.08, -width * 0.36)
-        strut.eulerAngles = SCNVector3(0.18, 0, 0)
+        strut.position = SCNVector3(0, length * 0.08, -width * 0.40)
+        strut.eulerAngles = SCNVector3(0.06, 0, 0)
 
         let foot = SCNNode(geometry: SCNCylinder(radius: CGFloat(width * 0.58), height: 0.03))
         foot.geometry?.materials = [mats.titaniumGrid]
