@@ -37,7 +37,45 @@ chmod +x "$MACOS/PlanetEarth"
 # Copy SwiftPM resource bundles cleanly into Contents/Resources/
 for bundle in "$BIN_PATH"/*.bundle; do
     if [ -d "$bundle" ]; then
-        cp -R "$bundle" "$RESOURCES/"
+        DEST="$RESOURCES/$(basename "$bundle")"
+        cp -R "$bundle" "$DEST"
+        # Classic SwiftPM emits flat resource bundles without Contents/Info.plist; wrap them as valid macOS bundles for codesign.
+        if [ ! -f "$DEST/Contents/Info.plist" ]; then
+            BUNDLE_NAME="$(basename "$DEST" .bundle)"
+            BUNDLE_ID="com.planetearth.atlas.resources.${BUNDLE_NAME//_/-}"
+            if [ ! -d "$DEST/Contents/Resources" ]; then
+                STAGE="$ROOT_DIR/build/.bundle-stage-$$"
+                rm -rf "$STAGE"
+                mkdir -p "$STAGE/Contents/Resources"
+                mv "$DEST"/* "$STAGE/Contents/Resources/"
+                rm -rf "$DEST"
+                mv "$STAGE" "$DEST"
+            fi
+            cat > "$DEST/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
+    <key>CFBundleIdentifier</key>
+    <string>${BUNDLE_ID}</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleName</key>
+    <string>${BUNDLE_NAME}</string>
+    <key>CFBundlePackageType</key>
+    <string>BNDL</string>
+    <key>CFBundleSupportedPlatforms</key>
+    <array>
+        <string>MacOSX</string>
+    </array>
+    <key>LSMinimumSystemVersion</key>
+    <string>15.0</string>
+</dict>
+</plist>
+PLIST
+        fi
     fi
 done
 
