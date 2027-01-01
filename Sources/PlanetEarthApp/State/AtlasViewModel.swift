@@ -16,6 +16,10 @@ public final class AtlasViewModel {
     public var activeBody: PlanetaryBody = SolarSystemCatalog.earth
     public var isSolarSystemView: Bool = false
     public var isSolarSystemPaused: Bool = false
+    public var isSolarEventActive: Bool = false
+    public var solarEventState: SolarEventState = SolarEventState()
+    public var isSizeLineupActive: Bool = false
+    public var sizeLineupFocus: SizeLineupFocus = .allWithSun
     public var hoveredSolarBodyID: String?
     public var overlays: MapOverlays
     public var projection: MapProjection = .globe3D
@@ -106,6 +110,9 @@ public final class AtlasViewModel {
         self.renderer.onMarsTransferUpdated = { [weak self] state in
             self?.marsTransferState = state
         }
+        self.renderer.onSolarEventUpdated = { [weak self] state in
+            self?.solarEventState = state
+        }
         syncAutoRotate()
         if overlays.weather {
             refreshGlobalWeather()
@@ -120,6 +127,12 @@ public final class AtlasViewModel {
         capitalWeatherTask?.cancel()
         capitalWeatherTask = nil
         isSolarSystemView = true
+        isSolarEventActive = false
+        isSizeLineupActive = false
+        solarEventState.isSweeping = false
+        renderer.isSolarEventActive = false
+        renderer.isSizeLineupActive = false
+        renderer.solarEventState = solarEventState
         mode = .explore
         quizEngine = nil
         clearMeasurements()
@@ -139,8 +152,133 @@ public final class AtlasViewModel {
     }
 
     public func toggleSolarSystemPlayback() {
+        if isSolarEventActive {
+            toggleSolarEventSweep()
+            return
+        }
+        if isSizeLineupActive {
+            toggleSizeLineup()
+            isSolarSystemPaused = false
+            renderer.isSolarSystemPaused = false
+            return
+        }
         isSolarSystemPaused.toggle()
         renderer.isSolarSystemPaused = isSolarSystemPaused
+    }
+
+    public func toggleSolarEvent() {
+        if !isSolarSystemView {
+            enterSolarSystemView()
+            activateSolarEvent(preset: solarEventState.preset)
+            return
+        }
+        if isSolarEventActive {
+            renderer.beginSolarModeTransition()
+            isSolarEventActive = false
+            solarEventState.isSweeping = false
+            renderer.isSolarEventActive = false
+            renderer.solarEventState = solarEventState
+            renderer.returnToOrreryCamera()
+        } else {
+            activateSolarEvent(preset: solarEventState.preset)
+        }
+    }
+
+    public func activateSolarEvent(preset: SolarSystemEventPreset) {
+        if !isSolarSystemView { enterSolarSystemView() }
+        if isSizeLineupActive {
+            isSizeLineupActive = false
+            renderer.isSizeLineupActive = false
+        }
+        if overlays.marsLaunchWindow {
+            overlays.marsLaunchWindow = false
+            renderer.resetMarsTransferProbe()
+            syncOverlays()
+        }
+        renderer.beginSolarModeTransition()
+        isSolarEventActive = true
+        solarEventState = SolarEventState(preset: preset, phase: 0.0, isSweeping: false)
+        renderer.isSolarEventActive = true
+        renderer.solarEventState = solarEventState
+        renderer.frameSolarEvent(preset)
+    }
+
+    public func setSolarEventPreset(_ preset: SolarSystemEventPreset) {
+        guard isSolarEventActive else {
+            activateSolarEvent(preset: preset)
+            return
+        }
+        if solarEventState.preset != preset {
+            renderer.beginSolarModeTransition()
+        }
+        solarEventState = SolarEventState(preset: preset, phase: 0.0, isSweeping: false)
+        renderer.solarEventState = solarEventState
+        renderer.frameSolarEvent(preset)
+    }
+
+    public func setSolarEventPhase(_ phase: Double) {
+        let clamped = phase.isFinite ? max(-1.0, min(1.0, phase)) : 0.0
+        solarEventState.phase = clamped
+        renderer.solarEventState = solarEventState
+    }
+
+    public func toggleSolarEventSweep() {
+        guard isSolarEventActive else { return }
+        solarEventState.isSweeping.toggle()
+        if solarEventState.isSweeping && abs(solarEventState.phase) < 0.06 {
+            // Start slightly ahead of peak so the user immediately sees the shadow/alignment sweep through totality
+            solarEventState.phase = -0.82
+        }
+        renderer.solarEventState = solarEventState
+    }
+
+    public func toggleSizeLineup() {
+        if !isSolarSystemView {
+            enterSolarSystemView()
+            activateSizeLineup(focus: sizeLineupFocus)
+            return
+        }
+        if isSizeLineupActive {
+            renderer.beginSolarModeTransition()
+            isSizeLineupActive = false
+            renderer.isSizeLineupActive = false
+            renderer.returnToOrreryCamera()
+        } else {
+            activateSizeLineup(focus: sizeLineupFocus)
+        }
+    }
+
+    public func activateSizeLineup(focus: SizeLineupFocus = .allWithSun) {
+        if !isSolarSystemView { enterSolarSystemView() }
+        if isSolarEventActive {
+            isSolarEventActive = false
+            solarEventState.isSweeping = false
+            renderer.isSolarEventActive = false
+            renderer.solarEventState = solarEventState
+        }
+        if overlays.marsLaunchWindow {
+            overlays.marsLaunchWindow = false
+            renderer.resetMarsTransferProbe()
+            syncOverlays()
+        }
+        if !isSizeLineupActive {
+            renderer.beginSolarModeTransition()
+        }
+        isSizeLineupActive = true
+        sizeLineupFocus = focus
+        renderer.isSizeLineupActive = true
+        renderer.sizeLineupFocus = focus
+        renderer.frameSizeLineup(focus)
+    }
+
+    public func setSizeLineupFocus(_ focus: SizeLineupFocus) {
+        guard isSizeLineupActive else {
+            activateSizeLineup(focus: focus)
+            return
+        }
+        sizeLineupFocus = focus
+        renderer.sizeLineupFocus = focus
+        renderer.frameSizeLineup(focus)
     }
 
     public func inspectSolarSystemBody(_ body: PlanetaryBody) {
@@ -156,10 +294,13 @@ public final class AtlasViewModel {
         }
         renderer.hoveredSolarBodyID = nextID
         if let body {
-            setHover(
-                label: body.name,
-                sublabel: body.isStar ? "Double-click to visit" : "\(body.distanceFromParentLabel) · Double-click to visit"
-            )
+            let sub: String
+            if isSizeLineupActive {
+                sub = "\(SizeLineupEntry.comparisonSubtitle(for: body)) · Double-click to visit"
+            } else {
+                sub = body.isStar ? "Double-click to visit" : "\(body.distanceFromParentLabel) · Double-click to visit"
+            }
+            setHover(label: body.name, sublabel: sub)
         } else if isSolarSystemView {
             setHover(label: nil, sublabel: nil)
         }
@@ -189,6 +330,9 @@ public final class AtlasViewModel {
 
     public func switchBody(_ body: PlanetaryBody) {
         isSolarSystemView = false
+        isSolarEventActive = false
+        isSizeLineupActive = false
+        solarEventState.isSweeping = false
         hoveredSolarBodyID = nil
         activeBody = body
         renderer.setActiveBody(body)
@@ -317,6 +461,10 @@ public final class AtlasViewModel {
     }
     public func toggleMarsLaunchWindow() {
         if !isSolarSystemView { enterSolarSystemView() }
+        let enabling = !overlays.marsLaunchWindow
+        if enabling {
+            clearTransientSolarSimulations(restoreCamera: true)
+        }
         overlays.marsLaunchWindow.toggle()
         if !overlays.marsLaunchWindow {
             renderer.resetMarsTransferProbe()
@@ -325,11 +473,26 @@ public final class AtlasViewModel {
     }
     public func alignMarsLaunchWindow() {
         if !isSolarSystemView { enterSolarSystemView() }
+        clearTransientSolarSimulations(restoreCamera: true)
         if !overlays.marsLaunchWindow {
             overlays.marsLaunchWindow = true
             syncOverlays()
         }
         renderer.snapToMarsOptimalWindow()
+    }
+    private func clearTransientSolarSimulations(restoreCamera: Bool) {
+        let wasActive = isSolarEventActive || isSizeLineupActive
+        guard wasActive else { return }
+        renderer.beginSolarModeTransition()
+        isSolarEventActive = false
+        isSizeLineupActive = false
+        solarEventState.isSweeping = false
+        renderer.isSolarEventActive = false
+        renderer.isSizeLineupActive = false
+        renderer.solarEventState = solarEventState
+        if restoreCamera {
+            renderer.returnToOrreryCamera()
+        }
     }
     public func launchMarsTransfer() {
         isSolarSystemPaused = false

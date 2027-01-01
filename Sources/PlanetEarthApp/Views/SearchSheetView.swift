@@ -24,6 +24,8 @@ struct SearchSheetView: View {
         case constellation(Constellation)
         case solarZone(SolarSystemZone)
         case marsWindow
+        case solarEvent(SolarSystemEventPreset)
+        case sizeLineup
         case plutoEasterEgg
         case halleyEasterEgg
         case spaceX(SpaceXMission)
@@ -38,6 +40,8 @@ struct SearchSheetView: View {
             case .constellation(let k): "k-\(k.id)"
             case .solarZone(let z): "z-\(z.id)"
             case .marsWindow: "mars-window"
+            case .solarEvent(let p): "ev-\(p.id)"
+            case .sizeLineup: "size-lineup"
             case .plutoEasterEgg: "egg-pluto"
             case .halleyEasterEgg: "egg-halley"
             case .spaceX(let sx): "sx-\(sx.id)"
@@ -114,6 +118,18 @@ struct SearchSheetView: View {
         if filter == .all {
             if q.contains("hohmann") || q.contains("mars window") || q.contains("launch window") {
                 appendUnique(.marsWindow)
+            }
+            if q.contains("eclipse") || q.contains("solar eclipse") || q.contains("totality") {
+                appendUnique(.solarEvent(.solarEclipse))
+            }
+            if q.contains("eclipse") || q.contains("lunar") || q.contains("blood moon") {
+                appendUnique(.solarEvent(.lunarEclipse))
+            }
+            if q.contains("parade") || q.contains("align") || q.contains("syzygy") || q.contains("line up") || q.contains("eclipse") {
+                appendUnique(.solarEvent(.planetParade))
+            }
+            if q.contains("size") || q.contains("scale") || q.contains("lineup") || q.contains("compare") {
+                appendUnique(.sizeLineup)
             }
             SolarSystemPhenomenaCatalog.zones.filter {
                 $0.name.lowercased().contains(q) || $0.subtitle.lowercased().contains(q) || (q.contains("goldilocks") && $0.id == "habitable-zone")
@@ -307,6 +323,16 @@ struct SearchSheetView: View {
                 Text("Earth → Mars Hohmann Window").fontWeight(.semibold)
                 Spacer()
                 Text("SIMULATOR").font(.system(size: 9, weight: .bold)).foregroundStyle(.green)
+            case .solarEvent(let preset):
+                Image(systemName: preset.icon).foregroundStyle(.yellow)
+                Text(preset.title).fontWeight(.semibold)
+                Spacer()
+                Text(preset.badgeLabel).font(.system(size: 9, weight: .bold)).foregroundStyle(.yellow)
+            case .sizeLineup:
+                Image(systemName: "circle.grid.2x2.fill").foregroundStyle(.cyan)
+                Text("True 1:1 Size Comparison Lineup").fontWeight(.semibold)
+                Spacer()
+                Text("SCALE").font(.system(size: 9, weight: .bold)).foregroundStyle(.cyan)
             case .plutoEasterEgg:
                 Image(systemName: "sparkles").foregroundStyle(.orange)
                 Text("Pluto & Charon").fontWeight(.semibold)
@@ -344,6 +370,10 @@ struct SearchSheetView: View {
         case .marsWindow:
             if !vm.isSolarSystemView { vm.enterSolarSystemView() }
             if !vm.overlays.marsLaunchWindow { vm.toggleMarsLaunchWindow() }
+        case .solarEvent(let preset):
+            vm.activateSolarEvent(preset: preset)
+        case .sizeLineup:
+            vm.activateSizeLineup(focus: .allWithSun)
         case .plutoEasterEgg: vm.unlockAndVisitPluto(visitBody: false)
         case .halleyEasterEgg: vm.unlockAndInspectHalley(jumpToPerihelion: true)
         case .spaceX(let sx): vm.openSpaceX(missionID: sx.id, tab: .flightProfile)

@@ -8,6 +8,7 @@ struct ContentView: View {
     @Bindable var vm: AtlasViewModel
     @State private var containerSize: CGSize = .zero
     @State private var bottomDockSize: CGSize = .zero
+    @State private var stackedHUDSize: CGSize = .zero
     @State private var panelOrder: [FloatingPanelID] = [.bottom, .top, .inspector]
 
     private func bringToFront(_ panel: FloatingPanelID) {
@@ -20,10 +21,29 @@ struct ContentView: View {
         Double(panelOrder.firstIndex(of: panel) ?? 0)
     }
 
+    private var bottomHUDInset: CGFloat {
+        max(66, 16 + bottomDockSize.height + 10)
+    }
+
+    private var hasActiveBottomHUD: Bool {
+        if case .measure = vm.mode { return true }
+        return vm.isSolarSystemView && (vm.overlays.marsLaunchWindow || vm.isSolarEventActive || vm.isSizeLineupActive)
+    }
+
+    private var bottomDockSideSpace: CGFloat {
+        guard containerSize.width > 0, bottomDockSize.width > 0 else { return 400 }
+        return (containerSize.width - bottomDockSize.width) / 2 - 18
+    }
+
     private var hoverPillBottomPadding: CGFloat {
-        guard containerSize.width > 0, bottomDockSize.width > 0 else { return 16 }
-        let sideSpace = (containerSize.width - bottomDockSize.width) / 2 - 18
-        return sideSpace < 260 ? 66 : 16
+        if bottomDockSideSpace >= 240 { return 16 }
+        let stackedExtra: CGFloat = (hasActiveBottomHUD && stackedHUDSize.height > 0) ? (stackedHUDSize.height + 10) : 0
+        return bottomHUDInset + stackedExtra
+    }
+
+    private var hoverPillMaxWidth: CGFloat? {
+        guard bottomDockSideSpace >= 240 else { return nil }
+        return max(180, bottomDockSideSpace - 10)
     }
 
     private var inspectorBottomInset: CGFloat {
@@ -59,22 +79,23 @@ struct ContentView: View {
                 .transition(.move(edge: .leading).combined(with: .opacity))
             }
 
-            // Measure Overlay (centered above the resting bottom toolbar)
-            if case .measure(let tool) = vm.mode {
+            // Contextual Bottom Simulation / Measure HUD (dynamically clears the floating bottom dock)
+            if hasActiveBottomHUD {
                 VStack {
                     Spacer()
-                    MeasureOverlayView(vm: vm, tool: tool)
-                        .padding(.bottom, 66)
-                }
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-
-            // Mars Hohmann Transfer Launch Window HUD (orrery mode)
-            if vm.isSolarSystemView && vm.overlays.marsLaunchWindow {
-                VStack {
-                    Spacer()
-                    MarsLaunchWindowHUD(vm: vm)
-                        .padding(.bottom, 66)
+                    Group {
+                        if case .measure(let tool) = vm.mode {
+                            MeasureOverlayView(vm: vm, tool: tool)
+                        } else if vm.isSolarSystemView && vm.overlays.marsLaunchWindow {
+                            MarsLaunchWindowHUD(vm: vm)
+                        } else if vm.isSolarSystemView && vm.isSolarEventActive {
+                            SolarEventHUD(vm: vm)
+                        } else if vm.isSolarSystemView && vm.isSizeLineupActive {
+                            SizeLineupHUD(vm: vm)
+                        }
+                    }
+                    .onGeometryChange(for: CGSize.self) { $0.size } action: { stackedHUDSize = $0 }
+                    .padding(.bottom, bottomHUDInset)
                 }
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
@@ -109,7 +130,7 @@ struct ContentView: View {
             VStack {
                 Spacer()
                 HStack {
-                    HoverStatusPill(vm: vm)
+                    HoverStatusPill(vm: vm, maxWidth: hoverPillMaxWidth)
                     Spacer()
                 }
                 .padding(.leading, 18)
@@ -211,6 +232,11 @@ struct ContentView: View {
         .animation(.spring(response: 0.30, dampingFraction: 0.86), value: vm.showSpaceX)
         .animation(.spring(response: 0.30, dampingFraction: 0.86), value: vm.unlockToast)
         .animation(.spring(response: 0.28, dampingFraction: 0.86), value: vm.overlays.marsLaunchWindow)
+        .animation(.spring(response: 0.28, dampingFraction: 0.86), value: vm.isSolarEventActive)
+        .animation(.spring(response: 0.28, dampingFraction: 0.86), value: vm.isSizeLineupActive)
+        .onChange(of: hasActiveBottomHUD) { _, active in
+            if !active { stackedHUDSize = .zero }
+        }
         .frame(minWidth: 1024, minHeight: 680)
         .background(Color(red: 0.014, green: 0.019, blue: 0.038))
         .onKeyPress(.escape) {

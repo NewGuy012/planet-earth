@@ -106,6 +106,7 @@ struct DraggableFloatingToolbar<Content: View>: View {
                 ToolbarDragHandle(isDragging: isDragging, onReset: resetPosition)
                 content()
             }
+            .fixedSize()
             .padding(.leading, 9)
             .padding(.trailing, trailingPadding)
             .padding(.vertical, verticalPadding)
@@ -182,10 +183,13 @@ struct TopFloatingCapsule: View {
                     }
                     Text(vm.isSolarSystemView ? "Solar System" : vm.activeBody.name)
                         .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                     Image(systemName: "chevron.down")
                         .font(.system(size: 9, weight: .semibold))
                         .foregroundStyle(.secondary)
                 }
+                .fixedSize()
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
                 .background(.white.opacity(showBodyPicker ? 0.16 : 0.08), in: Capsule())
@@ -235,6 +239,8 @@ struct TopFloatingCapsule: View {
                                 .font(.system(size: 11))
                             Text(vm.projection.title)
                                 .font(.system(size: 12, weight: .medium))
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
                             Image(systemName: "chevron.down")
                                 .font(.system(size: 9, weight: .semibold))
                                 .foregroundStyle(.secondary)
@@ -260,7 +266,10 @@ struct TopFloatingCapsule: View {
                     Text("⌘K")
                         .font(.system(size: 10, weight: .semibold, design: .rounded))
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                 }
+                .fixedSize()
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)
                 .background(.white.opacity(0.06), in: Capsule())
@@ -273,6 +282,8 @@ struct TopFloatingCapsule: View {
                 Text("\(vm.progress.discoveredCountryISOs.count)/195")
                     .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
                     .foregroundStyle(.cyan.opacity(0.9))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
                     .padding(.horizontal, 6)
             }
         }
@@ -289,7 +300,10 @@ struct TopFloatingCapsule: View {
                     .font(.system(size: 10.5))
                 Text(title)
                     .font(.system(size: 11.5, weight: isActive ? .semibold : .medium))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
             }
+            .fixedSize()
             .padding(.horizontal, 9)
             .padding(.vertical, 5)
             .background(isActive ? Color.white.opacity(0.20) : Color.clear, in: Capsule())
@@ -339,16 +353,40 @@ struct BottomLayerDock: View {
     }
 
     private var orreryActiveCount: Int {
-        [vm.overlays.solarZones, vm.overlays.marsLaunchWindow].filter { $0 }.count
+        [
+            vm.overlays.solarZones,
+            vm.overlays.marsLaunchWindow,
+            vm.isSolarEventActive,
+            vm.isSizeLineupActive
+        ].filter { $0 }.count
+    }
+
+    private var solarPlaybackPill: (title: String, icon: String, isOn: Bool) {
+        if vm.isSolarEventActive {
+            return (
+                vm.solarEventState.isSweeping ? "Pause Sweep" : "Play Sweep",
+                vm.solarEventState.isSweeping ? "pause.fill" : "play.fill",
+                vm.solarEventState.isSweeping
+            )
+        }
+        if vm.isSizeLineupActive {
+            return ("Play Orbits", "play.fill", false)
+        }
+        return (
+            vm.isSolarSystemPaused ? "Play Orbits" : "Pause Orbits",
+            vm.isSolarSystemPaused ? "play.fill" : "pause.fill",
+            !vm.isSolarSystemPaused
+        )
     }
 
     var body: some View {
         HStack(spacing: 4) {
             if vm.isSolarSystemView {
+                let playback = solarPlaybackPill
                 layerPill(
-                    vm.isSolarSystemPaused ? "Play Orbits" : "Pause Orbits",
-                    icon: vm.isSolarSystemPaused ? "play.fill" : "pause.fill",
-                    isOn: !vm.isSolarSystemPaused
+                    playback.title,
+                    icon: playback.icon,
+                    isOn: playback.isOn
                 ) {
                     vm.toggleSolarSystemPlayback()
                 }
@@ -473,9 +511,13 @@ struct BottomLayerDock: View {
                 .font(.system(size: 10.5))
             Text(title)
                 .font(.system(size: 11, weight: isHighlighted ? .semibold : .medium))
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
             if activeCount > 0 {
                 Text("\(activeCount)")
                     .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
                     .padding(.horizontal, 4.5)
                     .padding(.vertical, 1)
                     .background(Color.cyan.opacity(0.28), in: Capsule())
@@ -485,6 +527,7 @@ struct BottomLayerDock: View {
                 .foregroundStyle(isHighlighted ? Color.cyan.opacity(0.85) : .secondary)
                 .rotationEffect(.degrees(isOpen ? 180 : 0))
         }
+        .fixedSize()
         .padding(.horizontal, 9)
         .padding(.vertical, 5)
         .background(isOpen ? Color.cyan.opacity(0.28) : (isHighlighted ? Color.cyan.opacity(0.16) : Color.clear), in: Capsule())
@@ -528,6 +571,9 @@ struct BottomLayerDock: View {
     @ViewBuilder
     private var orreryPopoverContent: some View {
         popoverToggleRow("Zones & Belts", icon: "circle.dotted.circle", shortcut: nil, isOn: vm.overlays.solarZones) { vm.toggleSolarZones() }
+        Divider().background(.white.opacity(0.12)).padding(.vertical, 3)
+        popoverToggleRow("Eclipses & Alignments", icon: "circle.circle.fill", shortcut: nil, isOn: vm.isSolarEventActive) { vm.toggleSolarEvent() }
+        popoverToggleRow("Size Lineup", icon: "circle.grid.2x2.fill", shortcut: nil, isOn: vm.isSizeLineupActive) { vm.toggleSizeLineup() }
         popoverToggleRow("Mars Window", icon: "arrow.triangle.swap", shortcut: nil, isOn: vm.overlays.marsLaunchWindow) { vm.toggleMarsLaunchWindow() }
     }
 
@@ -588,7 +634,10 @@ struct BottomLayerDock: View {
                     .font(.system(size: 10.5))
                 Text(title)
                     .font(.system(size: 11, weight: isOn ? .semibold : .regular))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
             }
+            .fixedSize()
             .padding(.horizontal, 8)
             .padding(.vertical, 5)
             .background(isOn ? Color.cyan.opacity(0.24) : Color.clear, in: Capsule())
@@ -877,6 +926,7 @@ struct SolarScrubberPopover: View {
 
 struct HoverStatusPill: View {
     @Bindable var vm: AtlasViewModel
+    var maxWidth: CGFloat? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -887,9 +937,12 @@ struct HoverStatusPill: View {
                         .frame(width: 6, height: 6)
                     Text(vm.weatherStatus.label)
                         .font(.system(size: 10.5, weight: .medium))
+                        .lineLimit(1)
                     Text("· NASA IMERG + Open-Meteo")
                         .font(.system(size: 9.5))
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
@@ -900,10 +953,14 @@ struct HoverStatusPill: View {
                 HStack(spacing: 6) {
                     Text(label)
                         .font(.system(size: 12, weight: .semibold))
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                     if let sub = vm.hoverSublabel {
                         Text(sub)
                             .font(.system(size: 11, design: .monospaced))
                             .foregroundStyle(.cyan.opacity(0.92))
+                            .lineLimit(1)
+                            .truncationMode(.tail)
                     }
                 }
                 .padding(.horizontal, 12)
@@ -911,6 +968,7 @@ struct HoverStatusPill: View {
                 .atlasGlassCapsule()
             }
         }
+        .frame(maxWidth: maxWidth, alignment: .leading)
         .foregroundStyle(.white)
         .allowsHitTesting(false)
     }
@@ -1007,7 +1065,7 @@ struct ProjectedMarkersOverlay: View {
             .padding(.vertical, 2)
             .background(.black.opacity(isHot ? 0.72 : 0.45), in: Capsule())
             .overlay(Capsule().strokeBorder(isHot ? Color.cyan.opacity(0.75) : .white.opacity(0.14), lineWidth: 0.6))
-            .offset(y: body.isStar ? 38 : 20)
+            .offset(y: m.labelOffsetY)
             .onHover { hovering in
                 if hovering {
                     vm.setHoveredSolarBody(body)
@@ -1202,6 +1260,222 @@ struct MarsLaunchWindowHUD: View {
                         .controlSize(.small)
                 }
             }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 9)
+        .atlasGlassCard(cornerRadius: 16)
+        .foregroundStyle(.white)
+    }
+}
+
+struct SolarEventHUD: View {
+    @Bindable var vm: AtlasViewModel
+
+    private var accentColor: Color {
+        switch vm.solarEventState.preset {
+        case .planetParade: .cyan
+        case .solarEclipse: .yellow
+        case .lunarEclipse: .orange
+        }
+    }
+
+    private var phaseBinding: Binding<Double> {
+        Binding(
+            get: { vm.solarEventState.phase },
+            set: { newVal in
+                if vm.solarEventState.isSweeping { vm.toggleSolarEventSweep() }
+                vm.setSolarEventPhase(newVal)
+            }
+        )
+    }
+
+    var body: some View {
+        let state = vm.solarEventState
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(accentColor)
+                        .frame(width: 6.5, height: 6.5)
+                    Text(state.preset.badgeLabel)
+                        .font(.system(size: 9, weight: .bold, design: .rounded))
+                        .tracking(0.8)
+                        .foregroundStyle(accentColor)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                    Text("· \(state.phaseStatusLabel)")
+                        .font(.system(size: 10, weight: .semibold, design: .rounded))
+                        .foregroundStyle(.white.opacity(0.88))
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                }
+
+                Spacer(minLength: 10)
+
+                HStack(spacing: 4) {
+                    ForEach(SolarSystemEventPreset.allCases) { preset in
+                        let active = state.preset == preset
+                        Button {
+                            vm.setSolarEventPreset(preset)
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: preset.icon)
+                                    .font(.system(size: 9.5))
+                                Text(preset.shortTitle)
+                                    .font(.system(size: 10.5, weight: active ? .semibold : .medium))
+                                    .lineLimit(1)
+                                    .fixedSize(horizontal: true, vertical: false)
+                            }
+                            .fixedSize()
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(active ? accentColor.opacity(0.24) : Color.white.opacity(0.06), in: Capsule())
+                            .foregroundStyle(active ? accentColor : .white.opacity(0.78))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+
+                Button {
+                    vm.toggleSolarEvent()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 9.5, weight: .bold))
+                        .foregroundStyle(.white.opacity(0.65))
+                        .frame(width: 20, height: 20)
+                        .background(.white.opacity(0.08), in: Circle())
+                }
+                .buttonStyle(.plain)
+                .help("Exit Eclipses & Alignments")
+            }
+
+            HStack(spacing: 12) {
+                HStack(spacing: 6) {
+                    Text("−")
+                        .font(.system(size: 10, weight: .bold, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                    Slider(value: phaseBinding, in: -1.0...1.0)
+                        .frame(width: 156)
+                        .tint(accentColor)
+                    Text("+")
+                        .font(.system(size: 10, weight: .bold, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                }
+
+                Button(state.preset == .planetParade ? "Exact Align" : "Totality") {
+                    if state.isSweeping { vm.toggleSolarEventSweep() }
+                    vm.setSolarEventPhase(0.0)
+                }
+                .buttonStyle(.bordered)
+                .tint(accentColor)
+                .controlSize(.small)
+                .fixedSize()
+
+                Button {
+                    vm.toggleSolarEventSweep()
+                } label: {
+                    Label(state.isSweeping ? "Pause" : "Sweep", systemImage: state.isSweeping ? "pause.fill" : "play.fill")
+                        .fixedSize()
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(accentColor)
+                .controlSize(.small)
+                .fixedSize()
+
+                Divider().frame(height: 18).background(.white.opacity(0.18))
+
+                Text(state.preset.scienceFact)
+                    .font(.system(size: 10))
+                    .foregroundStyle(.white.opacity(0.76))
+                    .lineLimit(2)
+                    .frame(maxWidth: 310, alignment: .leading)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .atlasGlassCard(cornerRadius: 16)
+        .foregroundStyle(.white)
+    }
+}
+
+struct SizeLineupHUD: View {
+    @Bindable var vm: AtlasViewModel
+
+    private var activeComparedBody: PlanetaryBody? {
+        if let hoveredID = vm.hoveredSolarBodyID {
+            return SolarSystemCatalog.body(id: hoveredID)
+        }
+        if case .body(let b) = vm.selection {
+            return b
+        }
+        return nil
+    }
+
+    var body: some View {
+        HStack(spacing: 14) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 5) {
+                    Circle()
+                        .fill(Color.cyan)
+                        .frame(width: 6.5, height: 6.5)
+                    Text("TRUE 1:1 DIAMETER SCALE")
+                        .font(.system(size: 9, weight: .bold, design: .rounded))
+                        .tracking(0.8)
+                        .foregroundStyle(.cyan)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                }
+                if let body = activeComparedBody {
+                    Text("\(body.name)  ·  \(SizeLineupEntry.comparisonSubtitle(for: body))")
+                        .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(.white.opacity(0.92))
+                        .lineLimit(1)
+                } else {
+                    Text("Sun = 109.3× Earth  ·  Jupiter = 11.0× Earth  ·  Hover or click any world")
+                        .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                        .foregroundStyle(.white.opacity(0.82))
+                        .lineLimit(1)
+                }
+            }
+            .frame(minWidth: 340, alignment: .leading)
+
+            Divider().frame(height: 24).background(.white.opacity(0.18))
+
+            HStack(spacing: 4) {
+                ForEach(SizeLineupFocus.allCases) { focus in
+                    let active = vm.sizeLineupFocus == focus
+                    Button {
+                        vm.setSizeLineupFocus(focus)
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: focus.icon)
+                                .font(.system(size: 9.5))
+                            Text(focus.title)
+                                .font(.system(size: 10.5, weight: active ? .semibold : .medium))
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
+                        .fixedSize()
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4.5)
+                        .background(active ? Color.cyan.opacity(0.24) : Color.white.opacity(0.06), in: Capsule())
+                        .foregroundStyle(active ? .cyan : .white.opacity(0.80))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+
+            Button {
+                vm.toggleSizeLineup()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 9.5, weight: .bold))
+                    .foregroundStyle(.white.opacity(0.65))
+                    .frame(width: 20, height: 20)
+                    .background(.white.opacity(0.08), in: Circle())
+            }
+            .buttonStyle(.plain)
+            .help("Exit Size Lineup")
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 9)
