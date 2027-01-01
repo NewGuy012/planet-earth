@@ -12,6 +12,27 @@ struct ProjectedPartLabel: Identifiable, Equatable {
     let text: String
     let subtext: String?
     let point: CGPoint
+    let anchorPoint: CGPoint?
+    let side: Int // -1 = left margin, +1 = right margin, 0 = centered below
+    let isAssembledCallout: Bool
+
+    init(
+        id: String,
+        text: String,
+        subtext: String? = nil,
+        point: CGPoint,
+        anchorPoint: CGPoint? = nil,
+        side: Int = 0,
+        isAssembledCallout: Bool = false
+    ) {
+        self.id = id
+        self.text = text
+        self.subtext = subtext
+        self.point = point
+        self.anchorPoint = anchorPoint
+        self.side = side
+        self.isAssembledCallout = isAssembledCallout
+    }
 }
 
 @MainActor
@@ -20,14 +41,18 @@ final class RocketViewportController {
     var projectedLabels: [ProjectedPartLabel] = []
     var hoveredPartID: String?
     var isAutoSpinning: Bool = false
+    var isFocusedOnPart: Bool = false
 
     fileprivate weak var activeView: InteractiveRocketSCNView?
 
     func zoomIn() { activeView?.stepZoom(factor: 0.82) }
     func zoomOut() { activeView?.stepZoom(factor: 1.22) }
     func rotateRight() { activeView?.stepYaw(delta: Float.pi / 4) }
+    func focusPart(id: String?) { activeView?.focusPart(id: id) }
+    func clearFocus() { activeView?.clearFocus() }
     func resetCamera() {
         isAutoSpinning = false
+        isFocusedOnPart = false
         activeView?.resetCamera()
     }
     func toggleAutoSpin() {
@@ -44,6 +69,7 @@ struct SpaceXRocket3DView: NSViewRepresentable {
     let explodeAmount: Double
     let selectedPartID: String?
     let isolatedPartID: String?
+    let showAssembledLabels: Bool
     let controller: RocketViewportController
     let onSelectPart: (String) -> Void
     let onToggleIsolate: (String) -> Void
@@ -63,7 +89,8 @@ struct SpaceXRocket3DView: NSViewRepresentable {
             scaleCompareMode: scaleCompareMode,
             explodeAmount: Float(explodeAmount),
             selectedPartID: selectedPartID,
-            isolatedPartID: isolatedPartID
+            isolatedPartID: isolatedPartID,
+            showAssembledLabels: showAssembledLabels
         )
         return view
     }
@@ -80,7 +107,8 @@ struct SpaceXRocket3DView: NSViewRepresentable {
             scaleCompareMode: scaleCompareMode,
             explodeAmount: Float(explodeAmount),
             selectedPartID: selectedPartID,
-            isolatedPartID: isolatedPartID
+            isolatedPartID: isolatedPartID,
+            showAssembledLabels: showAssembledLabels
         )
     }
 
@@ -124,6 +152,11 @@ final class InteractiveRocketSCNView: SCNView {
     private var selectedPartID: String?
     private var hoveredPartID: String?
     private var isolatedPartID: String?
+    private var focusedPartID: String?
+    private var activeFocusDist: Float = 6.5
+    private var currentFocusBlend: Float = 0.0
+    private var targetFocusBlend: Float = 0.0
+    private var showAssembledLabels: Bool = true
     private var activeIsolatedTrackID: String?
     private var currentIsolate: Float = 0.0
     private var targetIsolate: Float = 0.0
@@ -168,9 +201,17 @@ final class InteractiveRocketSCNView: SCNView {
         cam.zNear = 0.1
         cam.zFar = 120
         cam.wantsHDR = true
-        cam.exposureOffset = -0.06
-        cam.bloomIntensity = 0.08
-        cam.bloomThreshold = 1.25
+        cam.wantsExposureAdaptation = false
+        cam.exposureOffset = 0.0
+        cam.whitePoint = 1.0
+        cam.contrast = 0.05
+        cam.bloomIntensity = 0.025
+        cam.bloomThreshold = 1.45
+        cam.screenSpaceAmbientOcclusionIntensity = 0.45
+        cam.screenSpaceAmbientOcclusionRadius = 0.35
+        cam.screenSpaceAmbientOcclusionBias = 0.03
+        cam.screenSpaceAmbientOcclusionDepthThreshold = 0.2
+        cam.screenSpaceAmbientOcclusionNormalThreshold = 0.3
         cameraNode.camera = cam
         cameraPivot.addChildNode(cameraNode)
     }
@@ -211,22 +252,45 @@ final class InteractiveRocketSCNView: SCNView {
         scaleCompareMode: Bool,
         explodeAmount: Float,
         selectedPartID: String?,
-        isolatedPartID: String?
+        isolatedPartID: String?,
+        showAssembledLabels: Bool
     ) {
+        let labelsToggled = (self.showAssembledLabels != showAssembledLabels)
+        self.showAssembledLabels = showAssembledLabels
+
         let needsRebuild = (loadedRocketID != rocket.id) || (loadedScaleMode != scaleCompareMode)
         if needsRebuild {
             loadedRocketID = rocket.id
             loadedScaleMode = scaleCompareMode
             hoveredPartID = nil
+            focusedPartID = nil
+            currentFocusBlend = 0
+            targetFocusBlend = 0
             controller?.hoveredPartID = nil
+            controller?.isFocusedOnPart = false
             rebuildScene(for: rocket, scaleMode: scaleCompareMode, initialExplode: explodeAmount)
         }
 
         let selectedChanged = (self.selectedPartID != selectedPartID)
         self.selectedPartID = selectedPartID
 
+        // If the user is already focused on a component and steps to another, smoothly follow it!
+        if !needsRebuild && selectedChanged && focusedPartID != nil, let sid = selectedPartID,
+           let part = builtScene?.parts.first(where: { $0.id == sid }), explodeAmount < 0.05, isolatedPartID == nil {
+            focusedPartID = sid
+            activeFocusDist = part.focusDistance
+            targetFocusY = part.assembledPos.y + part.calloutAnchorOffset.y * 0.45
+            targetFocusBlend = 1.0
+        }
+
         let clampedExplode = max(0, min(1, explodeAmount))
         let explodeChanged = abs(self.targetExplode - clampedExplode) > 0.0005
+        if clampedExplode > 0.05 && focusedPartID != nil {
+            focusedPartID = nil
+            targetFocusBlend = 0.0
+            targetFocusY = 0.0
+            controller?.isFocusedOnPart = false
+        }
 
         // Smoothly re-center orientation when crossing between assembled and exploded showcase
         let explodeSide = clampedExplode >= 0.55
@@ -250,6 +314,10 @@ final class InteractiveRocketSCNView: SCNView {
             self.isolatedPartID = isolatedPartID
             if let iso = isolatedPartID {
                 activeIsolatedTrackID = iso
+                focusedPartID = nil
+                targetFocusBlend = 0.0
+                targetFocusY = 0.0
+                controller?.isFocusedOnPart = false
                 targetIsolate = 1.0
                 targetYaw = 0.22
                 targetPitch = 0.14
@@ -260,10 +328,13 @@ final class InteractiveRocketSCNView: SCNView {
             }
         }
 
-        if needsRebuild || selectedChanged {
+        if needsRebuild || selectedChanged || isolateChanged {
             applySelectionHighlights()
         }
-        if needsRebuild || explodeChanged || isolateChanged {
+        if labelsToggled {
+            updateProjectedLabels()
+        }
+        if needsRebuild || explodeChanged || isolateChanged || (selectedChanged && focusedPartID != nil) {
             kickAnimationLoop()
         }
     }
@@ -341,25 +412,59 @@ final class InteractiveRocketSCNView: SCNView {
         if enabled { kickAnimationLoop() }
     }
 
+    func focusPart(id: String?) {
+        guard !loadedScaleMode, isolatedPartID == nil, targetExplode < 0.08, let built = builtScene else { return }
+        guard let id, let part = built.parts.first(where: { $0.id == id }) else {
+            clearFocus()
+            return
+        }
+        focusedPartID = id
+        activeFocusDist = part.focusDistance
+        targetFocusY = part.assembledPos.y + part.calloutAnchorOffset.y * 0.45
+        targetFocusBlend = 1.0
+        targetZoom = 1.0
+        controller?.isFocusedOnPart = true
+        applySelectionHighlights()
+        kickAnimationLoop()
+    }
+
+    func clearFocus() {
+        focusedPartID = nil
+        targetFocusBlend = 0.0
+        targetFocusY = loadedScaleMode ? 4.2 : 0.0
+        targetZoom = 1.0
+        controller?.isFocusedOnPart = false
+        applySelectionHighlights()
+        kickAnimationLoop()
+    }
+
     func resetCamera() {
         autoSpin = false
+        focusedPartID = nil
+        targetFocusBlend = 0.0
+        controller?.isFocusedOnPart = false
         if loadedScaleMode {
             targetYaw = 0.0
             targetPitch = 0.14
             targetZoom = 1.0
+            targetFocusY = 4.2
         } else if isolatedPartID != nil {
             targetYaw = 0.22
             targetPitch = 0.14
             targetZoom = 1.0
+            targetFocusY = 0.0
         } else if targetExplode >= 0.55 {
             targetYaw = 0.0
             targetPitch = 0.06
             targetZoom = 1.0
+            targetFocusY = 0.0
         } else {
             targetYaw = builtScene?.defaultYaw ?? -0.34
             targetPitch = builtScene?.defaultPitch ?? 0.14
             targetZoom = 1.0
+            targetFocusY = 0.0
         }
+        applySelectionHighlights()
         kickAnimationLoop()
     }
 
@@ -494,10 +599,22 @@ final class InteractiveRocketSCNView: SCNView {
 
     private func applySelectionHighlights() {
         guard let built = builtScene else { return }
+        let dim: Float
+        if isolatedPartID != nil {
+            dim = 0.0
+        } else if focusedPartID != nil {
+            dim = 0.55
+        } else if hoveredPartID != nil {
+            dim = 0.40
+        } else if targetExplode < 0.12 {
+            dim = 0.20
+        } else {
+            dim = 0.0
+        }
         for part in built.parts {
             let isSel = (part.id == selectedPartID)
             let isHov = (part.id == hoveredPartID)
-            part.applyVisualState(isSelected: isSel, isHovered: isHov)
+            part.applyVisualState(isSelected: isSel, isHovered: isHov, dimAmount: dim)
         }
     }
 
@@ -542,12 +659,14 @@ final class InteractiveRocketSCNView: SCNView {
         currentFocusY += (targetFocusY - currentFocusY) * camSmooth
         currentExplode += (targetExplode - currentExplode) * morphSmooth
         currentIsolate += (targetIsolate - currentIsolate) * morphSmooth
+        currentFocusBlend += (targetFocusBlend - currentFocusBlend) * camSmooth
 
         if abs(targetExplode - currentExplode) < 0.0008 { currentExplode = targetExplode }
         if abs(targetIsolate - currentIsolate) < 0.0008 {
             currentIsolate = targetIsolate
             if targetIsolate == 0 { activeIsolatedTrackID = nil }
         }
+        if abs(targetFocusBlend - currentFocusBlend) < 0.0008 { currentFocusBlend = targetFocusBlend }
 
         applyTransformsImmediately()
         updateProjectedLabels()
@@ -557,8 +676,10 @@ final class InteractiveRocketSCNView: SCNView {
             && abs(targetYaw - currentYaw) < 0.0006
             && abs(targetPitch - currentPitch) < 0.0006
             && abs(targetZoom - currentZoom) < 0.0006
+            && abs(targetFocusY - currentFocusY) < 0.0006
             && abs(targetExplode - currentExplode) < 0.0006
             && abs(targetIsolate - currentIsolate) < 0.0006
+            && abs(targetFocusBlend - currentFocusBlend) < 0.0006
 
         if settled {
             stopAnimationLoop()
@@ -586,10 +707,19 @@ final class InteractiveRocketSCNView: SCNView {
         // Smooth quintic easing for buttery mechanical motion
         let t = smootherstep(currentExplode)
         let iso = smootherstep(currentIsolate)
+        let focus = smootherstep(currentFocusBlend)
 
-        // Compute base camera distance smoothly between assembled, exploded, and isolated framing
-        let normalDist = lerp(built.assembledCameraDist, built.explodedCameraDist, t)
-        let finalDist = lerp(normalDist, built.isolatedCameraDist, iso) * currentZoom
+        // Compute base camera distance smoothly between assembled, focused, exploded, and isolated framing
+        let assembledOrExploded = lerp(built.assembledCameraDist, built.explodedCameraDist, t)
+        let withFocus = lerp(assembledOrExploded, activeFocusDist, focus * (1.0 - t))
+        let finalDist = lerp(withFocus, built.isolatedCameraDist, iso) * currentZoom
+
+        // Fade turntable pedestal cleanly when exploding or isolating a part
+        if let floor = built.stageFloorNode {
+            let floorAlpha = CGFloat(max(0.0, 1.0 - max(t, iso) * 3.0))
+            floor.opacity = floorAlpha
+            floor.isHidden = floorAlpha < 0.02
+        }
 
         cameraPivot.position = SCNVector3(0, currentFocusY, 0)
         cameraPivot.eulerAngles = SCNVector3(-currentPitch, currentYaw, 0)
@@ -679,7 +809,86 @@ final class InteractiveRocketSCNView: SCNView {
                     id: part.id,
                     text: part.label,
                     subtext: nil,
-                    point: CGPoint(x: proj.x, y: y)
+                    point: CGPoint(x: proj.x, y: y),
+                    anchorPoint: nil,
+                    side: 0,
+                    isAssembledCallout: false
+                ))
+            }
+        } else if let built = builtScene, showAssembledLabels && currentExplode < 0.12 && currentIsolate < 0.15 && currentFocusBlend < 0.5 {
+            // Non-overlapping left/right technical callout pins with leader lines in assembled view
+            let axisProj = projectPoint(SCNVector3Zero)
+            let centerScreenX = (axisProj.z >= 0 && axisProj.z <= 1) ? CGFloat(axisProj.x) : (bounds.width * 0.5)
+            let minY: CGFloat = 52
+            let maxY: CGFloat = max(minY + 40, bounds.height - 84)
+            let minGap: CGFloat = 29
+
+            struct PendingCallout {
+                let id: String
+                let text: String
+                let anchor: CGPoint
+                let side: Int
+                var labelY: CGFloat
+            }
+
+            var leftGroup: [PendingCallout] = []
+            var rightGroup: [PendingCallout] = []
+
+            for part in built.parts where !part.rootNode.isHidden {
+                let worldAnchor = part.rootNode.simdConvertPosition(part.calloutAnchorOffset, to: nil)
+                let proj = projectPoint(SCNVector3(worldAnchor.x, worldAnchor.y, worldAnchor.z))
+                guard proj.z >= 0 && proj.z <= 1 else { continue }
+                let ay = isFlipped ? CGFloat(proj.y) : (bounds.height - CGFloat(proj.y))
+                let anchorPt = CGPoint(x: CGFloat(proj.x), y: ay)
+                let side = part.calloutSide.rawValue
+                let entry = PendingCallout(id: part.id, text: part.label, anchor: anchorPt, side: side, labelY: max(minY, min(maxY, ay)))
+                if side < 0 { leftGroup.append(entry) } else { rightGroup.append(entry) }
+            }
+
+            func resolveVerticalSpacing(_ group: inout [PendingCallout]) {
+                guard !group.isEmpty else { return }
+                group.sort { $0.labelY < $1.labelY }
+                // Top-down pass
+                for i in 1..<group.count {
+                    if group[i].labelY - group[i - 1].labelY < minGap {
+                        group[i].labelY = group[i - 1].labelY + minGap
+                    }
+                }
+                // Clamp bottom and bottom-up pass
+                if let last = group.last, last.labelY > maxY {
+                    group[group.count - 1].labelY = maxY
+                    for i in stride(from: group.count - 2, through: 0, by: -1) {
+                        if group[i + 1].labelY - group[i].labelY < minGap {
+                            group[i].labelY = max(minY, group[i + 1].labelY - minGap)
+                        }
+                    }
+                }
+            }
+
+            resolveVerticalSpacing(&leftGroup)
+            resolveVerticalSpacing(&rightGroup)
+
+            let leftX = max(84, min(bounds.width * 0.28, centerScreenX - 120))
+            let rightX = min(bounds.width - 84, max(bounds.width * 0.72, centerScreenX + 120))
+
+            for c in leftGroup {
+                next.append(ProjectedPartLabel(
+                    id: c.id,
+                    text: c.text,
+                    point: CGPoint(x: leftX, y: c.labelY),
+                    anchorPoint: c.anchor,
+                    side: -1,
+                    isAssembledCallout: true
+                ))
+            }
+            for c in rightGroup {
+                next.append(ProjectedPartLabel(
+                    id: c.id,
+                    text: c.text,
+                    point: CGPoint(x: rightX, y: c.labelY),
+                    anchorPoint: c.anchor,
+                    side: 1,
+                    isAssembledCallout: true
                 ))
             }
         }
@@ -693,8 +902,13 @@ final class InteractiveRocketSCNView: SCNView {
     private func labelsDifferSignificantly(_ a: [ProjectedPartLabel], _ b: [ProjectedPartLabel]) -> Bool {
         guard a.count == b.count else { return true }
         for (x, y) in zip(a, b) {
-            if x.id != y.id || x.text != y.text || x.subtext != y.subtext { return true }
+            if x.id != y.id || x.text != y.text || x.subtext != y.subtext || x.isAssembledCallout != y.isAssembledCallout { return true }
             if abs(x.point.x - y.point.x) > 0.6 || abs(x.point.y - y.point.y) > 0.6 { return true }
+            if let xa = x.anchorPoint, let ya = y.anchorPoint {
+                if abs(xa.x - ya.x) > 0.6 || abs(xa.y - ya.y) > 0.6 { return true }
+            } else if (x.anchorPoint == nil) != (y.anchorPoint == nil) {
+                return true
+            }
         }
         return false
     }

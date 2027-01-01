@@ -141,9 +141,11 @@ final class LiveFlightSCNView: SCNView {
         cam.zNear = 0.15
         cam.zFar = 220
         cam.wantsHDR = true
-        cam.exposureOffset = -0.04
-        cam.bloomIntensity = 0.28
-        cam.bloomThreshold = 1.05
+        cam.wantsExposureAdaptation = false
+        cam.exposureOffset = 0.0
+        cam.whitePoint = 1.0
+        cam.bloomIntensity = 0.24
+        cam.bloomThreshold = 1.25
         cameraNode.camera = cam
     }
 
