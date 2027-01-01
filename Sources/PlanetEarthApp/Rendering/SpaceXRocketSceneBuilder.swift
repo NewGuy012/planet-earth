@@ -29,37 +29,50 @@ final class SpaceXMaterialLibrary {
     private init() {
         studioEnvironment = Self.makeStudioEnvironmentMap()
 
-        let steelTex = Self.makeStainlessTexture()
+        let (steelDiff, steelNormal, steelRough) = Self.makeStainlessTextures()
         stainlessSteel = Self.pbrMaterial(
-            diffuse: steelTex,
-            metalness: 0.88,
-            roughness: 0.25,
+            diffuse: steelDiff,
+            metalness: 0.90,
+            roughness: 1.0,
             doubleSided: true
         )
+        stainlessSteel.normal.contents = steelNormal
+        stainlessSteel.normal.intensity = 0.55
+        stainlessSteel.roughness.contents = steelRough
+        stainlessSteel.diffuse.mipFilter = .linear
+        stainlessSteel.normal.mipFilter = .linear
+        stainlessSteel.roughness.mipFilter = .linear
 
         stainlessBrushedDark = Self.pbrMaterial(
-            diffuse: NSColor(calibratedRed: 0.50, green: 0.54, blue: 0.61, alpha: 1),
-            metalness: 0.86,
-            roughness: 0.30,
+            diffuse: NSColor(calibratedRed: 0.48, green: 0.52, blue: 0.60, alpha: 1),
+            metalness: 0.88,
+            roughness: 0.27,
             doubleSided: true
         )
 
-        let (hexDiff, hexBump) = Self.makeHexTileTextures()
+        let (hexDiff, hexBump, hexRough) = Self.makeHexTileTextures()
         heatShieldTiles = Self.pbrMaterial(
             diffuse: hexDiff,
-            metalness: 0.18,
-            roughness: 0.50,
+            metalness: 0.16,
+            roughness: 1.0,
             doubleSided: true
         )
         heatShieldTiles.normal.contents = hexBump
-        heatShieldTiles.normal.intensity = 0.85
+        heatShieldTiles.normal.intensity = 1.15
+        heatShieldTiles.roughness.contents = hexRough
+        heatShieldTiles.diffuse.mipFilter = .linear
+        heatShieldTiles.normal.mipFilter = .linear
 
+        let (falconDiff, falconNormal) = Self.makeFalconHullTextures()
         falconWhite = Self.pbrMaterial(
-            diffuse: Self.makeFalconHullTexture(),
+            diffuse: falconDiff,
             metalness: 0.08,
-            roughness: 0.40,
+            roughness: 0.36,
             doubleSided: false
         )
+        falconWhite.normal.contents = falconNormal
+        falconWhite.normal.intensity = 0.45
+        falconWhite.diffuse.mipFilter = .linear
 
         fairingWhite = Self.pbrMaterial(
             diffuse: NSColor(calibratedRed: 0.78, green: 0.80, blue: 0.84, alpha: 1),
@@ -136,7 +149,7 @@ final class SpaceXMaterialLibrary {
         studioFloor.transparency = 0.65
     }
 
-    private static func pbrMaterial(diffuse: Any, metalness: CGFloat, roughness: CGFloat, doubleSided: Bool) -> SCNMaterial {
+    static func pbrMaterial(diffuse: Any, metalness: CGFloat, roughness: CGFloat, doubleSided: Bool) -> SCNMaterial {
         let m = SCNMaterial()
         m.lightingModel = .physicallyBased
         m.diffuse.contents = diffuse
@@ -148,7 +161,7 @@ final class SpaceXMaterialLibrary {
         return m
     }
 
-    private static func drawImage(width: Int, height: Int, _ body: (CGContext, CGSize) -> Void) -> NSImage {
+    static func drawImage(width: Int, height: Int, _ body: (CGContext, CGSize) -> Void) -> NSImage {
         let size = CGSize(width: width, height: height)
         let rep = NSBitmapImageRep(
             bitmapDataPlanes: nil,
@@ -172,94 +185,152 @@ final class SpaceXMaterialLibrary {
         return img
     }
 
-    /// Studio softbox equirectangular IBL map creating vertical brushed-steel specular bands & rim light.
+    /// High-resolution 1024×512 studio softbox equirectangular IBL map with crisp cylindrical steel reflections.
     private static func makeStudioEnvironmentMap() -> NSImage {
-        drawImage(width: 512, height: 256) { ctx, size in
+        drawImage(width: 1024, height: 512) { ctx, size in
             let w = size.width
             let h = size.height
             let cs = CGColorSpaceCreateDeviceRGB()
 
-            // Base vertical gradient (cool studio sky -> subtle bright horizon -> dark floor)
+            // Base vertical gradient (cool zenith -> bright atmospheric horizon -> dark ground bounce)
             let bgColors: [CGColor] = [
-                CGColor(red: 0.20, green: 0.24, blue: 0.32, alpha: 1),
-                CGColor(red: 0.32, green: 0.37, blue: 0.46, alpha: 1),
+                CGColor(red: 0.16, green: 0.21, blue: 0.30, alpha: 1),
+                CGColor(red: 0.34, green: 0.41, blue: 0.52, alpha: 1),
+                CGColor(red: 0.48, green: 0.54, blue: 0.64, alpha: 1),
                 CGColor(red: 0.16, green: 0.19, blue: 0.26, alpha: 1),
-                CGColor(red: 0.08, green: 0.10, blue: 0.14, alpha: 1)
+                CGColor(red: 0.07, green: 0.09, blue: 0.13, alpha: 1)
             ]
-            if let grad = CGGradient(colorsSpace: cs, colors: bgColors as CFArray, locations: [0, 0.44, 0.56, 1]) {
+            if let grad = CGGradient(colorsSpace: cs, colors: bgColors as CFArray, locations: [0, 0.36, 0.49, 0.56, 1]) {
                 ctx.drawLinearGradient(grad, start: CGPoint(x: 0, y: h), end: CGPoint(x: 0, y: 0), options: [])
             }
 
-            // Overhead softbox
-            let topBox = CGRect(x: w * 0.12, y: h * 0.72, width: w * 0.76, height: h * 0.20)
-            ctx.setFillColor(CGColor(red: 0.96, green: 0.98, blue: 1.0, alpha: 0.85))
+            // Crisp horizon reflection band for curved polished steel & chrome bells
+            let horizonBand: [CGColor] = [
+                CGColor(red: 0.90, green: 0.95, blue: 1.0, alpha: 0),
+                CGColor(red: 0.95, green: 0.98, blue: 1.0, alpha: 0.42),
+                CGColor(red: 1.0, green: 0.96, blue: 0.90, alpha: 0)
+            ]
+            if let hg = CGGradient(colorsSpace: cs, colors: horizonBand as CFArray, locations: [0, 0.5, 1]) {
+                ctx.drawLinearGradient(hg, start: CGPoint(x: 0, y: h * 0.44), end: CGPoint(x: 0, y: h * 0.56), options: [])
+            }
+
+            // Overhead diffused softbox
+            let topBox = CGRect(x: w * 0.10, y: h * 0.72, width: w * 0.80, height: h * 0.22)
+            ctx.setFillColor(CGColor(red: 0.96, green: 0.98, blue: 1.0, alpha: 0.90))
             ctx.fill(topBox)
 
-            // Vertical studio strip lights for signature cylindrical stainless steel sheen
-            let strips: [(CGFloat, CGFloat, CGFloat)] = [
-                (0.16, 0.09, 0.98),
-                (0.46, 0.05, 0.72),
-                (0.76, 0.11, 0.95)
+            // Warm solar key softbox + cool vertical rim strip lights
+            let strips: [(CGFloat, CGFloat, CGFloat, CGFloat, CGFloat, CGFloat)] = [
+                (0.15, 0.085, 0.98, 1.00, 0.96, 0.90),
+                (0.32, 0.032, 0.60, 0.85, 0.93, 1.00),
+                (0.47, 0.055, 0.78, 0.92, 0.96, 1.00),
+                (0.75, 0.110, 0.96, 0.88, 0.94, 1.00),
+                (0.91, 0.045, 0.65, 0.98, 0.94, 0.88)
             ]
-            for (cx, widthFrac, alpha) in strips {
+            for (cx, widthFrac, alpha, r, g, b) in strips {
                 let x0 = (cx - widthFrac * 0.5) * w
                 let sw = widthFrac * w
                 let stripColors: [CGColor] = [
-                    CGColor(red: 1, green: 1, blue: 1, alpha: 0),
-                    CGColor(red: 0.96, green: 0.98, blue: 1.0, alpha: alpha),
-                    CGColor(red: 0.92, green: 0.96, blue: 1.0, alpha: alpha),
-                    CGColor(red: 1, green: 1, blue: 1, alpha: 0)
+                    CGColor(red: r, green: g, blue: b, alpha: 0),
+                    CGColor(red: r, green: g, blue: b, alpha: alpha),
+                    CGColor(red: r, green: g, blue: b, alpha: alpha),
+                    CGColor(red: r, green: g, blue: b, alpha: 0)
                 ]
-                if let g = CGGradient(colorsSpace: cs, colors: stripColors as CFArray, locations: [0, 0.35, 0.65, 1]) {
+                if let gr = CGGradient(colorsSpace: cs, colors: stripColors as CFArray, locations: [0, 0.34, 0.66, 1]) {
                     ctx.saveGState()
-                    ctx.clip(to: CGRect(x: x0, y: h * 0.16, width: sw, height: h * 0.70))
-                    ctx.drawLinearGradient(g, start: CGPoint(x: x0, y: 0), end: CGPoint(x: x0 + sw, y: 0), options: [])
+                    ctx.clip(to: CGRect(x: x0, y: h * 0.14, width: sw, height: h * 0.74))
+                    ctx.drawLinearGradient(gr, start: CGPoint(x: x0, y: 0), end: CGPoint(x: x0 + sw, y: 0), options: [])
                     ctx.restoreGState()
                 }
             }
         }
     }
 
-    /// 304L brushed stainless steel with subtle circumferential ring-weld bands.
-    private static func makeStainlessTexture() -> NSImage {
-        drawImage(width: 256, height: 512) { ctx, size in
-            let w = size.width
-            let h = size.height
-            ctx.setFillColor(CGColor(red: 0.79, green: 0.82, blue: 0.86, alpha: 1))
+    /// 1024×2048 304L brushed stainless steel diffuse, normal, and roughness maps with realistic weld seams.
+    private static func makeStainlessTextures() -> (NSImage, NSImage, NSImage) {
+        let w = 1024
+        let h = 2048
+        let ringCount = 16
+        let ringH = CGFloat(h) / CGFloat(ringCount)
+
+        let diffuse = drawImage(width: w, height: h) { ctx, size in
+            ctx.setFillColor(CGColor(red: 0.80, green: 0.83, blue: 0.87, alpha: 1))
             ctx.fill(CGRect(origin: .zero, size: size))
 
-            let ringCount = 12
-            let ringH = h / CGFloat(ringCount)
             for i in 0..<ringCount {
-                let shade: CGFloat = (i % 2 == 0) ? 0.82 : 0.77
-                let delta = CGFloat((i * 19) % 7) * 0.006
-                ctx.setFillColor(CGColor(red: shade + delta, green: shade + 0.02 + delta, blue: shade + 0.05 + delta, alpha: 1))
-                ctx.fill(CGRect(x: 0, y: CGFloat(i) * ringH, width: w, height: ringH))
+                let y = CGFloat(i) * ringH
+                let shade: CGFloat = (i % 2 == 0) ? 0.83 : 0.76
+                let delta = CGFloat((i * 19 + 5) % 9) * 0.008
+                ctx.setFillColor(CGColor(red: shade + delta, green: shade + 0.018 + delta, blue: shade + 0.045 + delta, alpha: 1))
+                ctx.fill(CGRect(x: 0, y: y, width: size.width, height: ringH))
 
-                // Horizontal circumferential weld seam
-                ctx.setFillColor(CGColor(red: 0.46, green: 0.50, blue: 0.56, alpha: 0.68))
-                ctx.fill(CGRect(x: 0, y: CGFloat(i) * ringH, width: w, height: 1.6))
-                ctx.setFillColor(CGColor(red: 0.94, green: 0.96, blue: 0.99, alpha: 0.35))
-                ctx.fill(CGRect(x: 0, y: CGFloat(i) * ringH + 1.6, width: w, height: 1.0))
+                // Subtle vertical heat-tint sheen across welds
+                ctx.setFillColor(CGColor(red: 0.42, green: 0.45, blue: 0.52, alpha: 0.56))
+                ctx.fill(CGRect(x: 0, y: y, width: size.width, height: 4.5))
+                ctx.setFillColor(CGColor(red: 0.58, green: 0.54, blue: 0.48, alpha: 0.16))
+                ctx.fill(CGRect(x: 0, y: y + 4.5, width: size.width, height: 9.0))
+                ctx.setFillColor(CGColor(red: 0.95, green: 0.97, blue: 1.0, alpha: 0.34))
+                ctx.fill(CGRect(x: 0, y: y + 4.5, width: size.width, height: 2.5))
+
+                // Vertical longitudinal weld line (offset slightly per ring)
+                let vx = CGFloat((i * 173 + 80) % (w - 40)) + 20
+                ctx.setFillColor(CGColor(red: 0.48, green: 0.52, blue: 0.58, alpha: 0.42))
+                ctx.fill(CGRect(x: vx, y: y, width: 3.0, height: ringH))
             }
 
             // Fine horizontal brushed grain lines
-            for y in stride(from: CGFloat(0), to: h, by: 2.0) {
-                let v = (sin(y * 1.7) * 0.5 + 0.5)
-                ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.03 + 0.035 * v))
-                ctx.fill(CGRect(x: 0, y: y, width: w, height: 1))
+            for y in stride(from: CGFloat(0), to: size.height, by: 3.0) {
+                let v = (sin(y * 0.9) * 0.5 + 0.5) * 0.7 + (sin(y * 3.1) * 0.5 + 0.5) * 0.3
+                ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.025 + 0.04 * v))
+                ctx.fill(CGRect(x: 0, y: y, width: size.width, height: 1.5))
             }
         }
+
+        let normal = drawImage(width: w, height: h) { ctx, size in
+            ctx.setFillColor(CGColor(red: 0.5, green: 0.5, blue: 1.0, alpha: 1))
+            ctx.fill(CGRect(origin: .zero, size: size))
+            for i in 0..<ringCount {
+                let y = CGFloat(i) * ringH
+                // Upper/lower slope pair creating physical weld ridge in normal space
+                ctx.setFillColor(CGColor(red: 0.5, green: 0.30, blue: 0.88, alpha: 1))
+                ctx.fill(CGRect(x: 0, y: y, width: size.width, height: 3.0))
+                ctx.setFillColor(CGColor(red: 0.5, green: 0.70, blue: 0.88, alpha: 1))
+                ctx.fill(CGRect(x: 0, y: y + 3.0, width: size.width, height: 3.0))
+
+                let vx = CGFloat((i * 173 + 80) % (w - 40)) + 20
+                ctx.setFillColor(CGColor(red: 0.34, green: 0.5, blue: 0.90, alpha: 1))
+                ctx.fill(CGRect(x: vx, y: y, width: 2.0, height: ringH))
+                ctx.setFillColor(CGColor(red: 0.66, green: 0.5, blue: 0.90, alpha: 1))
+                ctx.fill(CGRect(x: vx + 2.0, y: y, width: 2.0, height: ringH))
+            }
+        }
+
+        let roughness = drawImage(width: w, height: h) { ctx, size in
+            ctx.setFillColor(CGColor(gray: 0.24, alpha: 1))
+            ctx.fill(CGRect(origin: .zero, size: size))
+            for i in 0..<ringCount {
+                let y = CGFloat(i) * ringH
+                let rVal: CGFloat = 0.20 + CGFloat((i * 13) % 7) * 0.018
+                ctx.setFillColor(CGColor(gray: rVal, alpha: 1))
+                ctx.fill(CGRect(x: 0, y: y, width: size.width, height: ringH))
+                // Weld seams slightly rougher than rolled sheets
+                ctx.setFillColor(CGColor(gray: 0.44, alpha: 1))
+                ctx.fill(CGRect(x: 0, y: y, width: size.width, height: 6.0))
+            }
+        }
+
+        return (diffuse, normal, roughness)
     }
 
-    /// Hexagonal ceramic TPS tile diffuse & bump textures.
-    private static func makeHexTileTextures() -> (NSImage, NSImage) {
-        let diff = drawImage(width: 256, height: 256) { ctx, size in
-            ctx.setFillColor(CGColor(red: 0.05, green: 0.06, blue: 0.08, alpha: 1))
+    /// 1024×1024 crisp hexagonal ceramic TPS tile diffuse, normal & roughness textures.
+    private static func makeHexTileTextures() -> (NSImage, NSImage, NSImage) {
+        let r: CGFloat = 28.0
+        let dx = r * 1.5
+        let dy = r * sqrt(3.0)
+
+        let diff = drawImage(width: 1024, height: 1024) { ctx, size in
+            ctx.setFillColor(CGColor(red: 0.035, green: 0.04, blue: 0.055, alpha: 1))
             ctx.fill(CGRect(origin: .zero, size: size))
-            let r: CGFloat = 11.0
-            let dx = r * 1.5
-            let dy = r * sqrt(3.0)
             var col = 0
             var x: CGFloat = -r
             while x < size.width + r * 2 {
@@ -267,15 +338,15 @@ final class SpaceXMaterialLibrary {
                 var row = 0
                 var y: CGFloat = -dy + yOffset
                 while y < size.height + dy {
-                    let hash = Double(((col * 73) ^ (row * 137)) & 31) / 31.0
-                    let tone = CGFloat(0.11 + hash * 0.055)
-                    let hex = Self.hexPath(center: CGPoint(x: x, y: y), radius: r - 1.1)
+                    let hash = Double(((col * 73) ^ (row * 137)) & 63) / 63.0
+                    let tone = CGFloat(0.095 + hash * 0.07)
+                    let hex = Self.hexPath(center: CGPoint(x: x, y: y), radius: r - 2.6)
                     ctx.addPath(hex)
-                    ctx.setFillColor(CGColor(red: tone, green: tone * 1.04, blue: tone * 1.14, alpha: 1))
+                    ctx.setFillColor(CGColor(red: tone, green: tone * 1.03, blue: tone * 1.12, alpha: 1))
                     ctx.fillPath()
                     ctx.addPath(hex)
-                    ctx.setStrokeColor(CGColor(red: 0.28, green: 0.31, blue: 0.38, alpha: 0.28))
-                    ctx.setLineWidth(0.6)
+                    ctx.setStrokeColor(CGColor(red: 0.28, green: 0.31, blue: 0.38, alpha: 0.32))
+                    ctx.setLineWidth(1.2)
                     ctx.strokePath()
                     y += dy
                     row += 1
@@ -285,22 +356,19 @@ final class SpaceXMaterialLibrary {
             }
         }
 
-        let bump = drawImage(width: 256, height: 256) { ctx, size in
+        let normal = drawImage(width: 1024, height: 1024) { ctx, size in
             ctx.setFillColor(CGColor(red: 0.5, green: 0.5, blue: 1.0, alpha: 1))
             ctx.fill(CGRect(origin: .zero, size: size))
-            let r: CGFloat = 11.0
-            let dx = r * 1.5
-            let dy = r * sqrt(3.0)
             var col = 0
             var x: CGFloat = -r
             while x < size.width + r * 2 {
                 let yOffset: CGFloat = (col % 2 == 0) ? 0 : dy * 0.5
                 var y: CGFloat = -dy + yOffset
                 while y < size.height + dy {
-                    let hex = Self.hexPath(center: CGPoint(x: x, y: y), radius: r - 0.8)
+                    let hex = Self.hexPath(center: CGPoint(x: x, y: y), radius: r - 2.0)
                     ctx.addPath(hex)
-                    ctx.setStrokeColor(CGColor(red: 0.32, green: 0.32, blue: 0.72, alpha: 1))
-                    ctx.setLineWidth(1.5)
+                    ctx.setStrokeColor(CGColor(red: 0.28, green: 0.28, blue: 0.65, alpha: 1))
+                    ctx.setLineWidth(3.6)
                     ctx.strokePath()
                     y += dy
                 }
@@ -308,7 +376,30 @@ final class SpaceXMaterialLibrary {
                 col += 1
             }
         }
-        return (diff, bump)
+
+        let rough = drawImage(width: 1024, height: 1024) { ctx, size in
+            ctx.setFillColor(CGColor(gray: 0.72, alpha: 1))
+            ctx.fill(CGRect(origin: .zero, size: size))
+            var col = 0
+            var x: CGFloat = -r
+            while x < size.width + r * 2 {
+                let yOffset: CGFloat = (col % 2 == 0) ? 0 : dy * 0.5
+                var row = 0
+                var y: CGFloat = -dy + yOffset
+                while y < size.height + dy {
+                    let hash = Double(((col * 97) ^ (row * 53)) & 31) / 31.0
+                    let rv = CGFloat(0.42 + hash * 0.22)
+                    ctx.addPath(Self.hexPath(center: CGPoint(x: x, y: y), radius: r - 2.6))
+                    ctx.setFillColor(CGColor(gray: rv, alpha: 1))
+                    ctx.fillPath()
+                    y += dy
+                    row += 1
+                }
+                x += dx
+                col += 1
+            }
+        }
+        return (diff, normal, rough)
     }
 
     private static func hexPath(center: CGPoint, radius: CGFloat) -> CGPath {
@@ -322,32 +413,59 @@ final class SpaceXMaterialLibrary {
         return p
     }
 
-    /// Falcon Al-Li satin white hull with subtle soot weathering & vertical avionics raceway.
-    private static func makeFalconHullTexture() -> NSImage {
-        drawImage(width: 256, height: 512) { ctx, size in
-            let w = size.width
-            let h = size.height
+    /// 1024×2048 Falcon Al-Li satin white hull with realistic soot weathering, panel seams & normal map.
+    private static func makeFalconHullTextures() -> (NSImage, NSImage) {
+        let w = 1024
+        let h = 2048
+        let seamFracs: [CGFloat] = [0.16, 0.30, 0.45, 0.62, 0.78, 0.89]
+
+        let diff = drawImage(width: w, height: h) { ctx, size in
             let cs = CGColorSpaceCreateDeviceRGB()
             let colors: [CGColor] = [
-                CGColor(red: 0.62, green: 0.64, blue: 0.67, alpha: 1), // slight aft reentry soot
-                CGColor(red: 0.76, green: 0.78, blue: 0.81, alpha: 1),
-                CGColor(red: 0.81, green: 0.83, blue: 0.86, alpha: 1)
+                CGColor(red: 0.46, green: 0.47, blue: 0.50, alpha: 1), // aft reentry kerolox soot
+                CGColor(red: 0.66, green: 0.68, blue: 0.72, alpha: 1),
+                CGColor(red: 0.81, green: 0.83, blue: 0.86, alpha: 1),
+                CGColor(red: 0.85, green: 0.87, blue: 0.90, alpha: 1)
             ]
-            if let g = CGGradient(colorsSpace: cs, colors: colors as CFArray, locations: [0, 0.28, 1]) {
-                ctx.drawLinearGradient(g, start: CGPoint(x: 0, y: 0), end: CGPoint(x: 0, y: h), options: [])
+            if let g = CGGradient(colorsSpace: cs, colors: colors as CFArray, locations: [0, 0.18, 0.55, 1]) {
+                ctx.drawLinearGradient(g, start: CGPoint(x: 0, y: 0), end: CGPoint(x: 0, y: size.height), options: [])
             }
-            // Panel seams
-            ctx.setFillColor(CGColor(red: 0.55, green: 0.58, blue: 0.62, alpha: 0.35))
-            for frac in [0.22, 0.45, 0.68, 0.86] {
-                ctx.fill(CGRect(x: 0, y: h * frac, width: w, height: 1.5))
+            // Subtle longitudinal reentry streak weathering
+            for i in 0..<18 {
+                let x = CGFloat((i * 71) % w)
+                ctx.setFillColor(CGColor(red: 0.25, green: 0.26, blue: 0.29, alpha: 0.06))
+                ctx.fill(CGRect(x: x, y: 0, width: 16, height: size.height * 0.48))
+            }
+            // Crisp panel seams
+            ctx.setFillColor(CGColor(red: 0.46, green: 0.49, blue: 0.54, alpha: 0.42))
+            for frac in seamFracs {
+                ctx.fill(CGRect(x: 0, y: size.height * frac, width: size.width, height: 3.5))
             }
             // Black vertical avionics raceway cable channel
-            ctx.setFillColor(CGColor(red: 0.14, green: 0.16, blue: 0.20, alpha: 0.95))
-            ctx.fill(CGRect(x: w * 0.48, y: 0, width: w * 0.04, height: h))
-            // Subtle SpaceX-style vertical dark livery band
-            ctx.setFillColor(CGColor(red: 0.18, green: 0.21, blue: 0.26, alpha: 0.82))
-            ctx.fill(CGRect(x: w * 0.16, y: h * 0.36, width: w * 0.032, height: h * 0.38))
+            ctx.setFillColor(CGColor(red: 0.12, green: 0.14, blue: 0.18, alpha: 0.96))
+            ctx.fill(CGRect(x: size.width * 0.48, y: 0, width: size.width * 0.04, height: size.height))
+            // SpaceX vertical dark livery stripe
+            ctx.setFillColor(CGColor(red: 0.16, green: 0.19, blue: 0.24, alpha: 0.84))
+            ctx.fill(CGRect(x: size.width * 0.16, y: size.height * 0.34, width: size.width * 0.032, height: size.height * 0.42))
         }
+
+        let normal = drawImage(width: w, height: h) { ctx, size in
+            ctx.setFillColor(CGColor(red: 0.5, green: 0.5, blue: 1.0, alpha: 1))
+            ctx.fill(CGRect(origin: .zero, size: size))
+            for frac in seamFracs {
+                let y = size.height * frac
+                ctx.setFillColor(CGColor(red: 0.5, green: 0.34, blue: 0.88, alpha: 1))
+                ctx.fill(CGRect(x: 0, y: y, width: size.width, height: 2.5))
+                ctx.setFillColor(CGColor(red: 0.5, green: 0.66, blue: 0.88, alpha: 1))
+                ctx.fill(CGRect(x: 0, y: y + 2.5, width: size.width, height: 2.5))
+            }
+            // Slight raised bevel for avionics raceway
+            ctx.setFillColor(CGColor(red: 0.28, green: 0.5, blue: 0.90, alpha: 1))
+            ctx.fill(CGRect(x: size.width * 0.478, y: 0, width: 4, height: size.height))
+            ctx.setFillColor(CGColor(red: 0.72, green: 0.5, blue: 0.90, alpha: 1))
+            ctx.fill(CGRect(x: size.width * 0.52, y: 0, width: 4, height: size.height))
+        }
+        return (diff, normal)
     }
 
     private static func makeCarbonWeaveTexture() -> NSImage {
@@ -1730,7 +1848,7 @@ enum SpaceXRocketSceneBuilder {
     // MARK: - Procedural 3D Aerospace Geometry Primitives
 
     /// Custom right-handed lathe mesh generator with smooth analytic normals & UVs.
-    private static func makeLatheGeometry(
+    static func makeLatheGeometry(
         profile: [(r: Float, y: Float)],
         startAngle: Float = 0,
         endAngle: Float = Float.pi * 2,
@@ -1796,7 +1914,7 @@ enum SpaceXRocketSceneBuilder {
         return geom
     }
 
-    private static func makeOgiveGeometry(radius: Float, height: Float, segments: Int, radialSegments: Int, material: SCNMaterial) -> SCNGeometry {
+    static func makeOgiveGeometry(radius: Float, height: Float, segments: Int, radialSegments: Int, material: SCNMaterial) -> SCNGeometry {
         var profile: [(Float, Float)] = []
         for i in 0...segments {
             let t = Float(i) / Float(segments) // 0 = base, 1 = tip
@@ -1808,7 +1926,7 @@ enum SpaceXRocketSceneBuilder {
         return makeLatheGeometry(profile: profile, radialSegments: radialSegments, material: material)
     }
 
-    private static func makeFairingHalfGeometry(
+    static func makeFairingHalfGeometry(
         coreR: Float,
         maxR: Float,
         height: Float,
@@ -1851,7 +1969,7 @@ enum SpaceXRocketSceneBuilder {
         return makeLatheGeometry(profile: profile, radialSegments: 36, material: material)
     }
 
-    private static func makeCurvedShellGeometry(
+    static func makeCurvedShellGeometry(
         radius: Float,
         height: Float,
         startAngle: Float,
@@ -1868,7 +1986,7 @@ enum SpaceXRocketSceneBuilder {
     }
 
     /// True parabolic De Laval rocket nozzle bell with throat manifold ring & darkened interior.
-    private static func makeEngineBellNode(
+    static func makeEngineBellNode(
         throatR: Float,
         exitR: Float,
         height: Float,
@@ -1901,7 +2019,7 @@ enum SpaceXRocketSceneBuilder {
         return root
     }
 
-    private static func makeRingGeometry(radius: Float, tube: Float, material: SCNMaterial) -> SCNGeometry {
+    static func makeRingGeometry(radius: Float, tube: Float, material: SCNMaterial) -> SCNGeometry {
         let torus = SCNTorus(ringRadius: CGFloat(radius), pipeRadius: CGFloat(tube))
         torus.ringSegmentCount = 36
         torus.pipeSegmentCount = 12
@@ -1909,7 +2027,7 @@ enum SpaceXRocketSceneBuilder {
         return torus
     }
 
-    private static func makeRingedBarrelNode(radius: Float, height: Float, rings: Int, material: SCNMaterial) -> SCNNode {
+    static func makeRingedBarrelNode(radius: Float, height: Float, rings: Int, material: SCNMaterial) -> SCNNode {
         let node = SCNNode()
         let cyl = SCNCylinder(radius: CGFloat(radius), height: CGFloat(height))
         cyl.radialSegmentCount = 36
@@ -1936,7 +2054,7 @@ enum SpaceXRocketSceneBuilder {
     }
 
     /// Starship's signature vented stainless diagonal-truss hot-stage interstage ring.
-    private static func makeHotStageRingNode(radius: Float, height: Float, strutPairs: Int) -> SCNNode {
+    static func makeHotStageRingNode(radius: Float, height: Float, strutPairs: Int) -> SCNNode {
         let mats = SpaceXMaterialLibrary.shared
         let root = SCNNode()
 
@@ -1978,7 +2096,7 @@ enum SpaceXRocketSceneBuilder {
         return root
     }
 
-    private static func makeStrutNode(from a: SIMD3<Float>, to b: SIMD3<Float>, radius: Float, material: SCNMaterial) -> SCNNode {
+    static func makeStrutNode(from a: SIMD3<Float>, to b: SIMD3<Float>, radius: Float, material: SCNMaterial) -> SCNNode {
         let diff = b - a
         let dist = simd_length(diff)
         let cyl = SCNCylinder(radius: CGFloat(radius), height: CGFloat(dist))
@@ -1995,7 +2113,7 @@ enum SpaceXRocketSceneBuilder {
     }
 
     /// Real perforated 3D waffle-lattice titanium/steel grid fin.
-    private static func makeGridFinNode(width: Float, height: Float, depth: Float, cellsX: Int, cellsY: Int, material: SCNMaterial) -> SCNNode {
+    static func makeGridFinNode(width: Float, height: Float, depth: Float, cellsX: Int, cellsY: Int, material: SCNMaterial) -> SCNNode {
         let root = SCNNode()
         let barThick: Float = min(width, height) * 0.055
         let frameThick: Float = barThick * 1.45
@@ -2042,7 +2160,7 @@ enum SpaceXRocketSceneBuilder {
     }
 
     /// Beveled Starship aerodynamic body flap with stainless skin, TPS windward edge & hinge fairing.
-    private static func makeBodyFlapNode(width: Float, height: Float, thickness: Float, isForward: Bool, side: Float) -> SCNNode {
+    static func makeBodyFlapNode(width: Float, height: Float, thickness: Float, isForward: Bool, side: Float) -> SCNNode {
         let mats = SpaceXMaterialLibrary.shared
         let root = SCNNode()
 
@@ -2079,7 +2197,7 @@ enum SpaceXRocketSceneBuilder {
     }
 
     /// Carbon-fiber landing leg fairing with telescoping hydraulic piston strut.
-    private static func makeLandingLegNode(length: Float, width: Float) -> SCNNode {
+    static func makeLandingLegNode(length: Float, width: Float) -> SCNNode {
         let mats = SpaceXMaterialLibrary.shared
         let root = SCNNode()
 
@@ -2100,7 +2218,7 @@ enum SpaceXRocketSceneBuilder {
     }
 
     /// Exact Super Heavy 33-Raptor cluster: 20 outer + 10 mid + 3 center concentric rings.
-    private static func makeRaptorCluster33Node(radius: Float) -> SCNNode {
+    static func makeRaptorCluster33Node(radius: Float) -> SCNNode {
         let mats = SpaceXMaterialLibrary.shared
         let root = SCNNode()
 
@@ -2129,7 +2247,7 @@ enum SpaceXRocketSceneBuilder {
     }
 
     /// Exact Falcon 9 Octaweb: 8 perimeter + 1 center Merlin 1D engine bells.
-    private static func makeOctaweb9Node(radius: Float) -> SCNNode {
+    static func makeOctaweb9Node(radius: Float) -> SCNNode {
         let mats = SpaceXMaterialLibrary.shared
         let root = SCNNode()
 
