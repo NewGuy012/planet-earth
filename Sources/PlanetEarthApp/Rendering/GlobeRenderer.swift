@@ -607,13 +607,21 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
         }
     }
 
-    public func applyZoom(delta: Float) {
-        targetDistance = nil
-        let factor: Float = delta > 0 ? (1.0 - min(0.28, delta * 0.04)) : (1.0 + min(0.28, -delta * 0.04))
+    private func clampedDistance(_ value: Float) -> Float {
         let allowCloseOrrery = isSolarSystemView && (isSolarEventActive || isSizeLineupActive)
         let minD: Float = isSolarSystemView ? (allowCloseOrrery ? 1.15 : 6.5) : 1.26
         let maxD: Float = isSolarSystemView ? 48.0 : 6.2
-        distance = max(minD, min(maxD, distance * factor))
+        return max(minD, min(maxD, value))
+    }
+
+    public func applyZoom(delta: Float) {
+        targetDistance = nil
+        let factor: Float = delta > 0 ? (1.0 - min(0.28, delta * 0.04)) : (1.0 + min(0.28, -delta * 0.04))
+        distance = clampedDistance(distance * factor)
+    }
+
+    public func stepZoom(factor: Float) {
+        targetDistance = clampedDistance((targetDistance ?? distance) * factor)
     }
 
     public func frameInteriorCutaway() {

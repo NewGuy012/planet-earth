@@ -402,6 +402,14 @@ public final class AtlasViewModel {
         renderer.resetView()
     }
 
+    public func zoomIn() {
+        renderer.stepZoom(factor: 0.82)
+    }
+
+    public func zoomOut() {
+        renderer.stepZoom(factor: 1.22)
+    }
+
     public func clearSelection() {
         lightboxLandmark = nil
         selection = nil

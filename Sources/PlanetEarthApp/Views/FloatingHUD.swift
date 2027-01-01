@@ -436,6 +436,12 @@ struct BottomLayerDock: View {
                 }
                 .help("Toggle axial auto-rotation")
             }
+            HStack(spacing: 2) {
+                zoomIconButton("minus", label: "Zoom out") { vm.zoomOut() }
+                zoomIconButton("plus", label: "Zoom in") { vm.zoomIn() }
+            }
+            .padding(2)
+            .background(.white.opacity(0.06), in: Capsule())
             Button {
                 vm.resetView()
             } label: {
@@ -644,6 +650,19 @@ struct BottomLayerDock: View {
             .foregroundStyle(isOn ? .cyan : .white.opacity(0.72))
         }
         .buttonStyle(.plain)
+    }
+
+    private func zoomIconButton(_ systemImage: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: 10.5, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.78))
+                .frame(width: 22, height: 22)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .help(label)
+        .accessibilityLabel(label)
     }
 }
 
