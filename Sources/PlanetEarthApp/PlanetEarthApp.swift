@@ -37,7 +37,9 @@ struct PlanetEarthApp: App {
                     .frame(minWidth: 1024, minHeight: 680)
                     .task {
                         do {
-                            let repo = try AtlasRepository.loadBundled()
+                            let repo = try await Task.detached(priority: .userInitiated) {
+                                try AtlasRepository.loadBundled()
+                            }.value
                             let renderer = try GlobeRenderer(repository: repo)
                             viewModel = AtlasViewModel(repository: repo, renderer: renderer)
                         } catch {

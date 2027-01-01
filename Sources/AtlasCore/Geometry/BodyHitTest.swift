@@ -54,19 +54,41 @@ public struct BodyHitTest: Sendable {
     ) -> UInt8? {
         let exact = countryID(at: point)
         let targetVec = SphereMath.latLonToUnitXYZ(latDeg: point.lat, lonDeg: point.lon)
-        var bestMicro: (id: UInt8, angleDeg: Double)?
+        let radiusDeg = exact == nil ? assistAngularDeg : min(0.45, assistAngularDeg * 0.6)
+        let minDot = Float(cos(radiusDeg * SphereMath.degToRad))
+        var bestID: UInt8?
+        var bestDot = minDot
         for ms in microstates {
             let v = SphereMath.latLonToUnitXYZ(latDeg: ms.centroidLat, lonDeg: ms.centroidLon)
-            let angDeg = Self.angularDistanceDeg(targetVec, v)
-            let radius = exact == nil ? assistAngularDeg : min(0.45, assistAngularDeg * 0.6)
-            if angDeg <= radius {
-                if bestMicro == nil || angDeg < bestMicro!.angleDeg {
-                    bestMicro = (ms.id, angDeg)
-                }
+            let d = simd_dot(targetVec, v)
+            if d >= bestDot {
+                bestDot = d
+                bestID = ms.id
             }
         }
-        if let hit = bestMicro { return hit.id }
-        return exact
+        return bestID ?? exact
+    }
+
+    /// Fast O(M) microstate-assisted country lookup using precomputed unit vectors (zero trig per microstate).
+    public func countryIDWithMicrostateAssist(
+        at point: GeoPoint,
+        microstateVectors: [(id: UInt8, vec: SIMD3<Float>)],
+        assistAngularDeg: Double = 0.85
+    ) -> UInt8? {
+        let exact = countryID(at: point)
+        let targetVec = SphereMath.latLonToUnitXYZ(latDeg: point.lat, lonDeg: point.lon)
+        let radiusDeg = exact == nil ? assistAngularDeg : min(0.45, assistAngularDeg * 0.6)
+        let minDot = Float(cos(radiusDeg * SphereMath.degToRad))
+        var bestID: UInt8?
+        var bestDot = minDot
+        for ms in microstateVectors {
+            let d = simd_dot(targetVec, ms.vec)
+            if d >= bestDot {
+                bestDot = d
+                bestID = ms.id
+            }
+        }
+        return bestID ?? exact
     }
 
     /// O(1) lookup of real political UTC offset in hours (e.g., 5.5 for India, 5.75 for Nepal, 8.0 for China).
@@ -126,27 +148,71 @@ public struct BodyHitTest: Sendable {
         return best?.0
     }
 
+    /// Finds nearest constellation to a deep-space ray direction using precomputed unit-sphere segments (zero trig/acos).
+    public static func hitConstellation(
+        rayDir: SIMD3<Float>,
+        precomputed: [(constellation: Constellation, segmentsXYZ: [SIMD3<Float>])],
+        thresholdRad: Float = 0.055
+    ) -> Constellation? {
+        guard rayDir.x.isFinite, rayDir.y.isFinite, rayDir.z.isFinite,
+              simd_length_squared(rayDir) > 1e-8 else { return nil }
+        let r = simd_normalize(rayDir)
+        let minDot = cos(thresholdRad)
+        var best: Constellation?
+        var bestDot = minDot
+        for entry in precomputed {
+            let pts = entry.segmentsXYZ
+            var i = 0
+            while i + 1 < pts.count {
+                let d = maxDotFromUnitRay(r, toUnitSegmentA: pts[i], b: pts[i + 1])
+                if d >= bestDot {
+                    bestDot = d
+                    best = entry.constellation
+                }
+                i += 2
+            }
+        }
+        return best
+    }
+
     /// Finds nearest constellation to a deep-space ray direction (radians threshold).
     public static func hitConstellation(
         rayDir: SIMD3<Float>,
         constellations: [Constellation],
         thresholdRad: Float = 0.055
     ) -> Constellation? {
-        var best: (Constellation, Float)?
+        guard rayDir.x.isFinite, rayDir.y.isFinite, rayDir.z.isFinite,
+              simd_length_squared(rayDir) > 1e-8 else { return nil }
+        let r = simd_normalize(rayDir)
+        let minDot = cos(thresholdRad)
+        var best: Constellation?
+        var bestDot = minDot
         for c in constellations {
             let segs = c.segments
             var i = 0
             while i + 3 < segs.count {
                 let a = SphereMath.raDecToUnitXYZ(raDeg: Double(segs[i]), decDeg: Double(segs[i + 1]))
                 let b = SphereMath.raDecToUnitXYZ(raDeg: Double(segs[i + 2]), decDeg: Double(segs[i + 3]))
-                let d = SphereMath.angularDistanceFromRay(rayDir, toSegmentA: a, b: b)
-                if d <= thresholdRad && (best == nil || d < best!.1) {
-                    best = (c, d)
+                let d = maxDotFromUnitRay(r, toUnitSegmentA: a, b: b)
+                if d >= bestDot {
+                    bestDot = d
+                    best = c
                 }
                 i += 4
             }
         }
-        return best?.0
+        return best
+    }
+
+    private static func maxDotFromUnitRay(_ r: SIMD3<Float>, toUnitSegmentA va: SIMD3<Float>, b vb: SIMD3<Float>) -> Float {
+        let ab = vb - va
+        let lenSq = simd_length_squared(ab)
+        if lenSq < 1e-8 {
+            return simd_dot(r, va)
+        }
+        let t = max(0.0, min(1.0, simd_dot(r - va, ab) / lenSq))
+        let closest = simd_normalize(va + ab * t)
+        return simd_dot(r, closest)
     }
 
     /// Finds nearest SpaceX hidden pad marker within threshold degrees.

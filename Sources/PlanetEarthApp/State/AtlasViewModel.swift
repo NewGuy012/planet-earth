@@ -74,6 +74,7 @@ public final class AtlasViewModel {
     private var capitalWeatherTask: Task<Void, Never>?
     private var elevationTask: Task<Void, Never>?
     private var routeElevationTask: Task<Void, Never>?
+    private static let saveQueue = DispatchQueue(label: "com.planetearth.progress-save", qos: .utility)
 
     public var shouldHideWonderLabels: Bool {
         guard case .quiz(let qm) = mode, qm != .locateOnGlobe, quizRegion == .wonders else { return false }
@@ -148,15 +149,24 @@ public final class AtlasViewModel {
     }
 
     public func setHoveredSolarBody(_ body: PlanetaryBody?) {
-        hoveredSolarBodyID = body?.id
-        renderer.hoveredSolarBodyID = body?.id
-        if let body {
-            hoverLabel = body.name
-            hoverSublabel = body.isStar ? "Double-click to visit" : "\(body.distanceFromParentLabel) · Double-click to visit"
-        } else if isSolarSystemView {
-            hoverLabel = nil
-            hoverSublabel = nil
+        let nextID = body?.id
+        if hoveredSolarBodyID != nextID {
+            hoveredSolarBodyID = nextID
         }
+        renderer.hoveredSolarBodyID = nextID
+        if let body {
+            setHover(
+                label: body.name,
+                sublabel: body.isStar ? "Double-click to visit" : "\(body.distanceFromParentLabel) · Double-click to visit"
+            )
+        } else if isSolarSystemView {
+            setHover(label: nil, sublabel: nil)
+        }
+    }
+
+    private func setHover(label: String?, sublabel: String?) {
+        if hoverLabel != label { hoverLabel = label }
+        if hoverSublabel != sublabel { hoverSublabel = sublabel }
     }
 
     public func switchBody(_ body: PlanetaryBody) {
@@ -387,8 +397,8 @@ public final class AtlasViewModel {
 
     public func handleHover(at viewPoint: CGPoint?, viewSize: CGSize) {
         guard let viewPoint else {
-            hoverLabel = nil; hoverSublabel = nil
-            hoveredSolarBodyID = nil
+            setHover(label: nil, sublabel: nil)
+            if hoveredSolarBodyID != nil { hoveredSolarBodyID = nil }
             renderer.hoveredCountryID = 0
             renderer.hoveredTZByte = -1
             renderer.hoveredConstellationID = nil
@@ -405,20 +415,18 @@ public final class AtlasViewModel {
                 setHoveredSolarBody(body)
                 return
             }
-            hoveredSolarBodyID = nil
+            if hoveredSolarBodyID != nil { hoveredSolarBodyID = nil }
             renderer.hoveredSolarBodyID = nil
             if overlays.constellations {
                 let ray = renderer.rayFromViewPoint(viewPoint, viewSize: viewSize)
-                if let c = BodyHitTest.hitConstellation(rayDir: ray.dir, constellations: repository.constellations) {
+                if let c = BodyHitTest.hitConstellation(rayDir: ray.dir, precomputed: repository.precomputedConstellations) {
                     renderer.hoveredConstellationID = c.id
-                    hoverLabel = "✦ \(c.name)"
-                    hoverSublabel = c.englishName
+                    setHover(label: "✦ \(c.name)", sublabel: c.englishName)
                     return
                 }
             }
             renderer.hoveredConstellationID = nil
-            hoverLabel = nil
-            hoverSublabel = nil
+            setHover(label: nil, sublabel: nil)
             return
         }
         if case .explore = mode,
@@ -427,22 +435,21 @@ public final class AtlasViewModel {
             renderer.hoveredTZByte = -1
             renderer.hoveredConstellationID = nil
             renderer.hoveredMoonID = moon.id
-            hoverLabel = moon.name
-            hoverSublabel = moon.subtitle
+            setHover(label: moon.name, sublabel: moon.subtitle)
             return
         }
         renderer.hoveredMoonID = nil
         if let gp = renderer.geoPointAtViewPoint(viewPoint, viewSize: viewSize) {
             renderer.hoveredConstellationID = nil
             if activeBody.isEarth {
-                let cid = repository.hitTest.countryIDWithMicrostateAssist(at: gp, microstates: repository.microstates) ?? 0
+                let cid = repository.hitTest.countryIDWithMicrostateAssist(at: gp, microstateVectors: repository.microstateVectors) ?? 0
                 renderer.hoveredCountryID = cid
                 let tzOffset = repository.hitTest.utcOffsetHours(at: gp)
                 renderer.hoveredTZByte = Int32(max(-48, min(56, Int((tzOffset * 4.0).rounded()))) + 128)
 
                 var parts: [String] = []
                 if overlays.timeZones {
-                    parts.append("\(repository.formattedUTCOffset(at: gp)) · \(repository.localTimeString(at: gp))")
+                    parts.append("\(AtlasRepository.formattedUTCOffset(hours: tzOffset)) · \(AtlasRepository.localTimeString(offsetHours: tzOffset))")
                 }
                 if case .measure(.elevation) = mode {
                     let m = repository.hitTest.elevationMeters(at: gp)
@@ -451,37 +458,34 @@ public final class AtlasViewModel {
                 if cid > 0, let country = repository.countryByID[cid] {
                     // Hide country names during Name/Clue quizzes so we don't spoil answers
                     if case .quiz(let qm) = mode, qm != .locateOnGlobe {
-                        hoverLabel = "Highlighted Region"
-                        hoverSublabel = nil
+                        setHover(label: "Highlighted Region", sublabel: nil)
                     } else {
-                        hoverLabel = "\(country.flagEmoji) \(country.name)"
-                        hoverSublabel = parts.isEmpty ? nil : parts.joined(separator: "  ·  ")
+                        setHover(label: "\(country.flagEmoji) \(country.name)", sublabel: parts.isEmpty ? nil : parts.joined(separator: "  ·  "))
                     }
                 } else {
-                    hoverLabel = parts.isEmpty ? nil : String(format: "%.1f°, %.1f°", gp.lat, gp.lon)
-                    hoverSublabel = parts.isEmpty ? nil : parts.joined(separator: "  ·  ")
+                    setHover(
+                        label: parts.isEmpty ? nil : String(format: "%.1f°, %.1f°", gp.lat, gp.lon),
+                        sublabel: parts.isEmpty ? nil : parts.joined(separator: "  ·  ")
+                    )
                 }
             } else {
                 renderer.hoveredCountryID = 0
                 renderer.hoveredTZByte = -1
-                hoverLabel = activeBody.name
-                hoverSublabel = String(format: "%.1f°, %.1f°", gp.lat, gp.lon)
+                setHover(label: activeBody.name, sublabel: String(format: "%.1f°, %.1f°", gp.lat, gp.lon))
             }
         } else {
             renderer.hoveredCountryID = 0
             renderer.hoveredTZByte = -1
             if overlays.constellations && projection == .globe3D {
                 let ray = renderer.rayFromViewPoint(viewPoint, viewSize: viewSize)
-                if let c = BodyHitTest.hitConstellation(rayDir: ray.dir, constellations: repository.constellations) {
+                if let c = BodyHitTest.hitConstellation(rayDir: ray.dir, precomputed: repository.precomputedConstellations) {
                     renderer.hoveredConstellationID = c.id
-                    hoverLabel = "✦ \(c.name)"
-                    hoverSublabel = c.englishName
+                    setHover(label: "✦ \(c.name)", sublabel: c.englishName)
                     return
                 }
             }
             renderer.hoveredConstellationID = nil
-            hoverLabel = nil
-            hoverSublabel = nil
+            setHover(label: nil, sublabel: nil)
         }
     }
 
@@ -501,7 +505,7 @@ public final class AtlasViewModel {
             }
             if overlays.constellations {
                 let ray = renderer.rayFromViewPoint(viewPoint, viewSize: viewSize)
-                if let c = BodyHitTest.hitConstellation(rayDir: ray.dir, constellations: repository.constellations) {
+                if let c = BodyHitTest.hitConstellation(rayDir: ray.dir, precomputed: repository.precomputedConstellations) {
                     renderer.selectedSolarBodyID = nil
                     selectConstellation(c)
                     return
@@ -541,7 +545,7 @@ public final class AtlasViewModel {
 
             // Earth Country resolution
             let country: Country? = activeBody.isEarth
-                ? repository.hitTest.countryIDWithMicrostateAssist(at: gp, microstates: repository.microstates).flatMap { repository.countryByID[$0] }
+                ? repository.hitTest.countryIDWithMicrostateAssist(at: gp, microstateVectors: repository.microstateVectors).flatMap { repository.countryByID[$0] }
                 : nil
 
             if case .quiz = mode {
@@ -563,7 +567,7 @@ public final class AtlasViewModel {
             }
         } else if overlays.constellations && projection == .globe3D {
             let ray = renderer.rayFromViewPoint(viewPoint, viewSize: viewSize)
-            if let c = BodyHitTest.hitConstellation(rayDir: ray.dir, constellations: repository.constellations) {
+            if let c = BodyHitTest.hitConstellation(rayDir: ray.dir, precomputed: repository.precomputedConstellations) {
                 selectConstellation(c)
             }
         }
@@ -1090,6 +1094,10 @@ public final class AtlasViewModel {
     }
 
     private func saveProgress() {
-        progressStore.save(progress)
+        let snapshot = progress
+        let store = progressStore
+        Self.saveQueue.async {
+            store.save(snapshot)
+        }
     }
 }

@@ -1,13 +1,17 @@
 import Foundation
 import Compression
+import simd
 
 public struct AtlasRepository: Sendable {
     public let resourceURL: URL
     public let countries: [Country]
     public let countryByID: [UInt8: Country]
     public let microstates: [Country]
+    public let microstateVectors: [(id: UInt8, vec: SIMD3<Float>)]
     public let stars: [StarRecord]
     public let constellations: [Constellation]
+    /// Precomputed unit-sphere segment pairs [a0, b0, a1, b1, ...] matching each constellation.
+    public let precomputedConstellations: [(constellation: Constellation, segmentsXYZ: [SIMD3<Float>])]
     /// Raw flat segments [lat1, lon1, lat2, lon2, ...]
     public let borderSegments: [Float]
     public let timezoneSegments: [Float]
@@ -32,18 +36,33 @@ public struct AtlasRepository: Sendable {
         let countries = try JSONDecoder().decode([Country].self, from: countriesData)
         let countryByID = Dictionary(uniqueKeysWithValues: countries.map { ($0.id, $0) })
         let microstates = countries.filter(\.isMicrostate)
+        let microstateVectors: [(id: UInt8, vec: SIMD3<Float>)] = microstates.map {
+            ($0.id, SphereMath.latLonToUnitXYZ(latDeg: $0.centroidLat, lonDeg: $0.centroidLon))
+        }
 
         let celestialData = try Data(contentsOf: resourceURL.appendingPathComponent("celestial.json"))
         let celestial = try JSONDecoder().decode(CelestialCatalog.self, from: celestialData)
+        let precomputedConstellations: [(constellation: Constellation, segmentsXYZ: [SIMD3<Float>])] = celestial.constellations.map { c in
+            let segs = c.segments
+            var pts: [SIMD3<Float>] = []
+            pts.reserveCapacity(segs.count / 2)
+            var i = 0
+            while i + 3 < segs.count {
+                pts.append(SphereMath.raDecToUnitXYZ(raDeg: Double(segs[i]), decDeg: Double(segs[i + 1])))
+                pts.append(SphereMath.raDecToUnitXYZ(raDeg: Double(segs[i + 2]), decDeg: Double(segs[i + 3])))
+                i += 4
+            }
+            return (c, pts)
+        }
 
         let borderSegments = try loadSegments(from: resourceURL.appendingPathComponent("borders.bin"))
         let timezoneSegments = try loadSegments(from: resourceURL.appendingPathComponent("timezones.bin"))
 
-        let countryMaskData = try zlibDecompress(
+        let countryMask = try zlibDecompressBytes(
             Data(contentsOf: resourceURL.appendingPathComponent("country_mask.bin")),
             expectedBytes: maskWidth * maskHeight
         )
-        let tzMaskData = try zlibDecompress(
+        let tzMask = try zlibDecompressBytes(
             Data(contentsOf: resourceURL.appendingPathComponent("timezone_mask.bin")),
             expectedBytes: tzMaskWidth * tzMaskHeight
         )
@@ -57,8 +76,8 @@ public struct AtlasRepository: Sendable {
         }
 
         let hitTest = BodyHitTest(
-            maskWidth: maskWidth, maskHeight: maskHeight, countryMask: [UInt8](countryMaskData),
-            tzMaskWidth: tzMaskWidth, tzMaskHeight: tzMaskHeight, timezoneMask: [UInt8](tzMaskData),
+            maskWidth: maskWidth, maskHeight: maskHeight, countryMask: countryMask,
+            tzMaskWidth: tzMaskWidth, tzMaskHeight: tzMaskHeight, timezoneMask: tzMask,
             demWidth: demWidth, demHeight: demHeight, elevationMeters: demSamples
         )
 
@@ -67,8 +86,10 @@ public struct AtlasRepository: Sendable {
             countries: countries,
             countryByID: countryByID,
             microstates: microstates,
+            microstateVectors: microstateVectors,
             stars: celestial.stars,
             constellations: celestial.constellations,
+            precomputedConstellations: precomputedConstellations,
             borderSegments: borderSegments,
             timezoneSegments: timezoneSegments,
             hitTest: hitTest
@@ -95,13 +116,16 @@ public struct AtlasRepository: Sendable {
         return (c, areaKm2 / c.areaKm2)
     }
 
-    public func formattedUTCOffset(at point: GeoPoint) -> String {
-        let offset = hitTest.utcOffsetHours(at: point)
+    public static func formattedUTCOffset(hours offset: Double) -> String {
         let sign = offset >= 0 ? "+" : "-"
         let absVal = abs(offset)
         let hours = Int(floor(absVal))
         let mins = Int(((absVal - Double(hours)) * 60.0).rounded())
         return mins == 0 ? "UTC\(sign)\(hours)" : String(format: "UTC%@%d:%02d", sign, hours, mins)
+    }
+
+    public func formattedUTCOffset(at point: GeoPoint) -> String {
+        Self.formattedUTCOffset(hours: hitTest.utcOffsetHours(at: point))
     }
 
     public static func formatHHMM(referenceDate: Date, offsetSeconds: Int) -> String {
@@ -110,9 +134,13 @@ public struct AtlasRepository: Sendable {
         return String(format: "%02d:%02d", secInDay / 3600, (secInDay % 3600) / 60)
     }
 
+    public static func localTimeString(offsetHours offset: Double, referenceDate: Date = .now) -> String {
+        let offsetSeconds = Int((offset * 3600.0).rounded())
+        return formatHHMM(referenceDate: referenceDate, offsetSeconds: offsetSeconds)
+    }
+
     public func localTimeString(at point: GeoPoint, referenceDate: Date = .now) -> String {
-        let offsetSeconds = Int((hitTest.utcOffsetHours(at: point) * 3600.0).rounded())
-        return Self.formatHHMM(referenceDate: referenceDate, offsetSeconds: offsetSeconds)
+        Self.localTimeString(offsetHours: hitTest.utcOffsetHours(at: point), referenceDate: referenceDate)
     }
 
     // MARK: - Binary Loaders
@@ -144,6 +172,46 @@ public struct AtlasRepository: Sendable {
         return floats
     }
 
+    private static func decodeZlib(
+        _ compressed: Data,
+        expectedBytes: Int,
+        into dstBase: UnsafeMutablePointer<UInt8>
+    ) throws {
+        guard !compressed.isEmpty else {
+            throw NSError(domain: "AtlasRepository", code: 5, userInfo: [NSLocalizedDescriptionKey: "Empty compressed payload"])
+        }
+        guard expectedBytes > 0, expectedBytes <= 64 * 1024 * 1024 else {
+            throw NSError(domain: "AtlasRepository", code: 4, userInfo: [NSLocalizedDescriptionKey: "Decompression cap exceeded"])
+        }
+        let written: Int = compressed.withUnsafeBytes { srcPtr in
+            guard let srcBase = srcPtr.bindMemory(to: UInt8.self).baseAddress else { return 0 }
+            return compression_decode_buffer(
+                dstBase,
+                expectedBytes,
+                srcBase,
+                compressed.count,
+                nil,
+                COMPRESSION_ZLIB
+            )
+        }
+        guard written == expectedBytes else {
+            throw NSError(domain: "AtlasRepository", code: 5, userInfo: [NSLocalizedDescriptionKey: "Decompressed size mismatch (\(written) != \(expectedBytes))"])
+        }
+    }
+
+    private static func zlibDecompressBytes(_ compressed: Data, expectedBytes: Int) throws -> [UInt8] {
+        guard expectedBytes > 0, expectedBytes <= 64 * 1024 * 1024 else {
+            throw NSError(domain: "AtlasRepository", code: 4, userInfo: [NSLocalizedDescriptionKey: "Decompression cap exceeded"])
+        }
+        return try [UInt8](unsafeUninitializedCapacity: expectedBytes) { buf, initializedCount in
+            guard let base = buf.baseAddress else {
+                throw NSError(domain: "AtlasRepository", code: 5, userInfo: [NSLocalizedDescriptionKey: "Buffer allocation failed"])
+            }
+            try decodeZlib(compressed, expectedBytes: expectedBytes, into: base)
+            initializedCount = expectedBytes
+        }
+    }
+
     public static func zlibDecompress(_ compressed: Data, expectedBytes: Int) throws -> Data {
         guard !compressed.isEmpty else {
             throw NSError(domain: "AtlasRepository", code: 5, userInfo: [NSLocalizedDescriptionKey: "Empty compressed payload"])
@@ -152,22 +220,11 @@ public struct AtlasRepository: Sendable {
             throw NSError(domain: "AtlasRepository", code: 4, userInfo: [NSLocalizedDescriptionKey: "Decompression cap exceeded"])
         }
         var dst = Data(count: expectedBytes)
-        let written: Int = compressed.withUnsafeBytes { srcPtr in
-            dst.withUnsafeMutableBytes { dstPtr in
-                guard let srcBase = srcPtr.bindMemory(to: UInt8.self).baseAddress,
-                      let dstBase = dstPtr.bindMemory(to: UInt8.self).baseAddress else { return 0 }
-                return compression_decode_buffer(
-                    dstBase,
-                    expectedBytes,
-                    srcBase,
-                    compressed.count,
-                    nil,
-                    COMPRESSION_ZLIB
-                )
+        try dst.withUnsafeMutableBytes { dstPtr in
+            guard let dstBase = dstPtr.bindMemory(to: UInt8.self).baseAddress else {
+                throw NSError(domain: "AtlasRepository", code: 5, userInfo: [NSLocalizedDescriptionKey: "Buffer allocation failed"])
             }
-        }
-        guard written == expectedBytes else {
-            throw NSError(domain: "AtlasRepository", code: 5, userInfo: [NSLocalizedDescriptionKey: "Decompressed size mismatch (\(written) != \(expectedBytes))"])
+            try decodeZlib(compressed, expectedBytes: expectedBytes, into: dstBase)
         }
         return dst
     }
