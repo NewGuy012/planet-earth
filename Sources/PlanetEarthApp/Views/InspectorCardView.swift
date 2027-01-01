@@ -2,22 +2,80 @@ import SwiftUI
 import AtlasCore
 
 struct InspectorCardView: View {
+    private static let trailingInset: CGFloat = 20
+    private static let topInset: CGFloat = 72
+    private static let bottomInset: CGFloat = 20
+    private static let edgeMargin: CGFloat = 12
+    private static let cardCornerRadius: CGFloat = 22
+
     @Bindable var vm: AtlasViewModel
     let target: SelectionTarget
+    let containerSize: CGSize
+    let coordinateSpace: String
+    let onBringToFront: () -> Void
 
-    var body: some View {
-        ViewThatFits(in: .vertical) {
-            cardContent
-            ScrollView(.vertical, showsIndicators: false) {
-                cardContent
-            }
-        }
-        .frame(width: 318)
-        .atlasGlassCard(cornerRadius: 22)
-        .foregroundStyle(.white)
+    @State private var storedOffset: CGSize = .zero
+    @GestureState private var liveTranslation: CGSize? = nil
+    @State private var cardSize: CGSize = .zero
+    @State private var isPinHovering = false
+
+    private var isDragging: Bool { liveTranslation != nil }
+
+    private var effectiveOffset: CGSize {
+        let delta = liveTranslation ?? .zero
+        return clampedOffset(
+            CGSize(width: storedOffset.width + delta.width, height: storedOffset.height + delta.height)
+        )
     }
 
-    private var cardContent: some View {
+    private var isDisplaced: Bool {
+        abs(effectiveOffset.width) > 0.5 || abs(effectiveOffset.height) > 0.5
+    }
+
+    var body: some View {
+        HStack {
+            Spacer()
+            VStack {
+                cardBody
+                    .frame(width: 318)
+                    .atlasGlassCard(cornerRadius: Self.cardCornerRadius)
+                    .foregroundStyle(.white)
+                    .contentShape(RoundedRectangle(cornerRadius: Self.cardCornerRadius, style: .continuous))
+                    .onGeometryChange(for: CGSize.self) { $0.size } action: { newSize in
+                        cardSize = newSize
+                        clampStoredOffset()
+                    }
+                    .pointerStyle(isDragging ? .grabActive : nil)
+                    .gesture(dragGesture)
+                    .offset(effectiveOffset)
+                    .padding(.trailing, Self.trailingInset)
+                    .padding(.top, Self.topInset)
+                    .padding(.bottom, Self.bottomInset)
+                Spacer(minLength: 0)
+            }
+        }
+        .onChange(of: containerSize) { _, _ in
+            clampStoredOffset()
+        }
+    }
+
+    private var cardBody: some View {
+        let info = headerInfo
+        return VStack(alignment: .leading, spacing: 12) {
+            header(badge: info.badge, title: info.title, subtitle: info.subtitle)
+                .padding(.horizontal, 16)
+                .padding(.top, 16)
+
+            ViewThatFits(in: .vertical) {
+                detailContent
+                ScrollView(.vertical, showsIndicators: false) {
+                    detailContent
+                }
+            }
+        }
+    }
+
+    private var detailContent: some View {
         VStack(alignment: .leading, spacing: 12) {
             switch target {
             case .country(let country):
@@ -32,19 +90,85 @@ struct InspectorCardView: View {
                 constellationContent(constellation)
             }
         }
-        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 16)
+        .padding(.bottom, 16)
+    }
+
+    private var headerInfo: (badge: String, title: String, subtitle: String) {
+        switch target {
+        case .country(let c):
+            (c.region, "\(c.flagEmoji) \(c.name)", c.officialName == c.name ? c.subregion : c.officialName)
+        case .body(let b):
+            (b.kind == .star ? "STAR" : (b.kind == .moon ? "MOON" : "PLANET"), b.name, b.subtitle)
+        case .landmark(let lm):
+            (lm.era.rawValue, lm.name, lm.locationName)
+        case .mission(let m):
+            (m.agency, m.name, m.status)
+        case .constellation(let con):
+            ("IAU · \(con.id)", con.name, con.englishName)
+        }
+    }
+
+    private var dragGesture: some Gesture {
+        DragGesture(minimumDistance: 5, coordinateSpace: .named(coordinateSpace))
+            .updating($liveTranslation) { value, state, _ in
+                state = value.translation
+            }
+            .onChanged { _ in
+                onBringToFront()
+            }
+            .onEnded { value in
+                var clamped = clampedOffset(
+                    CGSize(width: storedOffset.width + value.translation.width, height: storedOffset.height + value.translation.height)
+                )
+                if hypot(clamped.width, clamped.height) < 2 {
+                    clamped = .zero
+                }
+                storedOffset = clamped
+            }
+    }
+
+    private func clampedOffset(_ offset: CGSize) -> CGSize {
+        guard containerSize.width > 0, containerSize.height > 0,
+              cardSize.width > 0, cardSize.height > 0 else {
+            return offset
+        }
+
+        let maxX = Self.trailingInset - Self.edgeMargin
+        let minX = min(maxX, -(containerSize.width - Self.trailingInset - Self.edgeMargin - cardSize.width))
+        let clampedX = min(max(offset.width, minX), maxX)
+
+        let minY = Self.edgeMargin - Self.topInset
+        let maxY = max(minY, containerSize.height - Self.edgeMargin - Self.topInset - cardSize.height)
+        let clampedY = min(max(offset.height, minY), maxY)
+
+        return CGSize(width: clampedX, height: clampedY)
+    }
+
+    private func clampStoredOffset() {
+        guard storedOffset != .zero else { return }
+        var clamped = clampedOffset(storedOffset)
+        if hypot(clamped.width, clamped.height) < 2 {
+            clamped = .zero
+        }
+        if clamped != storedOffset {
+            storedOffset = clamped
+        }
+    }
+
+    private func resetPosition() {
+        isPinHovering = false
+        guard storedOffset != .zero else { return }
+        withAnimation(.spring(response: 0.30, dampingFraction: 0.85)) {
+            storedOffset = .zero
+        }
     }
 
     // MARK: - Country Inspector
 
     @ViewBuilder
     private func countryContent(_ c: Country) -> some View {
-        header(
-            badge: c.region,
-            title: "\(c.flagEmoji) \(c.name)",
-            subtitle: c.officialName == c.name ? c.subregion : c.officialName
-        )
-
         HStack(spacing: 8) {
             Label(c.currentLocalTimeString(), systemImage: "clock")
                 .font(.system(size: 11, weight: .medium, design: .monospaced))
@@ -117,9 +241,6 @@ struct InspectorCardView: View {
 
     @ViewBuilder
     private func bodyContent(_ b: PlanetaryBody) -> some View {
-        let kindLabel = b.kind == .star ? "STAR" : (b.kind == .moon ? "MOON" : "PLANET")
-        header(badge: kindLabel, title: b.name, subtitle: b.subtitle)
-
         if vm.isSolarSystemView {
             Button {
                 vm.switchBody(b)
@@ -238,8 +359,6 @@ struct InspectorCardView: View {
 
     @ViewBuilder
     private func landmarkContent(_ lm: PlanetaryLandmark) -> some View {
-        header(badge: lm.era.rawValue, title: lm.name, subtitle: lm.locationName)
-
         HStack(spacing: 6) {
             pill(lm.status.rawValue, color: lm.status == .lost ? .orange : (lm.status == .standing ? .green : .cyan))
             pill(lm.yearBuilt, color: .white.opacity(0.75))
@@ -276,8 +395,6 @@ struct InspectorCardView: View {
 
     @ViewBuilder
     private func missionContent(_ m: SpaceMission) -> some View {
-        header(badge: m.agency, title: m.name, subtitle: m.status)
-
         LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
             StatTile(label: "Launched", value: m.launched)
             StatTile(label: "Altitude", value: m.altitudeLabel)
@@ -306,7 +423,6 @@ struct InspectorCardView: View {
 
     @ViewBuilder
     private func constellationContent(_ con: Constellation) -> some View {
-        header(badge: "IAU · \(con.id)", title: con.name, subtitle: con.englishName)
         LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
             StatTile(label: "Brightest Star", value: con.brightestStar)
             StatTile(label: "Best Season", value: con.season)
@@ -320,7 +436,7 @@ struct InspectorCardView: View {
     // MARK: - Shared Chrome
 
     private func header(badge: String, title: String, subtitle: String) -> some View {
-        HStack(alignment: .top) {
+        HStack(alignment: .top, spacing: 6) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(badge.uppercased())
                     .font(.system(size: 9, weight: .bold, design: .rounded))
@@ -334,19 +450,38 @@ struct InspectorCardView: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
             }
-            Spacer(minLength: 6)
-            Button {
-                vm.selection = nil
-                vm.renderer.selectedCountryID = 0
-                vm.renderer.selectedConstellationID = nil
-                vm.renderer.selectedSolarBodyID = nil
-            } label: {
-                Image(systemName: "xmark.circle.fill")
-                    .font(.system(size: 18))
-                    .foregroundStyle(.white.opacity(0.45))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+            .pointerStyle(isDragging ? .grabActive : .grabIdle)
+
+            HStack(spacing: 6) {
+                if isDisplaced {
+                    Button(action: resetPosition) {
+                        Image(systemName: "pin.circle.fill")
+                            .font(.system(size: 18))
+                            .foregroundStyle(.cyan.opacity(isPinHovering ? 1.0 : 0.78))
+                    }
+                    .buttonStyle(.plain)
+                    .onHover { isPinHovering = $0 }
+                    .help("Reset position")
+                    .accessibilityLabel("Reset position")
+                    .transition(.scale(scale: 0.7).combined(with: .opacity))
+                }
+
+                Button {
+                    vm.selection = nil
+                    vm.renderer.selectedCountryID = 0
+                    vm.renderer.selectedConstellationID = nil
+                    vm.renderer.selectedSolarBodyID = nil
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 18))
+                        .foregroundStyle(.white.opacity(0.45))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Close inspector")
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Close inspector")
+            .animation(.spring(response: 0.24, dampingFraction: 0.85), value: isDisplaced)
         }
     }
 

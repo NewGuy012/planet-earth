@@ -2,13 +2,23 @@ import SwiftUI
 import AtlasCore
 
 struct ContentView: View {
-    private enum FloatingToolbarID { case top, bottom }
+    private enum FloatingPanelID { case top, bottom, inspector }
     private static let hudCoordinateSpace = "atlasHUDCanvas"
 
     @Bindable var vm: AtlasViewModel
     @State private var containerSize: CGSize = .zero
     @State private var bottomDockWidth: CGFloat = 0
-    @State private var frontToolbar: FloatingToolbarID = .top
+    @State private var panelOrder: [FloatingPanelID] = [.bottom, .top, .inspector]
+
+    private func bringToFront(_ panel: FloatingPanelID) {
+        guard panelOrder.last != panel else { return }
+        panelOrder.removeAll { $0 == panel }
+        panelOrder.append(panel)
+    }
+
+    private func zIndex(for panel: FloatingPanelID) -> Double {
+        Double(panelOrder.firstIndex(of: panel) ?? 0)
+    }
 
     private var hoverPillBottomPadding: CGFloat {
         guard containerSize.width > 0, bottomDockWidth > 0 else { return 16 }
@@ -44,21 +54,6 @@ struct ContentView: View {
                 .transition(.move(edge: .leading).combined(with: .opacity))
             }
 
-            // Right Floating Inspector Card (Country / Body / Wonder / NASA Mission / Constellation)
-            if let selection = vm.selection, !vm.showSpaceX {
-                HStack {
-                    Spacer()
-                    VStack {
-                        InspectorCardView(vm: vm, target: selection)
-                            .padding(.trailing, 20)
-                            .padding(.top, 72)
-                            .padding(.bottom, 20)
-                        Spacer(minLength: 0)
-                    }
-                }
-                .transition(.move(edge: .trailing).combined(with: .opacity))
-            }
-
             // Measure Overlay (centered above the resting bottom toolbar)
             if case .measure(let tool) = vm.mode {
                 VStack {
@@ -80,7 +75,7 @@ struct ContentView: View {
                 .padding(.bottom, hoverPillBottomPadding)
             }
 
-            // Draggable Floating Toolbars (isolated ZStack keeps their zIndex below modal overlays)
+            // Draggable Floating HUD (isolated ZStack keeps their zIndex below modal overlays)
             ZStack {
                 DraggableFloatingToolbar(
                     anchor: .top(inset: 14),
@@ -88,13 +83,11 @@ struct ContentView: View {
                     coordinateSpace: Self.hudCoordinateSpace,
                     trailingPadding: 12,
                     verticalPadding: 7,
-                    onBringToFront: {
-                        if frontToolbar != .top { frontToolbar = .top }
-                    }
+                    onBringToFront: { bringToFront(.top) }
                 ) {
                     TopFloatingCapsule(vm: vm)
                 }
-                .zIndex(frontToolbar == .top ? 1 : 0)
+                .zIndex(zIndex(for: .top))
 
                 DraggableFloatingToolbar(
                     anchor: .bottom(inset: 16),
@@ -102,14 +95,26 @@ struct ContentView: View {
                     coordinateSpace: Self.hudCoordinateSpace,
                     trailingPadding: 10,
                     verticalPadding: 6,
-                    onBringToFront: {
-                        if frontToolbar != .bottom { frontToolbar = .bottom }
-                    },
+                    onBringToFront: { bringToFront(.bottom) },
                     onSizeChange: { bottomDockWidth = $0.width }
                 ) {
                     BottomLayerDock(vm: vm)
                 }
-                .zIndex(frontToolbar == .bottom ? 1 : 0)
+                .zIndex(zIndex(for: .bottom))
+
+                // Right Floating Inspector Card (Country / Body / Wonder / NASA Mission / Constellation)
+                if let selection = vm.selection, !vm.showSpaceX {
+                    InspectorCardView(
+                        vm: vm,
+                        target: selection,
+                        containerSize: containerSize,
+                        coordinateSpace: Self.hudCoordinateSpace,
+                        onBringToFront: { bringToFront(.inspector) }
+                    )
+                    .onAppear { bringToFront(.inspector) }
+                    .zIndex(zIndex(for: .inspector))
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
+                }
             }
 
             // Quick Search Overlay (⌘K)
