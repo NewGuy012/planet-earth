@@ -1160,16 +1160,28 @@ func buildAppIcon(force: Bool = false) throws {
 // MARK: - 9. SHA-256 Integrity Manifest
 
 func writeManifest() throws {
-    let entries = try fm.contentsOfDirectory(at: outDir, includingPropertiesForKeys: nil)
-        .filter { $0.lastPathComponent != "manifest.sha256" && !$0.lastPathComponent.hasPrefix(".") }
-        .sorted { $0.lastPathComponent < $1.lastPathComponent }
+    let enumerator = fm.enumerator(
+        at: outDir,
+        includingPropertiesForKeys: [.isRegularFileKey],
+        options: [.skipsHiddenFiles]
+    )
+    var entries: [(relPath: String, url: URL)] = []
+    let basePath = outDir.standardizedFileURL.path + "/"
+    while let url = enumerator?.nextObject() as? URL {
+        guard (try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else { continue }
+        guard url.lastPathComponent != "manifest.sha256" else { continue }
+        let stdPath = url.standardizedFileURL.path
+        guard stdPath.hasPrefix(basePath) else { continue }
+        entries.append((String(stdPath.dropFirst(basePath.count)), url))
+    }
+    entries.sort { $0.relPath < $1.relPath }
     var lines: [String] = []
     var totalBytes = 0
-    for url in entries {
-        let data = try Data(contentsOf: url)
+    for entry in entries {
+        let data = try Data(contentsOf: entry.url)
         totalBytes += data.count
         let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
-        lines.append("\(digest)  Sources/AtlasCore/Resources/\(url.lastPathComponent)")
+        lines.append("\(digest)  Sources/AtlasCore/Resources/\(entry.relPath)")
     }
     let text = lines.joined(separator: "\n") + "\n"
     try text.write(to: outDir.appendingPathComponent("manifest.sha256"), atomically: true, encoding: .utf8)
