@@ -6,6 +6,10 @@ struct InspectorCardView: View {
     private static let topInset: CGFloat = 72
     private static let edgeMargin: CGFloat = 12
     private static let cardCornerRadius: CGFloat = 22
+    private static let defaultWidth: CGFloat = 318
+    private static let minWidth: CGFloat = 260
+    private static let maxWidthCap: CGFloat = 620
+    private static let minHeight: CGFloat = 180
 
     @Bindable var vm: AtlasViewModel
     let target: SelectionTarget
@@ -17,12 +21,36 @@ struct InspectorCardView: View {
     @State private var storedOffset: CGSize = .zero
     @GestureState private var liveTranslation: CGSize? = nil
     @State private var cardSize: CGSize = .zero
+    @State private var customWidth: CGFloat? = nil
+    @State private var customHeight: CGFloat? = nil
+    @State private var resizeStart: (size: CGSize, offset: CGSize)? = nil
+    @State private var isResizeHovering = false
     @State private var isPinHovering = false
     @State private var hoveredInteriorLayerIndex: Int? = nil
     @State private var isSurfaceExpanded = true
     @State private var isInteriorExpanded = false
 
     private var isDragging: Bool { liveTranslation != nil }
+    private var isResizing: Bool { resizeStart != nil }
+
+    private var maxWidthLimit: CGFloat {
+        guard containerSize.width > 0 else { return Self.maxWidthCap }
+        return min(Self.maxWidthCap, max(Self.defaultWidth, containerSize.width - Self.edgeMargin * 2))
+    }
+
+    private var maxHeightLimit: CGFloat {
+        guard containerSize.height > 0 else { return 900 }
+        let topEdge = Self.topInset + storedOffset.height
+        return max(Self.minHeight, containerSize.height - topEdge - bottomInset)
+    }
+
+    private var effectiveWidth: CGFloat {
+        min(max(customWidth ?? Self.defaultWidth, Self.minWidth), maxWidthLimit)
+    }
+
+    private var effectiveHeight: CGFloat? {
+        customHeight.map { min(max($0, Self.minHeight), maxHeightLimit) }
+    }
 
     private var effectiveOffset: CGSize {
         let delta = liveTranslation ?? .zero
@@ -40,7 +68,7 @@ struct InspectorCardView: View {
             Spacer()
             VStack {
                 cardBody
-                    .frame(width: 318)
+                    .frame(width: effectiveWidth, height: effectiveHeight, alignment: .top)
                     .atlasGlassCard(cornerRadius: Self.cardCornerRadius)
                     .foregroundStyle(.white)
                     .contentShape(RoundedRectangle(cornerRadius: Self.cardCornerRadius, style: .continuous))
@@ -50,6 +78,9 @@ struct InspectorCardView: View {
                     }
                     .pointerStyle(isDragging ? .grabActive : nil)
                     .gesture(dragGesture)
+                    .overlay(alignment: .bottomTrailing) {
+                        resizeHandle
+                    }
                     .offset(effectiveOffset)
                     .padding(.trailing, Self.trailingInset)
                     .padding(.top, Self.topInset)
@@ -58,6 +89,11 @@ struct InspectorCardView: View {
             }
         }
         .onChange(of: containerSize) { _, _ in
+            clampCustomSize()
+            clampStoredOffset()
+        }
+        .onChange(of: bottomInset) { _, _ in
+            clampCustomSize()
             clampStoredOffset()
         }
         .onChange(of: target) { _, _ in
@@ -180,6 +216,89 @@ struct InspectorCardView: View {
         }
         if clamped != storedOffset {
             storedOffset = clamped
+        }
+    }
+
+    private var resizeHandle: some View {
+        Path { path in
+            path.move(to: CGPoint(x: 9, y: 1))
+            path.addLine(to: CGPoint(x: 1, y: 9))
+            path.move(to: CGPoint(x: 10, y: 5))
+            path.addLine(to: CGPoint(x: 5, y: 10))
+        }
+        .stroke(
+            Color.white.opacity(isResizing ? 0.90 : (isResizeHovering ? 0.68 : 0.32)),
+            style: StrokeStyle(lineWidth: 1.4, lineCap: .round)
+        )
+        .frame(width: 11, height: 11)
+        .padding(.trailing, 7)
+        .padding(.bottom, 7)
+        .frame(width: 24, height: 24, alignment: .bottomTrailing)
+        .contentShape(Rectangle())
+        .onHover { isResizeHovering = $0 }
+        .pointerStyle(.frameResize(position: .bottomTrailing))
+        .onTapGesture(count: 2, perform: resetSize)
+        .highPriorityGesture(resizeGesture)
+        .help("Drag to resize · Double-click to reset size")
+        .accessibilityLabel("Resize inspector")
+        .accessibilityHint("Drag to resize panel, or double-click to reset size")
+    }
+
+    private var resizeGesture: some Gesture {
+        DragGesture(minimumDistance: 3, coordinateSpace: .named(coordinateSpace))
+            .onChanged { value in
+                if resizeStart == nil {
+                    onBringToFront()
+                    resizeStart = (size: cardSize, offset: storedOffset)
+                }
+                guard let start = resizeStart else { return }
+
+                let widthMoved = customWidth != nil || abs(value.translation.width) >= 4
+                let heightMoved = customHeight != nil || abs(value.translation.height) >= 4
+
+                let nextWidth: CGFloat
+                if widthMoved {
+                    nextWidth = min(max(start.size.width + value.translation.width, Self.minWidth), maxWidthLimit)
+                    customWidth = nextWidth
+                } else {
+                    nextWidth = start.size.width
+                }
+
+                if heightMoved {
+                    let topEdge = Self.topInset + start.offset.height
+                    let maxH = max(Self.minHeight, containerSize.height - topEdge - bottomInset)
+                    customHeight = min(max(start.size.height + value.translation.height, Self.minHeight), maxH)
+                }
+
+                // Shift X with applied width growth so the left edge stays anchored until hitting the right margin.
+                if widthMoved {
+                    let appliedDX = nextWidth - start.size.width
+                    let maxX = Self.trailingInset - Self.edgeMargin
+                    let minX = min(maxX, -(containerSize.width - Self.trailingInset - Self.edgeMargin - nextWidth))
+                    storedOffset.width = min(max(start.offset.width + appliedDX, minX), maxX)
+                }
+            }
+            .onEnded { _ in
+                resizeStart = nil
+            }
+    }
+
+    private func clampCustomSize() {
+        if let w = customWidth {
+            let clamped = min(max(w, Self.minWidth), maxWidthLimit)
+            if clamped != w { customWidth = clamped }
+        }
+        if let h = customHeight {
+            let clamped = min(max(h, Self.minHeight), maxHeightLimit)
+            if clamped != h { customHeight = clamped }
+        }
+    }
+
+    private func resetSize() {
+        guard customWidth != nil || customHeight != nil else { return }
+        withAnimation(.spring(response: 0.30, dampingFraction: 0.85)) {
+            customWidth = nil
+            customHeight = nil
         }
     }
 
