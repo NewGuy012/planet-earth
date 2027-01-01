@@ -1738,11 +1738,11 @@ enum SpaceXRocketSceneBuilder {
             subParts: tankSub
         )
 
-        // 5. Mars Landing Legs (6 crush-core self-leveling legs stowed along aft skirt -> swing radially outward when exploded)
+        // 5. Mars Landing Legs (6 crush-core self-leveling legs offset 30° from aft flaps so zero overlap!)
         let legsRoot = SCNNode()
         var legsSub: [SubPartMotion] = []
         for i in 0..<6 {
-            let a = Float(i) * (Float.pi * 2 / 6)
+            let a = Float(i) * (Float.pi * 2 / 6) + Float.pi / 6
             let leg = makeLandingLegNode(length: 1.15, width: 0.14)
             legsRoot.addChildNode(leg)
             legsSub.append(SubPartMotion(
@@ -1884,14 +1884,14 @@ enum SpaceXRocketSceneBuilder {
         let angles: [Float] = [0, Float.pi * 0.5, Float.pi, Float.pi * 1.5]
         for i in 0..<4 {
             let a = angles[i] + Float.pi * 0.25
-            let fin = makeGridFinNode(width: 0.24, height: 0.30, depth: 0.045, cellsX: 5, cellsY: 5, material: mats.titaniumGrid)
+            let fin = makeGridFinNode(width: 0.30, height: 0.24, depth: 0.045, cellsX: 5, cellsY: 5, material: mats.titaniumGrid)
             interRoot.addChildNode(fin)
             interSub.append(SubPartMotion(
                 node: fin,
                 assembledPos: SIMD3(cos(a) * (coreR + 0.04), -0.18, sin(a) * (coreR + 0.04)),
-                assembledEuler: SIMD3(0, -a + Float.pi * 0.5, 0),
+                assembledEuler: SIMD3(0, -a + Float.pi * 0.5, -Float.pi * 0.5),
                 explodedPos: SIMD3(cos(a) * (coreR + 0.34), 0.14, sin(a) * (coreR + 0.34)),
-                explodedEuler: SIMD3(Float.pi * 0.45, -a + Float.pi * 0.5, 0),
+                explodedEuler: SIMD3(Float.pi * 0.45, -a + Float.pi * 0.5, -Float.pi * 0.5),
                 assembledScale: 1.0,
                 explodedScale: 1.35
             ))
@@ -2134,16 +2134,16 @@ enum SpaceXRocketSceneBuilder {
                     explodedEuler: SIMD3(-0.62, -a + Float.pi * 0.5, 0)
                 ))
 
-                let fin = makeGridFinNode(width: 0.20, height: 0.24, depth: 0.038, cellsX: 5, cellsY: 5, material: mats.titaniumGrid)
+                let fin = makeGridFinNode(width: 0.24, height: 0.20, depth: 0.038, cellsX: 5, cellsY: 5, material: mats.titaniumGrid)
                 recRoot.addChildNode(fin)
                 let fRow: Float = qIdx < 2 ? 0.66 : 0.34
                 let fCol: Float = (qIdx % 2 == 0) ? -0.18 : 0.18
                 recSub.append(SubPartMotion(
                     node: fin,
                     assembledPos: SIMD3(cx + cos(a) * (coreR + 0.035), finY, sin(a) * (coreR + 0.035)),
-                    assembledEuler: SIMD3(0, -a + Float.pi * 0.5, 0),
+                    assembledEuler: SIMD3(0, -a + Float.pi * 0.5, -Float.pi * 0.5),
                     explodedPos: SIMD3(groupX + fCol, fRow, 0.06),
-                    explodedEuler: SIMD3(0.28, -0.12, 0),
+                    explodedEuler: SIMD3(0.28, -0.12, -Float.pi * 0.5),
                     assembledScale: 1.0,
                     explodedScale: 1.24
                 ))
@@ -2879,7 +2879,7 @@ enum SpaceXRocketSceneBuilder {
     }
 
     /// Carbon-fiber landing leg fairing with telescoping hydraulic piston strut.
-    static func makeLandingLegNode(length: Float, width: Float) -> SCNNode {
+    static func makeLandingLegNode(length: Float, width: Float, taperedTip: Bool = false) -> SCNNode {
         let mats = SpaceXMaterialLibrary.shared
         let root = SCNNode()
 
@@ -2891,16 +2891,25 @@ enum SpaceXRocketSceneBuilder {
         strut.position = SCNVector3(0, length * 0.08, -width * 0.40)
         strut.eulerAngles = SCNVector3(0.06, 0, 0)
 
-        let foot = SCNNode(geometry: SCNCylinder(radius: CGFloat(width * 0.58), height: 0.03))
-        foot.geometry?.materials = [mats.titaniumGrid]
-        foot.position = SCNVector3(0, -length * 0.5, 0)
+        let foot: SCNNode
+        if taperedTip {
+            // Sleek tapered aerodynamic fairing tip so stowed legs sit flush against Falcon boosters
+            let tip = SCNCone(topRadius: CGFloat(width * 0.36), bottomRadius: CGFloat(width * 0.18), height: CGFloat(width * 0.45))
+            tip.materials = [mats.carbonComposite]
+            foot = SCNNode(geometry: tip)
+            foot.position = SCNVector3(0, -length * 0.5 - width * 0.14, 0)
+        } else {
+            foot = SCNNode(geometry: SCNCylinder(radius: CGFloat(width * 0.58), height: 0.03))
+            foot.geometry?.materials = [mats.titaniumGrid]
+            foot.position = SCNVector3(0, -length * 0.5, 0)
+        }
 
         root.addChildNode(body); root.addChildNode(strut); root.addChildNode(foot)
         return root
     }
 
     /// Exact Super Heavy 33-Raptor cluster: 20 outer + 10 mid + 3 center concentric rings.
-    static func makeRaptorCluster33Node(radius: Float) -> SCNNode {
+    static func makeRaptorCluster33Node(radius: Float, innerMat: SCNMaterial? = nil) -> SCNNode {
         let mats = SpaceXMaterialLibrary.shared
         let root = SCNNode()
 
@@ -2916,7 +2925,7 @@ enum SpaceXRocketSceneBuilder {
             (3,  0.19, Float.pi / 6)
         ]
 
-        let bellGeoms = makeEngineBellGeometries(throatR: 0.017, exitR: 0.038, height: 0.145, outerMat: mats.raptorBell, innerMat: mats.raptorInner)
+        let bellGeoms = makeEngineBellGeometries(throatR: 0.017, exitR: 0.038, height: 0.145, outerMat: mats.raptorBell, innerMat: innerMat ?? mats.raptorInner)
         for ring in rings {
             let rr = radius * ring.radFrac
             for i in 0..<ring.count {
@@ -2930,7 +2939,7 @@ enum SpaceXRocketSceneBuilder {
     }
 
     /// Exact Falcon 9 Octaweb: 8 perimeter + 1 center Merlin 1D engine bells.
-    static func makeOctaweb9Node(radius: Float) -> SCNNode {
+    static func makeOctaweb9Node(radius: Float, innerMat: SCNMaterial? = nil) -> SCNNode {
         let mats = SpaceXMaterialLibrary.shared
         let root = SCNNode()
 
@@ -2939,11 +2948,12 @@ enum SpaceXRocketSceneBuilder {
         shield.position = SCNVector3(0, 0.09, 0)
         root.addChildNode(shield)
 
-        let center = makeEngineBellNode(throatR: 0.022, exitR: 0.048, height: 0.17, outerMat: mats.raptorBell, innerMat: mats.raptorInner)
+        let resolvedInner = innerMat ?? mats.raptorInner
+        let center = makeEngineBellNode(throatR: 0.022, exitR: 0.048, height: 0.17, outerMat: mats.raptorBell, innerMat: resolvedInner)
         center.position = SCNVector3(0, -0.02, 0)
         root.addChildNode(center)
 
-        let perimeterGeoms = makeEngineBellGeometries(throatR: 0.021, exitR: 0.046, height: 0.165, outerMat: mats.raptorBell, innerMat: mats.raptorInner)
+        let perimeterGeoms = makeEngineBellGeometries(throatR: 0.021, exitR: 0.046, height: 0.165, outerMat: mats.raptorBell, innerMat: resolvedInner)
         for i in 0..<8 {
             let a = Float(i) * (Float.pi * 2 / 8)
             let bell = makeEngineBellNode(geometries: perimeterGeoms, height: 0.165)

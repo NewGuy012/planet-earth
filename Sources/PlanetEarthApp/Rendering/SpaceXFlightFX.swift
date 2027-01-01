@@ -7,7 +7,13 @@ import simd
 
 @MainActor
 enum SpaceXFlightFX {
-    /// Cached soft Gaussian radial sprite shared by steam, RCS, dust, and plasma spark emitters.
+    /// 1×1 opaque white texture bound to diffuse on shader-modifier materials so SceneKit always populates `_surface.diffuseTexcoord`.
+    private static let unitWhiteTexture: NSImage = SpaceXMaterialLibrary.drawImage(width: 2, height: 2) { ctx, size in
+        ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+        ctx.fill(CGRect(origin: .zero, size: size))
+    }
+
+    /// Cached soft Gaussian radial sprite shared by steam, RCS, and dust emitters.
     static let softCloudSprite: NSImage = {
         SpaceXMaterialLibrary.drawImage(width: 128, height: 128) { ctx, size in
             let cs = CGColorSpaceCreateDeviceRGB()
@@ -29,17 +35,17 @@ enum SpaceXFlightFX {
             let cs = CGColorSpaceCreateDeviceRGB()
             let colors: [CGColor] = [
                 CGColor(red: 1.0, green: 0.96, blue: 0.85, alpha: 1.0),
-                CGColor(red: 1.0, green: 0.55, blue: 0.18, alpha: 0.72),
-                CGColor(red: 1.0, green: 0.22, blue: 0.05, alpha: 0.0)
+                CGColor(red: 1.0, green: 0.58, blue: 0.20, alpha: 0.68),
+                CGColor(red: 1.0, green: 0.24, blue: 0.06, alpha: 0.0)
             ]
-            if let grad = CGGradient(colorsSpace: cs, colors: colors as CFArray, locations: [0, 0.28, 1]) {
+            if let grad = CGGradient(colorsSpace: cs, colors: colors as CFArray, locations: [0, 0.26, 1]) {
                 let c = CGPoint(x: size.width * 0.5, y: size.height * 0.5)
                 ctx.drawRadialGradient(grad, startCenter: c, startRadius: 0, endCenter: c, endRadius: size.width * 0.5, options: [])
             }
         }
     }()
 
-    /// Feathered radial alpha fade modifier so 3D pads & terrain dissolve cleanly into the background schematic.
+    /// Feathered radial alpha fade modifier (premultiplied) so 3D pads & terrain dissolve cleanly into the backdrop.
     static let featheredGroundFragmentShader = """
     #pragma arguments
     float u_fadeInner;
@@ -49,8 +55,9 @@ enum SpaceXFlightFX {
     #pragma body
     float2 centered = (_surface.diffuseTexcoord - float2(0.5)) * 2.0;
     float r = length(centered);
-    float fade = 1.0 - smoothstep(u_fadeInner, u_fadeOuter, r);
-    _output.color.a *= fade * u_opacity;
+    float factor = (1.0 - smoothstep(u_fadeInner, u_fadeOuter, r)) * u_opacity;
+    _output.color.rgb *= factor;
+    _output.color.a *= factor;
     """
 
     static let planetLimbFragmentShader = """
@@ -61,8 +68,23 @@ enum SpaceXFlightFX {
     #pragma body
     float ndv = abs(dot(normalize(_surface.normal), normalize(_surface.view)));
     float fres = pow(1.0 - ndv, 3.0);
-    _output.color.rgb = u_limbColor * (fres * 2.1 * u_intensity);
-    _output.color.a = clamp(fres * 1.15 * u_intensity, 0.0, 1.0);
+    float a = clamp(fres * 1.10 * u_intensity, 0.0, 1.0);
+    _output.color = float4(u_limbColor * (fres * 1.85 * u_intensity), a);
+    """
+
+    /// Subtle windward stagnation gradient for ceramic TPS tiles during hypersonic heating.
+    static let tpsHeatFragmentShader = """
+    #pragma arguments
+    float u_heat;
+    #pragma body
+    if (u_heat > 0.01) {
+        float2 uv = _surface.diffuseTexcoord;
+        float center = pow(sin(clamp(uv.x, 0.0, 1.0) * 3.14159265), 1.3);
+        float noseBias = 0.68 + 0.32 * smoothstep(0.30, 0.95, uv.y);
+        float heat = u_heat * (0.28 + 0.72 * center * noseBias);
+        float3 glow = mix(float3(0.95, 0.20, 0.04), float3(1.15, 0.56, 0.14), clamp(heat, 0.0, 1.0));
+        _output.color.rgb += glow * heat * 0.95;
+    }
     """
 
     private static let plumeGeometryShader = """
@@ -70,77 +92,134 @@ enum SpaceXFlightFX {
     float u_throttle;
     float u_vacuum;
     float u_lengthScale;
+    float u_radiusScale;
+    float u_groundClip;
     #pragma body
     float d = clamp(1.0 - _geometry.texcoords[0].y, 0.0, 1.0);
-    float flutter = sin(scn_frame.time * 48.0 - d * 22.0 + _geometry.position.x * 9.0) * 0.035 * d;
-    float vacFlare = 1.0 + u_vacuum * (pow(d, 0.85) * 1.85);
-    float radial = (vacFlare + flutter) * mix(0.65, 1.0, u_throttle);
+    float flutter = sin(scn_frame.time * 46.0 - d * 24.0 + _geometry.position.x * 11.0) * 0.026 * d;
+    float vacFlare = 1.0 + u_vacuum * (pow(d, 0.90) * 1.95);
+    float targetLen = max(0.05, u_throttle * u_lengthScale * mix(1.0, 1.44, u_vacuum));
+    float rawY = _geometry.position.y * targetLen;
+    float clipLim = max(0.14, u_groundClip);
+    float over = max(0.0, (-rawY) - clipLim);
+    float clampedY = (over > 0.0) ? (-clipLim + 0.04 * exp(-over * 1.2)) : rawY;
+    float splash = 1.0 + min(2.3, over * 0.72) * smoothstep(0.20, 1.0, (-clampedY) / clipLim);
+    float radial = (vacFlare + flutter) * u_radiusScale * mix(0.76, 1.0, u_throttle) * splash;
     _geometry.position.xz *= radial;
-    _geometry.position.y *= max(0.05, u_throttle * u_lengthScale * mix(1.0, 1.48, u_vacuum));
+    _geometry.position.y = clampedY;
     """
 
     private static let plumeFragmentShader = """
     #pragma arguments
     float u_throttle;
     float u_vacuum;
-    float u_propellant; // 0 = methalox (violet-blue), 1 = kerolox (amber-orange)
+    float u_propellant; // 0 = methalox (cyan-violet), 1 = kerolox (golden-amber)
     float u_core;       // 1 = hot inner Mach core, 0 = outer expanding sheath
+    float u_impaction;  // 0 = free-stream, 0..1 = ground impingement glow boost
     #pragma transparent
     #pragma body
     float2 uv = _surface.diffuseTexcoord;
     float d = clamp(1.0 - uv.y, 0.0, 1.0);
     float ndv = abs(dot(normalize(_surface.normal), normalize(_surface.view)));
-    float softEdge = pow(ndv, mix(1.35, 2.2, u_core));
+    float softEdge = pow(ndv, mix(1.85, 2.55, u_core));
 
-    // Mach shock diamonds crisp at sea level, diffused into smooth glow in vacuum
-    float freq = mix(18.0, 9.0, u_vacuum);
-    float wave = pow(max(0.0, sin((d * freq - scn_frame.time * 26.0) * 1.5)), 4.0);
-    float diamond = wave * (1.0 - d * 0.85) * (1.0 - u_vacuum * 0.72) * (0.45 + 0.85 * u_core);
+    // Crisp sea-level Mach shock diamonds diffusing smoothly into wide translucent vacuum plume
+    float freq = mix(22.0, 8.0, u_vacuum);
+    float shockNode = pow(max(0.0, sin((d * freq - scn_frame.time * 28.0) * 1.5708)), 6.0);
+    float diamond = shockNode * (1.0 - d * 0.82) * (1.0 - u_vacuum * 0.86) * mix(0.28, 1.25, u_core);
 
-    float turb = 0.85 + 0.15 * sin(uv.x * 25.0 + scn_frame.time * 34.0 - d * 18.0);
-    float axialFade = smoothstep(0.0, 0.055, d) * pow(1.0 - d, mix(1.25, 1.85, u_core));
+    // Integer multiple of 2*pi along uv.x avoids any seam on closed lathes
+    float turb = 0.87 + 0.13 * sin(uv.x * 25.132741 + scn_frame.time * 34.0 - d * 18.0);
+    float axialFade = smoothstep(0.0, 0.045, d) * pow(1.0 - d, mix(1.55, 2.15, u_core));
 
-    // Methalox: incandescent white-cyan -> electric blue -> violet-pink outer plume
-    float3 mCore = float3(1.0, 0.96, 1.0);
-    float3 mMid  = float3(0.45, 0.72, 1.0);
-    float3 mTail = float3(0.62, 0.34, 0.96);
-    float3 methalox = mix(mix(mCore, mMid, smoothstep(0.04, 0.34, d)), mTail, smoothstep(0.28, 0.88, d));
+    // Methalox: pale-white throat -> electric cyan-blue -> lavender-violet outer shear layer
+    float3 mCore = float3(0.95, 0.96, 1.0);
+    float3 mMid  = float3(0.36, 0.68, 1.0);
+    float3 mTail = float3(0.58, 0.28, 0.94);
+    float3 methalox = mix(mix(mCore, mMid, smoothstep(0.03, 0.30, d)), mTail, smoothstep(0.24, 0.86, d));
+    methalox = mix(methalox, float3(1.0, 0.95, 1.0), clamp(diamond * 0.72, 0.0, 0.85));
 
-    // Kerolox: brilliant white-yellow -> golden amber -> rich smoky orange tail
-    float3 kCore = float3(1.0, 0.95, 0.80);
-    float3 kMid  = float3(1.0, 0.62, 0.18);
-    float3 kTail = float3(0.95, 0.28, 0.06);
-    float3 kerolox = mix(mix(kCore, kMid, smoothstep(0.05, 0.30, d)), kTail, smoothstep(0.25, 0.88, d));
+    // Kerolox: creamy-white core -> luminous golden amber -> deep burnt-orange outer sheath
+    float3 kCore = float3(1.0, 0.96, 0.84);
+    float3 kMid  = float3(1.0, 0.58, 0.16);
+    float3 kTail = float3(0.90, 0.24, 0.05);
+    float3 kerolox = mix(mix(kCore, kMid, smoothstep(0.04, 0.28, d)), kTail, smoothstep(0.22, 0.86, d));
+    kerolox = mix(kerolox, float3(1.0, 0.94, 0.76), clamp(diamond * 0.65, 0.0, 0.80));
 
     float3 col = mix(methalox, kerolox, u_propellant);
-    float bright = (mix(1.35, 2.35, u_core) + diamond * 1.65) * turb;
-    float alpha = axialFade * softEdge * u_throttle * mix(0.68, 0.96, u_core);
+    float vacDim = mix(1.0, 0.68, u_vacuum);
+    float impGlow = u_impaction * 0.38 * smoothstep(0.25, 0.88, d);
+    float bright = (mix(0.88, 1.48, u_core) + diamond * 1.15 + impGlow) * turb * vacDim;
+    float alpha = clamp(axialFade * softEdge * u_throttle * mix(0.58, 0.92, u_core) * mix(1.0, 0.72, u_vacuum), 0.0, 0.96);
 
-    _output.color = float4(col * bright, clamp(alpha, 0.0, 1.0));
+    // Premultiply RGB by alpha for SceneKit Metal additive/transparent compositing
+    _output.color = float4(col * bright * alpha, alpha);
+    """
+
+    private static let hotStageVentFragmentShader = """
+    #pragma arguments
+    float u_intensity;
+    #pragma transparent
+    #pragma body
+    float2 uv = _surface.diffuseTexcoord;
+    float radialOut = clamp(uv.y, 0.0, 1.0);
+    float ndv = abs(dot(normalize(_surface.normal), normalize(_surface.view)));
+    // 14 radial exhaust jets aligned with the 14 diagonal truss bays (28*pi = 14*2*pi)
+    float jets = 0.64 + 0.36 * pow(0.5 + 0.5 * sin(uv.x * 87.964594), 2.0);
+    float pulse = 0.88 + 0.12 * sin(scn_frame.time * 44.0 - radialOut * 16.0);
+    float fade = smoothstep(0.0, 0.10, radialOut) * pow(1.0 - radialOut, 1.65) * pow(ndv, 0.85);
+    float3 inner = float3(1.0, 0.96, 1.0);
+    float3 mid   = float3(0.52, 0.78, 1.0);
+    float3 outer = float3(0.70, 0.36, 0.98);
+    float3 col = mix(mix(inner, mid, smoothstep(0.05, 0.40, radialOut)), outer, smoothstep(0.35, 0.92, radialOut));
+    float alpha = clamp(u_intensity * fade * jets * pulse * 0.88, 0.0, 0.92);
+    _output.color = float4(col * (1.45 * alpha), alpha);
     """
 
     private static let plasmaFragmentShader = """
     #pragma arguments
     float u_plasma;
     float u_heatBias;
+    float u_wrapMode; // 0 = open windward belly+nose shell, 1 = 360° axisymmetric aft bow-shock
+    float u_layer;    // 0 = inner bow-shock core, 1 = outer ionized wake
     #pragma transparent
     #pragma body
     float2 uv = _surface.diffuseTexcoord;
     float ndv = abs(dot(normalize(_surface.normal), normalize(_surface.view)));
-    float streak1 = sin(uv.y * 28.0 + scn_frame.time * 22.0 + sin(uv.x * 16.0) * 1.5);
-    float streak2 = cos(uv.x * 22.0 - scn_frame.time * 18.0 + uv.y * 14.0);
-    float turb = 0.58 + 0.42 * (streak1 * 0.5 + streak2 * 0.5);
 
-    // Hot white-yellow stagnation ridge fading to orange and ionized magenta wake
-    float ridge = smoothstep(0.15, 0.92, sin(uv.x * 3.14159));
-    float3 hot = float3(1.0, 0.94, 0.72);
-    float3 mid = float3(1.0, 0.44, 0.10);
-    float3 wake = float3(0.92, 0.18, 0.45);
-    float3 col = mix(wake, mix(mid, hot, ridge * 0.85), clamp(turb + u_heatBias * 0.25, 0.0, 1.0));
+    float s1 = sin(uv.y * 26.0 - scn_frame.time * 24.0 + sin(uv.x * 18.849556) * 1.35);
+    float s2 = cos(uv.x * 25.132741 + scn_frame.time * 16.0 - uv.y * 16.0);
+    float turb = 0.62 + 0.38 * (s1 * 0.55 + s2 * 0.45);
 
-    float edgeFade = smoothstep(0.0, 0.22, uv.x) * smoothstep(1.0, 0.78, uv.x) * smoothstep(0.0, 0.16, uv.y) * smoothstep(1.0, 0.78, uv.y);
-    float alpha = u_plasma * edgeFade * (0.45 + 0.55 * (1.0 - ndv * 0.45)) * (0.65 + 0.45 * turb);
-    _output.color = float4(col * 2.15, clamp(alpha, 0.0, 0.92));
+    float ridge;
+    float envFade;
+    if (u_wrapMode > 0.5) {
+        // 360° aft bow-shock: stagnation peak on blunt aft cap (uv.y = 0), streaming up into wake (uv.y = 1)
+        ridge = pow(1.0 - uv.y, 1.85);
+        float capFade = smoothstep(0.0, 0.07, uv.y);
+        float wakeFade = pow(1.0 - uv.y, mix(1.45, 2.05, u_layer));
+        float fres = pow(ndv, mix(1.35, 1.85, u_layer));
+        envFade = capFade * wakeFade * fres;
+    } else {
+        // Windward belly + ogive nose: hottest along stagnation centerline (uv.x = 0.5) & nose (uv.y -> 0.85)
+        float centerWeight = sin(clamp(uv.x, 0.0, 1.0) * 3.14159265);
+        ridge = pow(centerWeight, 1.35) * (0.72 + 0.28 * smoothstep(0.35, 0.92, uv.y));
+        float flankFade = smoothstep(0.0, 0.20, uv.x) * smoothstep(1.0, 0.80, uv.x);
+        float endFade = smoothstep(0.0, 0.12, uv.y) * smoothstep(1.0, 0.88, uv.y);
+        float fres = pow(ndv, mix(0.85, 1.45, u_layer));
+        envFade = flankFade * endFade * (0.28 + 0.72 * fres);
+    }
+
+    float3 hot  = float3(1.0, 0.92, 0.72);
+    float3 mid  = float3(1.0, 0.42, 0.10);
+    float3 wake = float3(0.92, 0.16, 0.44);
+    float tempMix = clamp(ridge * 0.85 + turb * 0.28 + u_heatBias * 0.20 - u_layer * 0.35, 0.0, 1.0);
+    float3 col = mix(wake, mix(mid, hot, smoothstep(0.38, 0.92, tempMix)), smoothstep(0.08, 0.75, tempMix));
+
+    float bright = mix(1.42, 0.90, u_layer) * (0.76 + 0.34 * turb);
+    float alpha = clamp(u_plasma * envFade * mix(0.84, 0.46, u_layer) * (0.72 + 0.28 * turb), 0.0, 0.88);
+
+    _output.color = float4(col * bright * alpha, alpha);
     """
 
     private static let transonicVaporFragmentShader = """
@@ -152,9 +231,9 @@ enum SpaceXFlightFX {
     float ndv = abs(dot(normalize(_surface.normal), normalize(_surface.view)));
     float axial = smoothstep(0.0, 0.28, uv.y) * smoothstep(1.0, 0.42, uv.y);
     float fres = pow(1.0 - ndv, 0.85) * smoothstep(0.02, 0.35, ndv);
-    float shimmer = 0.86 + 0.14 * sin(uv.x * 24.0 + scn_frame.time * 18.0);
-    float alpha = u_intensity * axial * (0.28 + 0.72 * fres) * shimmer * 0.44;
-    _output.color = float4(0.90, 0.95, 1.0, clamp(alpha, 0.0, 0.46));
+    float shimmer = 0.86 + 0.14 * sin(uv.x * 25.132741 + scn_frame.time * 18.0);
+    float alpha = clamp(u_intensity * axial * (0.28 + 0.72 * fres) * shimmer * 0.42, 0.0, 0.44);
+    _output.color = float4(float3(0.90, 0.95, 1.0) * alpha, alpha);
     """
 
     // MARK: - Particle Systems
@@ -191,28 +270,28 @@ enum SpaceXFlightFX {
         ps.particleVelocity = 3.8
         ps.particleVelocityVariation = 0.9
         ps.spreadingAngle = 14
-        ps.particleSize = 0.28
-        ps.particleSizeVariation = 0.12
-        ps.particleColor = NSColor(calibratedRed: 0.90, green: 0.95, blue: 1.0, alpha: 0.58)
+        ps.particleSize = 0.26
+        ps.particleSizeVariation = 0.10
+        ps.particleColor = NSColor(calibratedRed: 0.90, green: 0.95, blue: 1.0, alpha: 0.54)
         ps.blendMode = .additive
         ps.isLightingEnabled = false
         ps.loops = true
         return ps
     }
 
-    static func makeReentrySparksSystem() -> SCNParticleSystem {
+    static func makeReentrySparksSystem(direction: SCNVector3 = SCNVector3(0, 1, 0)) -> SCNParticleSystem {
         let ps = SCNParticleSystem()
         ps.particleImage = sparkSprite
         ps.birthRate = 0
-        ps.particleLifeSpan = 0.55
-        ps.particleLifeSpanVariation = 0.22
-        ps.particleVelocity = 9.5
-        ps.particleVelocityVariation = 3.0
-        ps.spreadingAngle = 22
-        ps.emittingDirection = SCNVector3(0, 1, 0)
-        ps.particleSize = 0.18
-        ps.particleSizeVariation = 0.10
-        ps.particleColor = NSColor(calibratedRed: 1.0, green: 0.58, blue: 0.22, alpha: 0.92)
+        ps.particleLifeSpan = 0.44
+        ps.particleLifeSpanVariation = 0.16
+        ps.particleVelocity = 8.8
+        ps.particleVelocityVariation = 2.6
+        ps.spreadingAngle = 18
+        ps.emittingDirection = direction
+        ps.particleSize = 0.082
+        ps.particleSizeVariation = 0.042
+        ps.particleColor = NSColor(calibratedRed: 1.0, green: 0.58, blue: 0.22, alpha: 0.85)
         ps.blendMode = .additive
         ps.isLightingEnabled = false
         ps.loops = true
@@ -244,61 +323,71 @@ enum SpaceXFlightFX {
         return ps
     }
 
-    // MARK: - Plume & Plasma Material Factories
+    // MARK: - Plume, Hot-Stage Vent & Plasma Material Factories
 
     static func makePlumeRig(radius: Float, length: Float, isMethalox: Bool) -> PlumeEffectRig {
         let root = SCNNode()
         root.name = "plumeRig"
 
-        // Outer expanding plume sheath (y = -length .. 0, exit at y = 0)
-        let outerProfile: [(Float, Float)] = [
-            (radius * 0.10, -length),
-            (radius * 0.88, -length * 0.58),
-            (radius * 1.12, -length * 0.24),
-            (radius * 0.94, 0.0)
-        ]
+        // Smooth 20-segment outer expanding plume sheath (y = -length .. 0, exit at y = 0)
+        let segments = 20
+        var outerProfile: [(Float, Float)] = []
+        var innerProfile: [(Float, Float)] = []
+        outerProfile.reserveCapacity(segments + 1)
+        innerProfile.reserveCapacity(segments + 1)
+
+        for i in 0...segments {
+            let v = Float(i) / Float(segments) // 0 = tail tip, 1 = nozzle exit
+            let d = 1.0 - v
+            let yOuter = -length * d
+            let swell = 0.90 + 0.30 * sin(pow(d, 0.55) * Float.pi)
+            let taper = pow(max(0.0, v), 0.48)
+            let rOuter = max(radius * 0.06, radius * swell * taper)
+            outerProfile.append((rOuter, yOuter))
+
+            let yInner = -length * 0.76 * d
+            let innerSwell = 0.70 + 0.14 * sin(pow(d, 0.65) * Float.pi)
+            let innerTaper = pow(max(0.0, v), 0.62)
+            let rInner = max(radius * 0.03, radius * innerSwell * innerTaper)
+            innerProfile.append((rInner, yInner))
+        }
+
         let outerMat = makePlumeMaterial(isMethalox: isMethalox, isCore: false)
-        let outerNode = SCNNode(geometry: SpaceXRocketSceneBuilder.makeLatheGeometry(profile: outerProfile, radialSegments: 24, material: outerMat))
+        let outerNode = SCNNode(geometry: SpaceXRocketSceneBuilder.makeLatheGeometry(profile: outerProfile, radialSegments: 28, material: outerMat))
         outerNode.renderingOrder = 12
         outerNode.castsShadow = false
 
-        // Bright inner Mach-diamond core
-        let innerProfile: [(Float, Float)] = [
-            (radius * 0.06, -length * 0.78),
-            (radius * 0.46, -length * 0.42),
-            (radius * 0.68, -length * 0.16),
-            (radius * 0.72, 0.0)
-        ]
         let innerMat = makePlumeMaterial(isMethalox: isMethalox, isCore: true)
-        let innerNode = SCNNode(geometry: SpaceXRocketSceneBuilder.makeLatheGeometry(profile: innerProfile, radialSegments: 20, material: innerMat))
+        let innerNode = SCNNode(geometry: SpaceXRocketSceneBuilder.makeLatheGeometry(profile: innerProfile, radialSegments: 24, material: innerMat))
         innerNode.renderingOrder = 14
         innerNode.castsShadow = false
 
-        // Local omni dynamic plume glow illuminating aft skirt, fins, pad & tower!
+        // Calibrated local omni plume glow illuminating aft skirt, fins, pad & tower without harsh white clipping
         let light = SCNLight()
         light.type = .omni
         light.intensity = 0
-        light.attenuationStartDistance = 0.6
-        light.attenuationEndDistance = 12.0
+        light.attenuationStartDistance = 0.8
+        light.attenuationEndDistance = 11.5
         light.color = isMethalox
-            ? NSColor(calibratedRed: 0.62, green: 0.76, blue: 1.0, alpha: 1.0)
-            : NSColor(calibratedRed: 1.0, green: 0.68, blue: 0.28, alpha: 1.0)
+            ? NSColor(calibratedRed: 0.58, green: 0.74, blue: 1.0, alpha: 1.0)
+            : NSColor(calibratedRed: 1.0, green: 0.64, blue: 0.24, alpha: 1.0)
         let lightNode = SCNNode()
         lightNode.light = light
-        lightNode.position = SCNVector3(0, -0.45, 0)
+        lightNode.position = SCNVector3(0, -0.65, 0)
 
         root.addChildNode(outerNode)
         root.addChildNode(innerNode)
         root.addChildNode(lightNode)
         root.isHidden = true
 
-        return PlumeEffectRig(root: root, outerMat: outerMat, innerMat: innerMat, light: light, isMethalox: isMethalox)
+        return PlumeEffectRig(root: root, outerMat: outerMat, innerMat: innerMat, light: light, baseLength: length, isMethalox: isMethalox)
     }
 
     private static func makePlumeMaterial(isMethalox: Bool, isCore: Bool) -> SCNMaterial {
         let m = SCNMaterial()
         m.lightingModel = .constant
-        m.isDoubleSided = true
+        m.diffuse.contents = unitWhiteTexture
+        m.isDoubleSided = false
         m.blendMode = .add
         m.writesToDepthBuffer = false
         m.readsFromDepthBuffer = true
@@ -309,15 +398,66 @@ enum SpaceXFlightFX {
         m.setValue(NSNumber(value: 0.0), forKey: "u_throttle")
         m.setValue(NSNumber(value: 0.0), forKey: "u_vacuum")
         m.setValue(NSNumber(value: 1.0), forKey: "u_lengthScale")
+        m.setValue(NSNumber(value: 1.0), forKey: "u_radiusScale")
+        m.setValue(NSNumber(value: 100.0), forKey: "u_groundClip")
         m.setValue(NSNumber(value: isMethalox ? 0.0 : 1.0), forKey: "u_propellant")
         m.setValue(NSNumber(value: isCore ? 1.0 : 0.0), forKey: "u_core")
+        m.setValue(NSNumber(value: 0.0), forKey: "u_impaction")
         return m
+    }
+
+    /// Radial exhaust vent bloom firing outward through Starship's 14-bay hot-stage truss ring.
+    static func makeHotStageVentRig(radius: Float, height: Float) -> HotStageVentEffectRig {
+        let m = SCNMaterial()
+        m.lightingModel = .constant
+        m.diffuse.contents = unitWhiteTexture
+        m.isDoubleSided = true
+        m.blendMode = .add
+        m.writesToDepthBuffer = false
+        m.readsFromDepthBuffer = true
+        m.shaderModifiers = [.fragment: hotStageVentFragmentShader]
+        m.setValue(NSNumber(value: 0.0), forKey: "u_intensity")
+
+        let root = SCNNode()
+        // Smooth radial flare skirt from truss vents (v = 0) outward (v = 1); mirrored in Y for twin vents
+        var profile: [(Float, Float)] = []
+        let steps = 12
+        for i in 0...steps {
+            let t = Float(i) / Float(steps)
+            let r = radius * (0.98 + t * 1.65)
+            let y = height * 0.06 + t * (height * 0.72)
+            profile.append((r, y))
+        }
+        let geom = SpaceXRocketSceneBuilder.makeLatheGeometry(profile: profile, radialSegments: 32, material: m)
+        let upperSkirt = SCNNode(geometry: geom)
+        upperSkirt.renderingOrder = 15
+        upperSkirt.castsShadow = false
+        let lowerSkirt = SCNNode(geometry: geom)
+        lowerSkirt.scale = SCNVector3(1, -1, 1)
+        lowerSkirt.renderingOrder = 15
+        lowerSkirt.castsShadow = false
+        root.addChildNode(upperSkirt)
+        root.addChildNode(lowerSkirt)
+
+        let light = SCNLight()
+        light.type = .omni
+        light.intensity = 0
+        light.attenuationStartDistance = 0.4
+        light.attenuationEndDistance = 8.0
+        light.color = NSColor(calibratedRed: 0.65, green: 0.80, blue: 1.0, alpha: 1.0)
+        let lightNode = SCNNode()
+        lightNode.light = light
+        root.addChildNode(lightNode)
+        root.isHidden = true
+
+        return HotStageVentEffectRig(root: root, material: m, light: light)
     }
 
     /// Creates a feathered translucent Prandtl-Glauert transonic condensation collar.
     static func makeTransonicVaporMaterial() -> SCNMaterial {
         let m = SCNMaterial()
         m.lightingModel = .constant
+        m.diffuse.contents = unitWhiteTexture
         m.isDoubleSided = true
         m.blendMode = .alpha
         m.writesToDepthBuffer = false
@@ -327,118 +467,142 @@ enum SpaceXFlightFX {
         return m
     }
 
-    /// Creates a contoured windward plasma bow-shock rig wrapping either Starship's belly (with optional nose cap) or a booster aft skirt.
-    static func makeBellyPlasmaRig(radius: Float, height: Float, noseHeight: Float = 0, noseY: Float = 0) -> PlasmaEffectRig {
-        let mat = makePlasmaMaterial()
+    /// Creates a unified, seamless windward plasma bow-shock sheath wrapping Starship's combined barrel + ogive nose.
+    static func makeBellyPlasmaRig(radius: Float, barrelHeight: Float, noseHeight: Float) -> PlasmaEffectRig {
+        let innerMat = makePlasmaMaterial(isAxisymmetric: false, layer: 0.0)
+        let outerMat = makePlasmaMaterial(isAxisymmetric: false, layer: 1.0)
         let root = SCNNode()
-        let shell = SCNNode(geometry: SpaceXRocketSceneBuilder.makeCurvedShellGeometry(
-            radius: radius + 0.09,
-            height: height,
-            startAngle: Float.pi * 0.06,
-            endAngle: Float.pi * 0.94,
-            radialSegments: 24,
-            material: mat
-        ))
-        shell.renderingOrder = 15
-        shell.castsShadow = false
-        root.addChildNode(shell)
 
-        // Outer ionized wake layer slightly offset for atmospheric depth
-        let outerShell = SCNNode(geometry: SpaceXRocketSceneBuilder.makeCurvedShellGeometry(
-            radius: radius + 0.24,
-            height: height * 1.12,
-            startAngle: Float.pi * 0.02,
-            endAngle: Float.pi * 0.98,
-            radialSegments: 24,
-            material: mat
-        ))
-        outerShell.renderingOrder = 16
-        outerShell.castsShadow = false
-        root.addChildNode(outerShell)
+        func makeUnifiedWindwardShell(radialOffset: Float, startAngle: Float, endAngle: Float, material: SCNMaterial) -> SCNNode {
+            var profile: [(Float, Float)] = []
+            let barrelSteps = 12
+            let noseSteps = 18
+            let yBottom = -barrelHeight * 0.5
+            let yShoulder = barrelHeight * 0.5
+            let rBase = radius + radialOffset
 
-        if noseHeight > 0 {
-            let noseCap = SCNNode(geometry: SpaceXRocketSceneBuilder.makeOgiveShellGeometry(
-                radius: radius + 0.10,
-                height: noseHeight,
-                startAngle: Float.pi * 0.04,
-                endAngle: Float.pi * 0.96,
-                segments: 20,
-                radialSegments: 22,
-                material: mat
+            for i in 0..<barrelSteps {
+                let t = Float(i) / Float(barrelSteps)
+                profile.append((rBase, yBottom + barrelHeight * t))
+            }
+            for i in 0...noseSteps {
+                let nt = Float(i) / Float(noseSteps)
+                let y = yShoulder + nt * (noseHeight + radialOffset * 0.35)
+                let ogiveR = radius * pow(max(0, 1 - pow(nt, 1.85)), 0.52)
+                let r = max(0.012, ogiveR + radialOffset * (1.0 - 0.55 * nt))
+                profile.append((r, y))
+            }
+            let node = SCNNode(geometry: SpaceXRocketSceneBuilder.makeLatheGeometry(
+                profile: profile,
+                startAngle: startAngle,
+                endAngle: endAngle,
+                radialSegments: 28,
+                material: material
             ))
-            noseCap.position = SCNVector3(0, noseY, 0)
-            noseCap.renderingOrder = 15
-            noseCap.castsShadow = false
-            root.addChildNode(noseCap)
+            node.castsShadow = false
+            return node
         }
 
-        let sparks = makeReentrySparksSystem()
+        let innerShell = makeUnifiedWindwardShell(radialOffset: 0.085, startAngle: Float.pi * 0.04, endAngle: Float.pi * 0.96, material: innerMat)
+        innerShell.renderingOrder = 15
+        root.addChildNode(innerShell)
+
+        let outerShell = makeUnifiedWindwardShell(radialOffset: 0.19, startAngle: Float.pi * 0.01, endAngle: Float.pi * 0.99, material: outerMat)
+        outerShell.renderingOrder = 16
+        root.addChildNode(outerShell)
+
+        // Sparks stream backward (-Y) and leeward (-Z) along the Mars belly-flop slipstream
+        let sparks = makeReentrySparksSystem(direction: SCNVector3(0, -0.75, -0.66))
         let sparkNode = SCNNode()
-        sparkNode.position = SCNVector3(0, -height * 0.15, radius + 0.12)
-        sparkNode.eulerAngles = SCNVector3(0.25, 0, 0)
+        sparkNode.position = SCNVector3(0, barrelHeight * 0.15, radius + 0.10)
         sparkNode.addParticleSystem(sparks)
         root.addChildNode(sparkNode)
 
         let light = SCNLight()
         light.type = .omni
         light.intensity = 0
-        light.attenuationStartDistance = 0.5
-        light.attenuationEndDistance = 14.0
+        light.attenuationStartDistance = 0.7
+        light.attenuationEndDistance = 13.0
+        light.color = NSColor(calibratedRed: 1.0, green: 0.46, blue: 0.14, alpha: 1.0)
+        let lightNode = SCNNode()
+        lightNode.light = light
+        lightNode.position = SCNVector3(0, 0.3, radius + 0.95)
+        root.addChildNode(lightNode)
+        root.isHidden = true
+
+        return PlasmaEffectRig(root: root, materials: [innerMat, outerMat], sparks: sparks, light: light)
+    }
+
+    /// Smooth 20-segment detached parabolic bow-shock dome for tail-first booster atmospheric entry.
+    static func makeAftEntryPlasmaRig(radius: Float) -> PlasmaEffectRig {
+        let innerMat = makePlasmaMaterial(isAxisymmetric: true, layer: 0.0)
+        let outerMat = makePlasmaMaterial(isAxisymmetric: true, layer: 1.0)
+        let root = SCNNode()
+
+        func makeBowProfile(scaleR: Float, yStart: Float, height: Float) -> [(Float, Float)] {
+            var p: [(Float, Float)] = []
+            let steps = 20
+            for i in 0...steps {
+                let t = Float(i) / Float(steps) // 0 = blunt stagnation apex below engines, 1 = trailing skirt wake
+                let y = yStart + t * height
+                let r = radius * scaleR * (0.04 + 1.24 * pow(t, 0.38))
+                p.append((r, y))
+            }
+            return p
+        }
+
+        let innerBow = SCNNode(geometry: SpaceXRocketSceneBuilder.makeLatheGeometry(
+            profile: makeBowProfile(scaleR: 1.0, yStart: -0.28, height: 1.18),
+            radialSegments: 32,
+            material: innerMat
+        ))
+        innerBow.renderingOrder = 15
+        innerBow.castsShadow = false
+        root.addChildNode(innerBow)
+
+        let outerBow = SCNNode(geometry: SpaceXRocketSceneBuilder.makeLatheGeometry(
+            profile: makeBowProfile(scaleR: 1.14, yStart: -0.34, height: 1.38),
+            radialSegments: 28,
+            material: outerMat
+        ))
+        outerBow.renderingOrder = 16
+        outerBow.castsShadow = false
+        root.addChildNode(outerBow)
+
+        let sparks = makeReentrySparksSystem(direction: SCNVector3(0, 1, 0))
+        let sparkNode = SCNNode()
+        sparkNode.position = SCNVector3(0, -0.18, 0)
+        sparkNode.addParticleSystem(sparks)
+        root.addChildNode(sparkNode)
+
+        let light = SCNLight()
+        light.type = .omni
+        light.intensity = 0
+        light.attenuationStartDistance = 0.7
+        light.attenuationEndDistance = 11.0
         light.color = NSColor(calibratedRed: 1.0, green: 0.48, blue: 0.16, alpha: 1.0)
         let lightNode = SCNNode()
         lightNode.light = light
-        lightNode.position = SCNVector3(0, 0, radius + 0.8)
+        lightNode.position = SCNVector3(0, -0.55, 0.65)
         root.addChildNode(lightNode)
         root.isHidden = true
 
-        return PlasmaEffectRig(root: root, material: mat, sparks: sparks, light: light)
+        return PlasmaEffectRig(root: root, materials: [innerMat, outerMat], sparks: sparks, light: light)
     }
 
-    static func makeAftEntryPlasmaRig(radius: Float) -> PlasmaEffectRig {
-        let mat = makePlasmaMaterial()
-        let root = SCNNode()
-        let profile: [(Float, Float)] = [
-            (radius * 0.05, -0.58),
-            (radius * 1.18, -0.22),
-            (radius * 1.62, 0.45),
-            (radius * 1.85, 1.35)
-        ]
-        let bow = SCNNode(geometry: SpaceXRocketSceneBuilder.makeLatheGeometry(profile: profile, radialSegments: 28, material: mat))
-        bow.renderingOrder = 15
-        bow.castsShadow = false
-        root.addChildNode(bow)
-
-        let sparks = makeReentrySparksSystem()
-        let sparkNode = SCNNode()
-        sparkNode.position = SCNVector3(0, -0.2, 0)
-        sparkNode.addParticleSystem(sparks)
-        root.addChildNode(sparkNode)
-
-        let light = SCNLight()
-        light.type = .omni
-        light.intensity = 0
-        light.attenuationStartDistance = 0.5
-        light.attenuationEndDistance = 12.0
-        light.color = NSColor(calibratedRed: 1.0, green: 0.50, blue: 0.18, alpha: 1.0)
-        let lightNode = SCNNode()
-        lightNode.light = light
-        lightNode.position = SCNVector3(0, -0.6, 0.6)
-        root.addChildNode(lightNode)
-        root.isHidden = true
-
-        return PlasmaEffectRig(root: root, material: mat, sparks: sparks, light: light)
-    }
-
-    private static func makePlasmaMaterial() -> SCNMaterial {
+    private static func makePlasmaMaterial(isAxisymmetric: Bool, layer: Float) -> SCNMaterial {
         let m = SCNMaterial()
         m.lightingModel = .constant
-        m.isDoubleSided = true
+        m.diffuse.contents = unitWhiteTexture
+        m.isDoubleSided = !isAxisymmetric
         m.blendMode = .add
         m.writesToDepthBuffer = false
         m.readsFromDepthBuffer = true
         m.shaderModifiers = [.fragment: plasmaFragmentShader]
         m.setValue(NSNumber(value: 0.0), forKey: "u_plasma")
         m.setValue(NSNumber(value: 0.0), forKey: "u_heatBias")
+        m.setValue(NSNumber(value: isAxisymmetric ? 1.0 : 0.0), forKey: "u_wrapMode")
+        m.setValue(NSNumber(value: layer), forKey: "u_layer")
         return m
     }
 
@@ -461,45 +625,85 @@ final class PlumeEffectRig {
     private let outerMat: SCNMaterial
     private let innerMat: SCNMaterial
     private let light: SCNLight
+    private let baseLength: Float
     private let isMethalox: Bool
 
-    init(root: SCNNode, outerMat: SCNMaterial, innerMat: SCNMaterial, light: SCNLight, isMethalox: Bool) {
+    init(root: SCNNode, outerMat: SCNMaterial, innerMat: SCNMaterial, light: SCNLight, baseLength: Float, isMethalox: Bool) {
         self.root = root
         self.outerMat = outerMat
         self.innerMat = innerMat
         self.light = light
+        self.baseLength = baseLength
         self.isMethalox = isMethalox
     }
 
-    func update(throttle: Float, vacuum: Float, lengthScale: Float = 1.0, time: Double) {
+    func update(
+        throttle: Float,
+        vacuum: Float,
+        lengthScale: Float = 1.0,
+        radiusScale: Float = 1.0,
+        groundClip: Float = 100.0,
+        time: Double
+    ) {
         let clamped = max(0, min(1, throttle))
+        let visible = clamped > 0.02 && lengthScale > 0.01
+        root.isHidden = !visible
+        guard visible else {
+            light.intensity = 0
+            return
+        }
+        let flicker = Float(0.93 + 0.07 * sin(time * 52.0) + 0.04 * cos(time * 83.0))
+        let nominalLen = baseLength * clamped * lengthScale * (1.0 + 0.44 * vacuum)
+        let impaction = max(0.0, min(1.0, (nominalLen - groundClip) / max(0.5, nominalLen)))
+        for mat in [outerMat, innerMat] {
+            mat.setValue(NSNumber(value: clamped), forKey: "u_throttle")
+            mat.setValue(NSNumber(value: vacuum), forKey: "u_vacuum")
+            mat.setValue(NSNumber(value: lengthScale), forKey: "u_lengthScale")
+            mat.setValue(NSNumber(value: radiusScale), forKey: "u_radiusScale")
+            mat.setValue(NSNumber(value: groundClip), forKey: "u_groundClip")
+            mat.setValue(NSNumber(value: impaction), forKey: "u_impaction")
+        }
+        let scaleFactor = min(1.0, 0.45 + 0.55 * radiusScale)
+        light.intensity = CGFloat(clamped * flicker * scaleFactor * (isMethalox ? 1180 : 1320))
+    }
+}
+
+@MainActor
+final class HotStageVentEffectRig {
+    let root: SCNNode
+    private let material: SCNMaterial
+    private let light: SCNLight
+
+    init(root: SCNNode, material: SCNMaterial, light: SCNLight) {
+        self.root = root
+        self.material = material
+        self.light = light
+    }
+
+    func update(intensity: Float, time: Double) {
+        let clamped = max(0, min(1, intensity))
         let visible = clamped > 0.02
         root.isHidden = !visible
         guard visible else {
             light.intensity = 0
             return
         }
-        let flicker = Float(0.92 + 0.08 * sin(time * 52.0) + 0.05 * cos(time * 83.0))
-        outerMat.setValue(NSNumber(value: clamped), forKey: "u_throttle")
-        outerMat.setValue(NSNumber(value: vacuum), forKey: "u_vacuum")
-        outerMat.setValue(NSNumber(value: lengthScale), forKey: "u_lengthScale")
-        innerMat.setValue(NSNumber(value: clamped), forKey: "u_throttle")
-        innerMat.setValue(NSNumber(value: vacuum), forKey: "u_vacuum")
-        innerMat.setValue(NSNumber(value: lengthScale), forKey: "u_lengthScale")
-        light.intensity = CGFloat(clamped * flicker * (isMethalox ? 1900 : 2100))
+        let flicker = Float(0.90 + 0.10 * sin(time * 60.0))
+        material.setValue(NSNumber(value: clamped * flicker), forKey: "u_intensity")
+        light.intensity = CGFloat(clamped * flicker * 1250)
     }
 }
 
 @MainActor
 final class PlasmaEffectRig {
     let root: SCNNode
-    private let material: SCNMaterial
+    private let materials: [SCNMaterial]
     private let sparks: SCNParticleSystem
     private let light: SCNLight
 
-    init(root: SCNNode, material: SCNMaterial, sparks: SCNParticleSystem, light: SCNLight) {
+    init(root: SCNNode, materials: [SCNMaterial], sparks: SCNParticleSystem, light: SCNLight) {
         self.root = root
-        self.material = material
+        self.materials = materials
         self.sparks = sparks
         self.light = light
     }
@@ -508,14 +712,16 @@ final class PlasmaEffectRig {
         let clamped = max(0, min(1, intensity))
         let visible = clamped > 0.02
         root.isHidden = !visible
-        sparks.birthRate = visible ? CGFloat(clamped * 140.0) : 0
+        sparks.birthRate = visible ? CGFloat(clamped * 115.0) : 0
         guard visible else {
             light.intensity = 0
             return
         }
-        let flicker = Float(0.90 + 0.12 * sin(time * 38.0))
-        material.setValue(NSNumber(value: clamped), forKey: "u_plasma")
-        material.setValue(NSNumber(value: heatBias), forKey: "u_heatBias")
-        light.intensity = CGFloat(clamped * flicker * 2600)
+        let flicker = Float(0.91 + 0.09 * sin(time * 38.0))
+        for m in materials {
+            m.setValue(NSNumber(value: clamped), forKey: "u_plasma")
+            m.setValue(NSNumber(value: heatBias), forKey: "u_heatBias")
+        }
+        light.intensity = CGFloat(clamped * flicker * 1380)
     }
 }
