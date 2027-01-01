@@ -25,7 +25,7 @@
   <img src="https://img.shields.io/badge/Graphics-Metal-555555?style=flat-square&logo=apple&logoColor=white" alt="Metal" />
   <img src="https://img.shields.io/badge/Dependencies-0-34C759?style=flat-square" alt="Zero Dependencies" />
   <img src="https://img.shields.io/badge/Security-App_Sandbox-5856D6?style=flat-square" alt="App Sandbox" />
-  <img src="https://img.shields.io/badge/Version-1.0.0-007AFF?style=flat-square" alt="Version 1.0.0" />
+  <img src="https://img.shields.io/badge/Version-1.0.1-007AFF?style=flat-square" alt="Version 1.0.1" />
 </p>
 
 <p align="center">
