@@ -4,9 +4,9 @@ import simd
 // MARK: - Flight Profile Vehicles, Cameras & Milestones
 
 public enum SpaceXFlightVehicle: String, CaseIterable, Identifiable, Sendable {
-    case starship
     case falcon9
     case falconHeavy
+    case starship
     case starshipMars
 
     public var id: String { rawValue }
@@ -31,7 +31,7 @@ public enum SpaceXFlightVehicle: String, CaseIterable, Identifiable, Sendable {
 
     public var siteLabel: String {
         switch self {
-        case .starship: "STARBASE TX · PAD A"
+        case .starship: "STARBASE TX · PAD A / PAD B"
         case .falcon9: "KSC LC-39A → LZ-1"
         case .falconHeavy: "KSC LC-39A → LZ-1 / LZ-2"
         case .starshipMars: "MARS EDL · ARCADIA PLANITIA"
@@ -79,26 +79,31 @@ public enum SpaceXFlightVehicle: String, CaseIterable, Identifiable, Sendable {
 
     public var durationSeconds: Int {
         switch self {
-        case .starship: 415
+        case .starship: 3900
         case .falcon9: 490
         case .falconHeavy: 500
         case .starshipMars: 420
         }
     }
 
-    public var loopCycleSeconds: Double { 28.0 }
+    public var loopCycleSeconds: Double {
+        self == .starship ? 45.0 : 28.0
+    }
     public var touchdownHoldSeconds: Double { 2.5 }
 
     private static let starshipMilestones: [SpaceXFlightMilestone] = [
         SpaceXFlightMilestone(id: "ss-liftoff", t: 0.00, tickLabel: "LIFTOFF", calloutLabel: "LIFTOFF"),
-        SpaceXFlightMilestone(id: "ss-maxq", t: 0.15, tickLabel: "MAX-Q", calloutLabel: "MAX-Q"),
-        SpaceXFlightMilestone(id: "ss-meco", t: 0.36, tickLabel: "MECO", calloutLabel: "MOST ENGINES CUTOFF"),
-        SpaceXFlightMilestone(id: "ss-hotstage", t: 0.39, tickLabel: "HOT-STAGE", calloutLabel: "HOT-STAGE SEP"),
-        SpaceXFlightMilestone(id: "ss-boostback", t: 0.42, tickLabel: "BOOSTBACK", calloutLabel: "BOOSTBACK BURN"),
-        SpaceXFlightMilestone(id: "ss-return", t: 0.56, tickLabel: "RETURN", calloutLabel: "GRID FIN GUIDANCE"),
-        SpaceXFlightMilestone(id: "ss-entry", t: 0.72, tickLabel: "ENTRY", calloutLabel: "AERO ENTRY"),
-        SpaceXFlightMilestone(id: "ss-landing", t: 0.87, tickLabel: "BURN", calloutLabel: "LANDING BURN"),
-        SpaceXFlightMilestone(id: "ss-catch", t: 0.965, tickLabel: "CATCH", calloutLabel: "MECHAZILLA CATCH")
+        SpaceXFlightMilestone(id: "ss-maxq", t: 0.08, tickLabel: "MAX-Q", calloutLabel: "MAX-Q"),
+        SpaceXFlightMilestone(id: "ss-hotstage", t: 0.195, tickLabel: "HOT-STAGE", calloutLabel: "HOT-STAGE SEP"),
+        SpaceXFlightMilestone(id: "ss-boostback", t: 0.22, tickLabel: "BOOSTBACK", calloutLabel: "BOOSTBACK BURN"),
+        SpaceXFlightMilestone(id: "ss-booster-entry", t: 0.35, tickLabel: "ENTRY", calloutLabel: "BOOSTER AERO ENTRY"),
+        SpaceXFlightMilestone(id: "ss-booster-burn", t: 0.435, tickLabel: "BURN", calloutLabel: "BOOSTER LANDING BURN"),
+        SpaceXFlightMilestone(id: "ss-booster-catch", t: 0.485, tickLabel: "PAD A", calloutLabel: "PAD A BOOSTER CATCH"),
+        SpaceXFlightMilestone(id: "ss-orbit", t: 0.53, tickLabel: "ORBIT", calloutLabel: "SHIP ORBITAL COAST"),
+        SpaceXFlightMilestone(id: "ss-ship-entry", t: 0.61, tickLabel: "REENTRY", calloutLabel: "STARSHIP REENTRY"),
+        SpaceXFlightMilestone(id: "ss-bellyflop", t: 0.75, tickLabel: "BELLY-FLOP", calloutLabel: "BELLY-FLOP DESCENT"),
+        SpaceXFlightMilestone(id: "ss-ship-flip", t: 0.86, tickLabel: "FLIP", calloutLabel: "SHIP LANDING FLIP"),
+        SpaceXFlightMilestone(id: "ss-ship-catch", t: 0.965, tickLabel: "PAD B", calloutLabel: "PAD B SHIP CATCH")
     ]
 
     private static let falcon9Milestones: [SpaceXFlightMilestone] = [
@@ -227,6 +232,7 @@ public struct SpaceXFlightState: Sendable {
     public let landingLegDeploy: Float
     public let fairingSplit: Float
     public let chopstickClose: Float
+    public let padBChopstickClose: Float
     public let fwdFlapDeflect: Float
     public let aftFlapDeflect: Float
 
@@ -235,13 +241,19 @@ public struct SpaceXFlightState: Sendable {
     public let boosterEngineRingMode: SpaceXEngineRingMode
     public let upperStageThrottle: Float
     public let upperStagePlumeScale: Float
+    public let upperStagePlumeRadiusScale: Float
+    public let upperStagePlumeVacuum: Float
     public let hotStageVent: Float
     public let sideBoosterThrottle: Float
     public let rcsIntensity: Float
+    public let upperRcsIntensity: Float
     public let reentryPlasma: Float
     public let heatShieldGlow: Float
+    public let upperReentryPlasma: Float
+    public let upperHeatShieldGlow: Float
     public let padSteam: Float
     public let landingDust: Float
+    public let padBLandingDust: Float
     public let machCone: Float
     public let cameraShake: Float
 
@@ -270,8 +282,9 @@ public struct SpaceXFlightState: Sendable {
 // MARK: - Deterministic Flight Choreography Evaluator
 
 public enum SpaceXFlightSimulator {
-    /// Starbase Pad A (true RTLS tower catch!) and Cape Canaveral coastal RTLS pads
+    /// Starbase twin catch towers (Pad A booster catch, Pad B ship catch) and Cape Canaveral coastal RTLS pads
     public static let starshipPadAX: Float = -7.0
+    public static let starshipPadBX: Float = 1.5
     public static let earthLaunchX: Float = -11.0
     public static let earthCatchX: Float = -3.0
     public static let falconHeavyLZ1 = SIMD3<Float>(-4.0, 0, -2.4)
@@ -282,6 +295,7 @@ public enum SpaceXFlightSimulator {
     public static let starshipBoosterPivotToBottom: Float = 2.27
     public static let starshipCatchArmsY: Float = 6.20
     public static let starshipBoosterPivotToCatchPin: Float = 2.20
+    public static let starshipShipPivotToCatchPin: Float = 0.62
     public static let starshipStackOffsetY: Float = 4.65
 
     public static let falconMountBaseY: Float = 0.35
@@ -302,14 +316,18 @@ public enum SpaceXFlightSimulator {
         }
     }
 
-    // MARK: - 1. Starship & Super Heavy (True Starbase Pad A RTLS, Engine-Off Aero Entry)
+    // MARK: - 1. Starship & Super Heavy (Two-Act Twin-Tower Starbase Double Catch: Pad A & Pad B)
 
     private static func evaluateStarship(t: Double) -> SpaceXFlightState {
         let f = Float(t)
+        let act1End: Float = 0.50
+        let bf = min(1.0, f / act1End)
         let launchY = starshipMountBaseY + starshipBoosterPivotToBottom // 3.92
         let catchY = starshipCatchArmsY - starshipBoosterPivotToCatchPin // 4.00
+        let shipCatchY = starshipCatchArmsY - starshipShipPivotToCatchPin // 5.58
         let mecoT: Float = 0.36
         let sepT: Float = 0.39
+        let sepF: Float = sepT * act1End // 0.195
         let sepPos = SIMD3<Float>(starshipPadAX + 16.5, launchY + 26.5, 0)
         let flipPeak = SIMD3<Float>(starshipPadAX + 18.0, launchY + 28.4, 0)
         let boostEnd = SIMD3<Float>(starshipPadAX + 5.6, launchY + 29.2, 0)
@@ -330,15 +348,27 @@ public enum SpaceXFlightSimulator {
         let shake: Float
         let chopsticks: Float
 
-        if f <= sepT {
+        if f >= act1End {
+            bPos = catchPos
+            bPitchZ = 0
+            bThrottle = 0
+            ringMode = .off
+            activeEngines = 0
+            rcs = 0
+            plasma = 0
+            steam = 0
+            mach = 0
+            shake = 0
+            chopsticks = 1.0
+        } else if bf <= sepT {
             // Liftoff vertically clearing the tower, then gravity turn downrange
-            let u = f / sepT
+            let u = bf / sepT
             let horiz = u > 0.10 ? pow((u - 0.10) / 0.90, 1.75) : 0.0
             let rise = pow(u, 1.60)
             bPos = SIMD3(starshipPadAX + 16.5 * horiz, launchY + 26.5 * rise, 0)
             bPitchZ = -0.82 * smootherstep(remap(u, 0.12, 0.96))
 
-            if f < mecoT {
+            if bf < mecoT {
                 bThrottle = 1.0
                 ringMode = .all
                 activeEngines = 33
@@ -351,162 +381,321 @@ public enum SpaceXFlightSimulator {
             rcs = 0
             plasma = 0
             // Brief deluge steam hugs Pad A flame trench and clears fast
-            steam = pow(max(0, 1.0 - remap(f, 0.0, 0.065)), 1.6)
+            steam = pow(max(0, 1.0 - remap(bf, 0.0, 0.065)), 1.6)
             mach = bell(u, center: 0.40, width: 0.16) * 0.85
-            shake = lerp(0.80, 0.14, u) * (f < 0.06 ? 1.0 : (0.55 + mach * 0.45))
+            shake = lerp(0.80, 0.14, u) * (bf < 0.06 ? 1.0 : (0.55 + mach * 0.45))
             chopsticks = 0
         } else {
             steam = 0
             mach = 0
 
-            if f < 0.435 {
+            if bf < 0.435 {
                 // Immediate controlled flip behind accelerating Starship (C1 continuous, slower than Ship)
-                let u = remap(f, sepT, 0.435)
+                let u = remap(bf, sepT, 0.435)
                 bPos = cubicHermite(sepPos, SIMD3(1.8, 1.7, 0), flipPeak, SIMD3(-2.5, 1.0, 0), u)
                 bPitchZ = lerp(-0.82, 0.55, smootherstep(u))
-                let ramp = smootherstep(remap(f, 0.41, 0.435))
+                let ramp = smootherstep(remap(bf, 0.41, 0.435))
                 bThrottle = lerp(0.28, 0.86, ramp)
                 ringMode = ramp > 0.35 ? .innerMid : .center
                 activeEngines = ramp > 0.35 ? 13 : 3
-                rcs = bell(f, center: 0.405, width: 0.028) * 0.9
+                rcs = bell(bf, center: 0.405, width: 0.028) * 0.9
                 plasma = 0
                 shake = 0.14 + 0.16 * ramp
                 chopsticks = 0
-            } else if f < 0.56 {
+            } else if bf < 0.56 {
                 // 13-Raptor westward boostback burn back toward Starbase Pad A
-                let u = remap(f, 0.435, 0.56)
+                let u = remap(bf, 0.435, 0.56)
                 bPos = cubicHermite(flipPeak, SIMD3(-7.0, 2.8, 0), boostEnd, SIMD3(-8.5, -3.6, 0), u)
                 bPitchZ = lerp(0.55, 0.62, smootherstep(u))
-                bThrottle = smoothGate(f, inStart: 0.43, inEnd: 0.445, outStart: 0.525, outEnd: 0.555) * 0.88
+                bThrottle = smoothGate(bf, inStart: 0.43, inEnd: 0.445, outStart: 0.525, outEnd: 0.555) * 0.88
                 ringMode = bThrottle > 0.08 ? .innerMid : .off
                 activeEngines = bThrottle > 0.08 ? 13 : 0
                 rcs = 0.22 * (1.0 - bThrottle)
                 plasma = 0
                 shake = 0.24 * bThrottle
                 chopsticks = 0
-            } else if f < 0.87 {
+            } else if bf < 0.87 {
                 // Engine-off coast & high-altitude aerodynamic grid-fin descent (plasma finishes well above tower!)
-                let u = remap(f, 0.56, 0.87)
+                let u = remap(bf, 0.56, 0.87)
                 bPos = cubicHermite(boostEnd, SIMD3(-8.2, -6.4, 0), burnStart, SIMD3(-1.1, -14.2, 0), u)
-                bPitchZ = lerp(0.62, 0.06, smootherstep(remap(f, 0.56, 0.84)))
+                bPitchZ = lerp(0.62, 0.06, smootherstep(remap(bf, 0.56, 0.84)))
                 bThrottle = 0.0
                 ringMode = .off
                 activeEngines = 0
-                rcs = 0.28 * bell(f, center: 0.59, width: 0.05)
-                // High-altitude aero plasma glow on aft skirt (turns off completely at f=0.78 while y > 20, tower faded out)
-                plasma = smoothGate(f, inStart: 0.62, inEnd: 0.67, outStart: 0.73, outEnd: 0.78) * 0.54
+                rcs = 0.28 * bell(bf, center: 0.59, width: 0.05)
+                // High-altitude aero plasma glow on aft skirt (turns off completely at bf=0.78 while y > 20, tower faded out)
+                plasma = smoothGate(bf, inStart: 0.62, inEnd: 0.67, outStart: 0.73, outEnd: 0.78) * 0.54
                 shake = 0.22 * plasma
-                chopsticks = remap(f, 0.82, 0.87) * 0.14
-            } else if f < 0.945 {
+                chopsticks = remap(bf, 0.82, 0.87) * 0.14
+            } else if bf < 0.945 {
                 // Precision 13 → 3 Raptor landing burn from well above tower down to hover
-                let u = smootherstep(remap(f, 0.87, 0.945))
+                let u = smootherstep(remap(bf, 0.87, 0.945))
                 bPos = lerp(burnStart, hoverPos, u)
-                bPitchZ = lerp(0.06, 0.0, smootherstep(remap(f, 0.87, 0.925)))
-                let landingGate = smoothGate(f, inStart: 0.865, inEnd: 0.882, outStart: 0.96, outEnd: 0.975)
-                let useMid = f < 0.922
+                bPitchZ = lerp(0.06, 0.0, smootherstep(remap(bf, 0.87, 0.925)))
+                let landingGate = smoothGate(bf, inStart: 0.865, inEnd: 0.882, outStart: 0.96, outEnd: 0.975)
+                let useMid = bf < 0.922
                 bThrottle = landingGate * (useMid ? 0.92 : 0.54)
                 ringMode = useMid ? .innerMid : .center
                 activeEngines = useMid ? 13 : 3
-                rcs = 0.16 * (1.0 - remap(f, 0.91, 0.945))
+                rcs = 0.16 * (1.0 - remap(bf, 0.91, 0.945))
                 plasma = 0
-                dust = landingGate * remap(f, 0.89, 0.945) * 0.48
+                dust = landingGate * remap(bf, 0.89, 0.945) * 0.48
                 shake = 0.26 * bThrottle
-                chopsticks = lerp(0.14, 0.36, remap(f, 0.89, 0.945))
+                chopsticks = lerp(0.14, 0.36, remap(bf, 0.89, 0.945))
             } else {
                 // Final hover settle & chopstick catch on Pad A tower catch pins
-                let u = smootherstep(remap(f, 0.945, 0.975))
+                let u = smootherstep(remap(bf, 0.945, 0.975))
                 bPos = lerp(hoverPos, catchPos, u)
                 bPitchZ = 0
-                bThrottle = max(0, 1.0 - remap(f, 0.945, 0.966)) * 0.38
+                bThrottle = max(0, 1.0 - remap(bf, 0.945, 0.966)) * 0.38
                 ringMode = bThrottle > 0.04 ? .center : .off
                 activeEngines = bThrottle > 0.04 ? 3 : 0
                 rcs = 0
                 plasma = 0
-                dust = max(0, 1.0 - remap(f, 0.945, 0.992)) * 0.35
-                shake = bell(f, center: 0.966, width: 0.015) * 0.22
-                chopsticks = lerp(0.36, 1.0, smootherstep(remap(f, 0.948, 0.978)))
+                dust = max(0, 1.0 - remap(bf, 0.945, 0.992)) * 0.35
+                shake = bell(bf, center: 0.966, width: 0.015) * 0.22
+                chopsticks = lerp(0.36, 1.0, smootherstep(remap(bf, 0.948, 0.978)))
             }
         }
 
-        // Starship Upper Stage rides atop booster, vents radially during hot-stage, then accelerates continuously ahead
+        // Stage 1 (Booster) telemetry
+        let altKm: Double = {
+            if f >= act1End || bf >= 0.968 { return 0.0 }
+            if bf <= sepT { return 72.0 * pow(Double(bf / sepT), 1.65) }
+            if bf <= 0.56 { return 72.0 + 38.0 * sin(Double(remap(bf, sepT, 0.56)) * .pi * 0.5) }
+            return max(0.0, 110.0 * pow(1.0 - Double(remap(bf, 0.56, 0.968)), 1.48))
+        }()
+        let velKmh: Double = {
+            if f >= act1End || bf >= 0.968 { return 0.0 }
+            if bf <= mecoT { return 5_850.0 * pow(Double(bf / mecoT), 1.16) }
+            if bf <= sepT { return lerp(5_850.0, 5_650.0, Double(remap(bf, mecoT, sepT))) }
+            if bf <= 0.54 { return lerp(5_650.0, 1_850.0, Double(remap(bf, sepT, 0.54))) }
+            if bf <= 0.72 { return lerp(1_850.0, 4_850.0, Double(sin(Double(remap(bf, 0.54, 0.72)) * .pi * 0.5))) }
+            if bf <= 0.87 { return lerp(4_850.0, 1_150.0, Double(remap(bf, 0.72, 0.87))) }
+            return max(0.0, lerp(1_150.0, 0.0, Double(smootherstep(remap(bf, 0.87, 0.968)))))
+        }()
+        let atmo1 = clamp01(Float(altKm / 92.0))
+
+        // Stage 2 (Ship) telemetry — orbital insertion in Act 1, then reentry, belly-flop & Pad B catch in Act 2
+        let upperAltKm: Double = {
+            if f <= sepF { return altKm }
+            if f <= act1End { return lerp(72.0, 188.0, Double(smootherstep(remap(f, sepF, act1End)))) }
+            if f <= 0.61 { return lerp(188.0, 120.0, Double(smootherstep(remap(f, act1End, 0.61)))) }
+            if f <= 0.75 { return lerp(120.0, 24.0, Double(smootherstep(remap(f, 0.61, 0.75)))) }
+            if f <= 0.86 { return lerp(24.0, 2.2, Double(remap(f, 0.75, 0.86))) }
+            if f >= 0.966 { return 0.0 }
+            return max(0.0, lerp(2.2, 0.0, Double(smootherstep(remap(f, 0.86, 0.966)))))
+        }()
+        let upperVelKmh: Double = {
+            if f <= sepF { return velKmh }
+            if f <= 0.38 { return lerp(5_650.0, 24_800.0, Double(pow(remap(f, sepF, 0.38), 0.92))) }
+            if f <= act1End { return lerp(24_800.0, 26_500.0, Double(smootherstep(remap(f, 0.38, act1End)))) }
+            if f <= 0.61 { return lerp(26_500.0, 26_200.0, Double(remap(f, act1End, 0.61))) }
+            if f <= 0.75 { return lerp(26_200.0, 3_800.0, Double(smootherstep(remap(f, 0.61, 0.75)))) }
+            if f <= 0.86 { return lerp(3_800.0, 1_150.0, Double(remap(f, 0.75, 0.86))) }
+            if f >= 0.966 { return 0.0 }
+            return max(0.0, lerp(1_150.0, 0.0, Double(smootherstep(remap(f, 0.86, 0.966)))))
+        }()
+
+        // Atmosphere fraction transitions smoothly from Pad A ground (0.50) into orbital space (0.56) and down with Ship
+        let atmo: Float = {
+            if f <= act1End { return atmo1 }
+            if f <= 0.56 { return smootherstep(remap(f, 0.505, 0.56)) }
+            if f <= 0.61 { return 1.0 }
+            return clamp01(Float(upperAltKm / 92.0))
+        }()
+
+        // Starship Upper Stage: hot-stage & climb in Act 1, then orbital reentry -> belly-flop -> flip -> Pad B catch
         let bUp = SIMD3<Float>(-sin(bPitchZ), cos(bPitchZ), 0)
-        let hotVent = smoothGate(f, inStart: 0.374, inEnd: 0.386, outStart: 0.394, outEnd: 0.408)
+        let hotVent = f < act1End ? smoothGate(bf, inStart: 0.374, inEnd: 0.386, outStart: 0.394, outEnd: 0.408) : 0.0
         let shipTransform: SpaceXStageTransform
         let shipThrottle: Float
         let shipPlumeScale: Float
+        let shipPlumeRadiusScale: Float
+        let shipPlumeVacuum: Float
         let upperEngines: Int
-        if f < sepT {
+        var upperRcs: Float = 0
+        let upperPlasma: Float = f >= 0.61
+            ? smoothGate(f, inStart: 0.61, inEnd: 0.64, outStart: 0.73, outEnd: 0.768) * (0.62 + 0.38 * bell(f, center: 0.67, width: 0.048))
+            : 0
+        let upperGlow: Float = f >= 0.615
+            ? smoothGate(f, inStart: 0.615, inEnd: 0.645, outStart: 0.74, outEnd: 0.81) * (0.58 + 0.42 * bell(f, center: 0.675, width: 0.05))
+            : 0
+        var fwdFlap: Float = 0
+        var aftFlap: Float = 0
+        var padBChopsticks: Float = 0
+        var padBDust: Float = 0
+        var act2Shake: Float = 0
+
+        if f < sepF {
             shipTransform = SpaceXStageTransform(
                 position: bPos + bUp * starshipStackOffsetY,
                 euler: SIMD3(0, 0, bPitchZ),
                 visible: true
             )
             // Hot-staging ignites 6 Raptors slightly before physical separation; exhaust vents radially through truss ring
-            let hotStart = smoothGate(f, inStart: 0.374, inEnd: 0.386, outStart: 1.0, outEnd: 1.1)
+            let hotStart = smoothGate(bf, inStart: 0.374, inEnd: 0.386, outStart: 1.0, outEnd: 1.1)
             shipThrottle = hotStart
             shipPlumeScale = 0.06
+            shipPlumeRadiusScale = 0.92
+            shipPlumeVacuum = max(0.55, atmo)
             upperEngines = hotStart > 0.15 ? 6 : 0
-        } else {
-            let su = remap(f, sepT, 0.80)
+        } else if f < act1End {
+            let su = remap(bf, sepT, 0.80)
             let s = su * 0.72 + su * su * 0.28 // non-zero initial velocity so Ship pulls cleanly ahead immediately
             let sepShipStart = sepPos + bUpAtStarshipSep * starshipStackOffsetY
             let shipEnd = SIMD3<Float>(58.0, 62.0, -2.2)
             let sp = quadBezier(sepShipStart, sepShipStart + SIMD3(26.0, 22.0, -0.5), shipEnd, s)
             let spPitch = lerp(-0.82, -1.36, smootherstep(su))
-            shipTransform = SpaceXStageTransform(position: sp, euler: SIMD3(0, 0, spPitch), visible: f < 0.80)
+            shipTransform = SpaceXStageTransform(position: sp, euler: SIMD3(0, 0, spPitch), visible: bf < 0.80)
             shipThrottle = 1.0
-            shipPlumeScale = lerp(0.08, 1.15, smootherstep(remap(f, sepT, 0.422)))
+            shipPlumeScale = lerp(0.08, 1.15, smootherstep(remap(bf, sepT, 0.422)))
+            shipPlumeRadiusScale = 0.92
+            shipPlumeVacuum = max(0.55, atmo)
             upperEngines = 6
+        } else if f < 0.61 {
+            // Orbital coast approaching from the west above Earth's limb, pitching into belly-first attitude
+            let u = smootherstep(remap(f, act1End, 0.61))
+            let sp = lerp(SIMD3(-14.0, 23.5, 0), SIMD3(-9.5, 22.0, 0), u)
+            shipTransform = SpaceXStageTransform(position: sp, euler: SIMD3(0, Float.pi * 0.5, lerp(-1.25, -1.42, u)), visible: true)
+            shipThrottle = 0
+            shipPlumeScale = 0
+            shipPlumeRadiusScale = 0.58
+            shipPlumeVacuum = 1.0
+            upperEngines = 0
+            upperRcs = 0.28 * bell(f, center: 0.555, width: 0.035)
+            fwdFlap = 0.25 * u
+            aftFlap = 0.22 * u
+        } else if f < 0.75 {
+            // Hypersonic belly-first Earth reentry with glowing ceramic TPS & bow-shock plasma
+            let u = smootherstep(remap(f, 0.61, 0.75))
+            let sp = quadBezier(SIMD3(-9.5, 22.0, 0), SIMD3(-5.2, 19.2, 0), SIMD3(-1.8, 15.2, 0), u)
+            shipTransform = SpaceXStageTransform(
+                position: sp,
+                euler: SIMD3(sin(f * 26.0) * 0.022, Float.pi * 0.5, lerp(-1.42, -1.54, u)),
+                visible: true
+            )
+            shipThrottle = 0
+            shipPlumeScale = 0
+            shipPlumeRadiusScale = 0.58
+            shipPlumeVacuum = atmo
+            upperEngines = 0
+            fwdFlap = 0.46 + sin(f * 50.0) * 0.05
+            aftFlap = 0.38 + cos(f * 44.0) * 0.05
+            act2Shake = 0.46 * upperPlasma
+        } else if f < 0.86 {
+            // Controlled aerodynamic belly-flop descent with active 4-flap trim over Starbase
+            let u = smootherstep(remap(f, 0.75, 0.86))
+            let sp = lerp(SIMD3(-1.8, 15.2, 0), SIMD3(starshipPadBX - 0.55, 10.6, 0), u)
+            shipTransform = SpaceXStageTransform(
+                position: sp,
+                euler: SIMD3(sin(f * 20.0) * 0.032, Float.pi * 0.5, -1.54 + sin(f * 16.0) * 0.04),
+                visible: true
+            )
+            shipThrottle = 0
+            shipPlumeScale = 0
+            shipPlumeRadiusScale = 0.58
+            shipPlumeVacuum = atmo
+            upperEngines = 0
+            upperRcs = 0.14
+            fwdFlap = 0.76 + sin(f * 36.0) * 0.12
+            aftFlap = 0.64 + cos(f * 30.0) * 0.10
+            padBChopsticks = remap(f, 0.82, 0.86) * 0.12
+            act2Shake = 0.12
+        } else if f < 0.945 {
+            // Iconic landing flip maneuver: 3 SL Raptors ignite while yaw stays +π/2 so catch pins align over Pad B rails
+            let u = smootherstep(remap(f, 0.86, 0.945))
+            let sp = lerp(SIMD3(starshipPadBX - 0.55, 10.6, 0), SIMD3(starshipPadBX, shipCatchY + 1.35, 0), u)
+            shipTransform = SpaceXStageTransform(
+                position: sp,
+                euler: SIMD3(0, Float.pi * 0.5, lerp(-1.54, 0.0, smootherstep(remap(f, 0.86, 0.92)))),
+                visible: true
+            )
+            let burnLevel = lerp(0.92, 0.56, smootherstep(remap(f, 0.912, 0.928)))
+            shipThrottle = smoothGate(f, inStart: 0.86, inEnd: 0.876, outStart: 0.955, outEnd: 0.968) * burnLevel
+            shipPlumeScale = 0.72
+            shipPlumeRadiusScale = 0.58
+            shipPlumeVacuum = atmo
+            upperEngines = shipThrottle > 0.04 ? 3 : 0
+            upperRcs = bell(f, center: 0.875, width: 0.025) * 0.72
+            fwdFlap = lerp(0.76, 0.06, u)
+            aftFlap = lerp(0.64, 0.06, u)
+            padBChopsticks = lerp(0.12, 0.34, remap(f, 0.89, 0.945))
+            padBDust = shipThrottle > 0.04 ? remap(f, 0.89, 0.945) * 0.48 : 0.0
+            act2Shake = 0.28 * shipThrottle
+        } else {
+            // Hover settle & Pad B Mechazilla chopstick catch onto Ship's forward load-bearing pins
+            let u = smootherstep(remap(f, 0.945, 0.975))
+            let sp = lerp(SIMD3(starshipPadBX, shipCatchY + 1.35, 0), SIMD3(starshipPadBX, shipCatchY, 0), u)
+            shipTransform = SpaceXStageTransform(position: sp, euler: SIMD3(0, Float.pi * 0.5, 0), visible: true)
+            shipThrottle = max(0, 1.0 - remap(f, 0.945, 0.966)) * 0.38
+            shipPlumeScale = 0.55
+            shipPlumeRadiusScale = 0.46
+            shipPlumeVacuum = 0.0
+            upperEngines = shipThrottle > 0.04 ? 3 : 0
+            fwdFlap = 0.06
+            aftFlap = 0.06
+            padBChopsticks = lerp(0.34, 1.0, smootherstep(remap(f, 0.948, 0.978)))
+            padBDust = max(0, 1.0 - remap(f, 0.945, 0.992)) * 0.35
+            act2Shake = bell(f, center: 0.966, width: 0.015) * 0.22
         }
 
-        // Stage 1 (Booster) telemetry
-        let altKm: Double = {
-            if f <= sepT { return 72.0 * pow(Double(f / sepT), 1.65) }
-            if f <= 0.56 { return 72.0 + 38.0 * sin(Double(remap(f, sepT, 0.56)) * .pi * 0.5) }
-            if f >= 0.968 { return 0.0 }
-            return max(0.0, 110.0 * pow(1.0 - Double(remap(f, 0.56, 0.968)), 1.48))
-        }()
-        let velKmh: Double = {
-            if f >= 0.968 { return 0.0 }
-            if f <= mecoT { return 5_850.0 * pow(Double(f / mecoT), 1.16) }
-            if f <= sepT { return lerp(5_850.0, 5_650.0, Double(remap(f, mecoT, sepT))) }
-            if f <= 0.54 { return lerp(5_650.0, 1_850.0, Double(remap(f, sepT, 0.54))) }
-            if f <= 0.72 { return lerp(1_850.0, 4_850.0, Double(sin(Double(remap(f, 0.54, 0.72)) * .pi * 0.5))) }
-            if f <= 0.87 { return lerp(4_850.0, 1_150.0, Double(remap(f, 0.72, 0.87))) }
-            return max(0.0, lerp(1_150.0, 0.0, Double(smootherstep(remap(f, 0.87, 0.968)))))
-        }()
-
-        // Stage 2 (Ship) independent telemetry — climbs to orbital insertion while Booster returns
-        let upperAltKm: Double = f <= sepT
-            ? altKm
-            : lerp(72.0, 188.0, Double(smootherstep(remap(f, sepT, 1.0))))
-        let upperVelKmh: Double = f <= sepT
-            ? velKmh
-            : lerp(5_650.0, 24_800.0, Double(pow(remap(f, sepT, 1.0), 0.92)))
-
-        // Propellant depletion curves (Booster keeps ~2% landing reserve at catch)
-        let s1Lox = stage1Propellant(f: f, burnEnd: mecoT, boostback: (0.425, 0.55), landing: (0.865, 0.968), atSep: 0.14, atBBEnd: 0.06, reserve: 0.02)
+        // Propellant depletion curves (Booster keeps ~2% landing reserve at Pad A catch; Ship header tanks keep ~2% at Pad B)
+        let s1Lox = f >= act1End
+            ? 0.02
+            : stage1Propellant(f: bf, burnEnd: mecoT, boostback: (0.425, 0.55), landing: (0.865, 0.968), atSep: 0.14, atBBEnd: 0.06, reserve: 0.02)
         let s1Fuel = max(0.015, s1Lox - 0.008)
-        let s2Lox = f <= 0.376 ? 1.0 : max(0.18, lerp(1.0, 0.22, Double(remap(f, 0.376, 1.0))))
-        let s2Fuel = f <= 0.376 ? 1.0 : max(0.16, lerp(1.0, 0.20, Double(remap(f, 0.376, 1.0))))
-
-        let atmo = clamp01(Float(altKm / 92.0))
-        let gLoad: Double = {
-            if f >= 0.968 { return 1.0 }
-            if f > 0.55 && f < 0.67 { return 0.0 } // ballistic microgravity coast
-            return max(0.0, (bThrottle > 0.05 ? Double(bThrottle) * 3.4 : 0.0) + Double(plasma) * 3.8 + (f <= sepT ? 0.6 : 0.0))
+        let s2Lox: Double = {
+            if bf <= 0.376 { return 1.0 }
+            if f <= 0.38 { return lerp(1.0, 0.16, Double(remap(f, 0.376 * act1End, 0.38))) }
+            if f <= 0.86 { return 0.16 }
+            return max(0.02, lerp(0.16, 0.025, Double(remap(f, 0.86, 0.966))))
         }()
-        let milestone = activeMilestone(for: .starship, t: t)
+        let s2Fuel = max(0.015, s2Lox - 0.008)
 
-        let (dirTarget, dirOffset, dirFOV) = starshipDirectorCamera(f: f, bPos: bPos, shipPos: shipTransform.position)
-        let chaseOffset = SIMD3<Float>(-5.5 * cos(atmo * 0.4), 2.8, 12.2)
-        let wideTarget = SIMD3<Float>(2.0, 14.5, 0)
-        let wideOffset = SIMD3<Float>(0, 2.5, 58.0)
+        // Piecewise mission clock: Act 1 (0..06:55) -> orbital time-skip (06:55..48:00) -> Act 2 (48:00..01:05:00)
+        let missionSec: Int = {
+            if f <= 0.49 { return Int(lerp(0.0, 415.0, Double(remap(f, 0.0, 0.49)))) }
+            if f <= 0.59 { return Int(lerp(415.0, 2880.0, Double(smootherstep(remap(f, 0.49, 0.59))))) }
+            if f <= 0.975 { return Int(lerp(2880.0, 3900.0, Double(remap(f, 0.59, 0.975)))) }
+            return 3900
+        }()
+
+        let gLoad: Double = {
+            if f <= act1End {
+                if bf >= 0.968 { return 1.0 }
+                if bf > 0.55 && bf < 0.67 { return 0.0 } // ballistic microgravity coast
+                return max(0.0, (bThrottle > 0.05 ? Double(bThrottle) * 3.4 : 0.0) + Double(plasma) * 3.8 + (bf <= sepT ? 0.6 : 0.0))
+            }
+            if f >= 0.966 { return 1.0 }
+            if f < 0.61 { return 0.0 } // orbital microgravity coast
+            return max(0.0, Double(shipThrottle) * 2.8 + Double(upperPlasma) * 4.2 + (f >= 0.75 && f < 0.86 ? 0.8 : 0.0))
+        }()
+
+        let groundPadOpacity: Float = {
+            if f <= act1End { return 1.0 - smootherstep(remap(atmo1, 0.08, 0.34)) }
+            if f <= 0.555 { return 1.0 - smootherstep(remap(f, 0.505, 0.555)) }
+            if f <= 0.77 { return 0.0 }
+            return smootherstep(remap(f, 0.77, 0.85))
+        }()
+        let planetHorizonReveal: Float = {
+            if f <= act1End { return smootherstep(remap(atmo1, 0.22, 0.78)) }
+            if f <= 0.74 { return smootherstep(remap(f, 0.508, 0.56)) }
+            return 1.0 - smootherstep(remap(f, 0.74, 0.82))
+        }()
+
+        let milestone = activeMilestone(for: .starship, t: t)
+        let (dirTarget, dirOffset, dirFOV) = starshipDirectorCamera(f: f, bf: bf, bPos: bPos, shipPos: shipTransform.position)
+        let orbitBlend = smootherstep(remap(f, 0.505, 0.575))
+        let chaseTarget = lerp(bPos, shipTransform.position, orbitBlend)
+        let chaseOffset = lerp(SIMD3<Float>(-5.5 * cos(atmo1 * 0.4), 2.8, 12.2), SIMD3<Float>(-4.8, 2.0, 11.4), orbitBlend)
+        let wideTarget = SIMD3<Float>(-2.0, 12.5, 0)
+        let wideOffset = SIMD3<Float>(0, 2.5, 62.0)
 
         return SpaceXFlightState(
             vehicle: .starship,
             progress: t,
-            missionSeconds: Int(t * Double(SpaceXFlightVehicle.starship.durationSeconds)),
+            missionSeconds: missionSec,
             altitudeKm: altKm,
             velocityKmh: velKmh,
             machNumber: velKmh / 1225.0,
@@ -517,8 +706,8 @@ public enum SpaceXFlightSimulator {
             stage1LoxFraction: s1Lox,
             stage1FuelFraction: s1Fuel,
             stage1ActiveEngines: activeEngines,
-            vehiclePitchDeg: Double(abs(bPitchZ) * 180.0 / .pi),
-            tpsTemperatureC: 20.0 + Double(plasma) * 900.0,
+            vehiclePitchDeg: Double(abs(f <= act1End ? bPitchZ : shipTransform.euler.z) * 180.0 / .pi),
+            tpsTemperatureC: max(20.0 + Double(plasma) * 900.0, 20.0 + Double(upperGlow) * 1_440.0),
             hasUpperStageTelemetry: true,
             upperAltitudeKm: upperAltKm,
             upperVelocityKmh: upperVelKmh,
@@ -536,27 +725,34 @@ public enum SpaceXFlightSimulator {
             landingLegDeploy: 0.0,
             fairingSplit: 0.0,
             chopstickClose: chopsticks,
-            fwdFlapDeflect: 0.0,
-            aftFlapDeflect: 0.0,
+            padBChopstickClose: padBChopsticks,
+            fwdFlapDeflect: fwdFlap,
+            aftFlapDeflect: aftFlap,
             boosterThrottle: bThrottle,
             boosterEngineRingMode: ringMode,
             upperStageThrottle: shipThrottle,
             upperStagePlumeScale: shipPlumeScale,
+            upperStagePlumeRadiusScale: shipPlumeRadiusScale,
+            upperStagePlumeVacuum: shipPlumeVacuum,
             hotStageVent: hotVent,
             sideBoosterThrottle: 0.0,
             rcsIntensity: rcs,
+            upperRcsIntensity: upperRcs,
             reentryPlasma: plasma,
             heatShieldGlow: plasma * 0.45,
+            upperReentryPlasma: upperPlasma,
+            upperHeatShieldGlow: upperGlow,
             padSteam: steam,
             landingDust: dust,
+            padBLandingDust: padBDust,
             machCone: mach,
-            cameraShake: shake,
-            planetHorizonReveal: smootherstep(remap(atmo, 0.22, 0.78)),
-            groundPadOpacity: 1.0 - smootherstep(remap(atmo, 0.08, 0.34)),
+            cameraShake: f < act1End ? shake : act2Shake,
+            planetHorizonReveal: planetHorizonReveal,
+            groundPadOpacity: groundPadOpacity,
             directorTarget: dirTarget,
             directorEyeOffset: dirOffset,
             directorFOV: dirFOV,
-            chaseTarget: bPos,
+            chaseTarget: chaseTarget,
             chaseEyeOffset: chaseOffset,
             wideArcTarget: wideTarget,
             wideArcEyeOffset: wideOffset
@@ -565,41 +761,70 @@ public enum SpaceXFlightSimulator {
 
     private static let bUpAtStarshipSep = SIMD3<Float>(-sin(-0.82), cos(-0.82), 0)
 
-    private static func starshipDirectorCamera(f: Float, bPos: SIMD3<Float>, shipPos: SIMD3<Float>) -> (SIMD3<Float>, SIMD3<Float>, Float) {
-        let hotStageBlend = smoothGate(f, inStart: 0.365, inEnd: 0.39, outStart: 0.405, outEnd: 0.445) * 0.30
-        let liftBlend = smootherstep(remap(f, 0.0, 0.12))
-        let catchBlend = smootherstep(remap(f, 0.86, 0.968))
+    private static func starshipDirectorCamera(f: Float, bf: Float, bPos: SIMD3<Float>, shipPos: SIMD3<Float>) -> (SIMD3<Float>, SIMD3<Float>, Float) {
+        let hotStageBlend = f < 0.50 ? smoothGate(bf, inStart: 0.365, inEnd: 0.39, outStart: 0.405, outEnd: 0.445) * 0.30 : 0.0
+        let liftBlend = smootherstep(remap(bf, 0.0, 0.12))
+        let catchBlend = smootherstep(remap(bf, 0.86, 0.968))
 
         let baseTarget = lerp(SIMD3(starshipPadAX, 3.8, 0), bPos + SIMD3(0.2, 0.8, 0), liftBlend)
         let stagedTarget = lerp(baseTarget, shipPos, hotStageBlend)
-        let target = lerp(stagedTarget, SIMD3(starshipPadAX, 4.1, 0), catchBlend * 0.84)
+        let act1Target = lerp(stagedTarget, SIMD3(starshipPadAX, 4.1, 0), catchBlend * 0.84)
+
+        let orbitBlend = smootherstep(remap(f, 0.505, 0.575))
+        let midBlend = smootherstep(remap(f, 0.72, 0.80))
+        let finaleBlend = smootherstep(remap(f, 0.92, 0.985))
+        let finaleMid = SIMD3<Float>((starshipPadAX + starshipPadBX) * 0.5, 4.9, 0)
+        let act2Target = lerp(shipPos + SIMD3(0, -0.25 * (1.0 - midBlend), 0), finaleMid, finaleBlend)
+        let target = lerp(act1Target, act2Target, orbitBlend)
 
         let offset: SIMD3<Float>
         let fov: Float
-        if f < 0.12 {
-            let u = smootherstep(remap(f, 0.0, 0.12))
-            offset = lerp(SIMD3(7.6, 2.0, 19.5), SIMD3(4.6, 1.4, 18.2), u)
-            fov = lerp(40, 38, u)
-        } else if f < 0.34 {
-            let u = smootherstep(remap(f, 0.12, 0.34))
-            offset = lerp(SIMD3(4.6, 1.4, 18.2), SIMD3(0.8, 0.6, 19.2), u)
-            fov = lerp(38, 36, u)
-        } else if f < 0.48 {
-            let u = smootherstep(remap(f, 0.34, 0.48))
-            offset = lerp(SIMD3(0.8, 0.6, 19.2), SIMD3(-3.8, 1.8, 16.5), u)
-            fov = lerp(36, 37, u)
-        } else if f < 0.72 {
-            let u = smootherstep(remap(f, 0.48, 0.72))
-            offset = lerp(SIMD3(-3.8, 1.8, 16.5), SIMD3(-4.6, 2.0, 15.8), u)
-            fov = lerp(37, 38, u)
+        if f < 0.50 {
+            if bf < 0.12 {
+                let u = smootherstep(remap(bf, 0.0, 0.12))
+                offset = lerp(SIMD3(7.6, 2.0, 19.5), SIMD3(4.6, 1.4, 18.2), u)
+                fov = lerp(40, 38, u)
+            } else if bf < 0.34 {
+                let u = smootherstep(remap(bf, 0.12, 0.34))
+                offset = lerp(SIMD3(4.6, 1.4, 18.2), SIMD3(0.8, 0.6, 19.2), u)
+                fov = lerp(38, 36, u)
+            } else if bf < 0.48 {
+                let u = smootherstep(remap(bf, 0.34, 0.48))
+                offset = lerp(SIMD3(0.8, 0.6, 19.2), SIMD3(-3.8, 1.8, 16.5), u)
+                fov = lerp(36, 37, u)
+            } else if bf < 0.72 {
+                let u = smootherstep(remap(bf, 0.48, 0.72))
+                offset = lerp(SIMD3(-3.8, 1.8, 16.5), SIMD3(-4.6, 2.0, 15.8), u)
+                fov = lerp(37, 38, u)
+            } else if bf < 0.86 {
+                let u = smootherstep(remap(bf, 0.72, 0.86))
+                offset = lerp(SIMD3(-4.6, 2.0, 15.8), SIMD3(6.6, -0.6, 16.6), u)
+                fov = lerp(38, 39, u)
+            } else {
+                let u = smootherstep(remap(bf, 0.86, 0.968))
+                offset = lerp(SIMD3(6.6, -0.6, 16.6), SIMD3(8.6, 0.9, 18.2), u)
+                fov = lerp(39, 38, u)
+            }
+        } else if f < 0.59 {
+            let u = smootherstep(remap(f, 0.50, 0.59))
+            offset = lerp(SIMD3(8.6, 0.9, 18.2), SIMD3(4.2, -0.6, 13.8), u)
+            fov = 38
+        } else if f < 0.75 {
+            let u = smootherstep(remap(f, 0.59, 0.75))
+            offset = lerp(SIMD3(4.2, -0.6, 13.8), SIMD3(4.6, 0.6, 13.4), u)
+            fov = 38
         } else if f < 0.86 {
-            let u = smootherstep(remap(f, 0.72, 0.86))
-            offset = lerp(SIMD3(-4.6, 2.0, 15.8), SIMD3(6.6, -0.6, 16.6), u)
-            fov = lerp(38, 39, u)
+            let u = smootherstep(remap(f, 0.75, 0.86))
+            offset = lerp(SIMD3(4.6, 0.6, 13.4), SIMD3(-5.2, 0.6, 16.5), u)
+            fov = 38
+        } else if f < 0.93 {
+            let u = smootherstep(remap(f, 0.86, 0.93))
+            offset = lerp(SIMD3(-5.2, 0.6, 16.5), SIMD3(-3.8, 0.9, 18.8), u)
+            fov = 38
         } else {
-            let u = smootherstep(remap(f, 0.86, 0.968))
-            offset = lerp(SIMD3(6.6, -0.6, 16.6), SIMD3(8.6, 0.9, 18.2), u)
-            fov = lerp(39, 38, u)
+            let u = smootherstep(remap(f, 0.93, 0.985))
+            offset = lerp(SIMD3(-3.8, 0.9, 18.8), SIMD3(0.6, 1.3, 21.8), u)
+            fov = 38
         }
         return (target, offset, fov)
     }
@@ -823,19 +1048,26 @@ public enum SpaceXFlightSimulator {
             landingLegDeploy: legsDeploy,
             fairingSplit: fairingSplit,
             chopstickClose: 0,
+            padBChopstickClose: 0,
             fwdFlapDeflect: 0,
             aftFlapDeflect: 0,
             boosterThrottle: bThrottle,
             boosterEngineRingMode: ringMode,
             upperStageThrottle: s2Throttle,
             upperStagePlumeScale: s2PlumeScale,
+            upperStagePlumeRadiusScale: 0.92,
+            upperStagePlumeVacuum: max(0.55, atmo),
             hotStageVent: 0,
             sideBoosterThrottle: 0,
             rcsIntensity: rcs,
+            upperRcsIntensity: 0,
             reentryPlasma: plasma,
             heatShieldGlow: plasma * 0.45,
+            upperReentryPlasma: 0,
+            upperHeatShieldGlow: 0,
             padSteam: steam,
             landingDust: dust,
+            padBLandingDust: 0,
             machCone: mach,
             cameraShake: shake,
             planetHorizonReveal: smootherstep(remap(atmo, 0.22, 0.78)),
@@ -1072,19 +1304,26 @@ public enum SpaceXFlightSimulator {
             landingLegDeploy: legsDeploy,
             fairingSplit: fairingSplit,
             chopstickClose: 0,
+            padBChopstickClose: 0,
             fwdFlapDeflect: 0,
             aftFlapDeflect: 0,
             boosterThrottle: cThrottle,
             boosterEngineRingMode: cThrottle > 0.1 ? .all : .off,
             upperStageThrottle: s2Throttle,
             upperStagePlumeScale: s2PlumeScale,
+            upperStagePlumeRadiusScale: 0.92,
+            upperStagePlumeVacuum: max(0.55, atmo),
             hotStageVent: 0,
             sideBoosterThrottle: sideThrottle,
             rcsIntensity: rcs,
+            upperRcsIntensity: 0,
             reentryPlasma: plasma,
             heatShieldGlow: plasma * 0.45,
+            upperReentryPlasma: 0,
+            upperHeatShieldGlow: 0,
             padSteam: steam,
             landingDust: dust,
+            padBLandingDust: 0,
             machCone: mach,
             cameraShake: shake,
             planetHorizonReveal: smootherstep(remap(atmo, 0.22, 0.78)),
@@ -1277,19 +1516,26 @@ public enum SpaceXFlightSimulator {
             landingLegDeploy: legs,
             fairingSplit: 0,
             chopstickClose: 0,
+            padBChopstickClose: 0,
             fwdFlapDeflect: fwdFlap,
             aftFlapDeflect: aftFlap,
             boosterThrottle: throttle,
             boosterEngineRingMode: ringMode,
             upperStageThrottle: 0,
             upperStagePlumeScale: 0,
+            upperStagePlumeRadiusScale: 0,
+            upperStagePlumeVacuum: 0,
             hotStageVent: 0,
             sideBoosterThrottle: 0,
             rcsIntensity: rcs,
+            upperRcsIntensity: 0,
             reentryPlasma: plasma,
             heatShieldGlow: tileGlow,
+            upperReentryPlasma: 0,
+            upperHeatShieldGlow: 0,
             padSteam: 0,
             landingDust: dust,
+            padBLandingDust: 0,
             machCone: 0,
             cameraShake: shake,
             planetHorizonReveal: 1.0 - smootherstep(remap(f, 0.68, 0.84)),
