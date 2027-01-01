@@ -811,8 +811,8 @@ public enum SpaceXCatalog {
         ),
         SpaceXRocket(
             id: .starship, name: "Starship & Super Heavy", shortName: "Starship", era: "2023 – Present · Flight Test",
-            heightMeters: 123.0, diameterMeters: 9.0, thrustKN: "74,400 kN",
-            payloadLEO: "100–150 t (Reus.)", propellant: "Subcooled Methane / LOX", reusability: "100% Rapid Reuse",
+            heightMeters: 124.0, diameterMeters: 9.0, thrustKN: "80,800 kN",
+            payloadLEO: "100+ t (Reus.)", propellant: "Subcooled Methane / LOX", reusability: "100% Rapid Reuse",
             linkedMissionID: "earth-launch",
             hotspots: [
                 SpaceXStageHotspot(
@@ -858,22 +858,22 @@ public enum SpaceXCatalog {
                     metrics: [SpaceXComponentMetric(label: "Count", value: "4× Steel Fins"), SpaceXComponentMetric(label: "Mass", value: "~3 t each")]
                 ),
                 SpaceXStageHotspot(
-                    id: "ss-boostertanks", section: "SUPER HEAVY", label: "Booster tanks", subtitle: "71 m Super Heavy Hull",
+                    id: "ss-boostertanks", section: "SUPER HEAVY", label: "Booster tanks", subtitle: "72 m Super Heavy Hull",
                     specs: "Towering stacked 304L stainless-steel rings with exterior aerodynamic chines housing propellant transfer lines, COPVs, and hot-gas thrusters.",
                     inFlight: "Holds ~3,400 metric tons of subcooled CH₄ and LOX, feeding 33 engines at over 20 tons of propellant per second at liftoff.",
-                    metrics: [SpaceXComponentMetric(label: "Propellant", value: "~3,400 t"), SpaceXComponentMetric(label: "Height", value: "71.0 m")]
+                    metrics: [SpaceXComponentMetric(label: "Propellant", value: "~3,400 t"), SpaceXComponentMetric(label: "Height", value: "72.0 m")]
                 ),
                 SpaceXStageHotspot(
                     id: "ss-boostereng", section: "SUPER HEAVY", label: "Booster engines", subtitle: "33× Raptor Concentric Cluster",
                     specs: "A cluster of 33 full-flow staged-combustion Raptor engines powering the entire stack: 20 fixed outer-ring boosters, 10 mid-ring gimballing, and 3 center engines.",
-                    inFlight: "All 33 lift off with over twice Saturn V thrust; 13 reignite for boostback and braking, stepping down to 3 center engines to hover gently into the catch tower.",
-                    metrics: [SpaceXComponentMetric(label: "Engines", value: "33× Raptor"), SpaceXComponentMetric(label: "Thrust", value: "74,400 kN")]
+                    inFlight: "All 33 ignite at liftoff; 30 cut off at MECO while Starship hot-stages. Thirteen reignite for boostback, followed by an engine-off aero entry and a 13→3 Raptor landing burn into Mechazilla.",
+                    metrics: [SpaceXComponentMetric(label: "Engines", value: "33× Raptor"), SpaceXComponentMetric(label: "Thrust", value: "80,800 kN")]
                 )
             ]
         ),
         SpaceXRocket(
             id: .starshipMars, name: "Starship Mars Architecture", shortName: "Starship Mars", era: "Planned Interplanetary Fleet",
-            heightMeters: 52.0, diameterMeters: 9.0, thrustKN: "14,700 kN (6 Engines)",
+            heightMeters: 52.0, diameterMeters: 9.0, thrustKN: "15,800 kN (6 Engines)",
             payloadLEO: "100+ t to Mars", propellant: "CH₄ / LOX (ISRU on Mars)", reusability: "Earth-Mars Refuel Loop",
             linkedMissionID: "starship-mars",
             hotspots: [
@@ -903,15 +903,15 @@ public enum SpaceXCatalog {
                 ),
                 SpaceXStageHotspot(
                     id: "sm-leg", section: "LANDING", label: "Mars landing legs", subtitle: "Self-Leveling Regolith Legs",
-                    specs: "Six deployable high-clearance crush-core legs engineered for sloped, rocky, unprepared Martian regolith plains.",
-                    inFlight: "Unfold during the final vertical descent burn and self-level on touchdown to keep the 52 m tall ship stable on uneven terrain.",
+                    specs: "Six deployable high-clearance crush-core legs stowed inside shielded lower-skirt pods, engineered for sloped, rocky Martian regolith plains.",
+                    inFlight: "Remain stowed flush inside the aft skirt throughout hypersonic entry, then telescope down and swing outward seconds before touchdown to level the 52 m ship.",
                     metrics: [SpaceXComponentMetric(label: "Count", value: "6× Crush-Core"), SpaceXComponentMetric(label: "Target", value: "Arcadia Planitia")]
                 ),
                 SpaceXStageHotspot(
                     id: "sm-eng", section: "PROPULSION", label: "Raptor + RVac", subtitle: "Trans-Mars & Flip Propulsion",
                     specs: "Three Raptor Vacuum engines for high-Isp interplanetary injection paired with three gimballing sea-level Raptors for terminal landing.",
                     inFlight: "Executes Trans-Mars Injection from LEO, mid-course corrections, and the dramatic supersonic flip and propulsive vertical landing burn on Mars.",
-                    metrics: [SpaceXComponentMetric(label: "Engines", value: "3 SL + 3 RVac"), SpaceXComponentMetric(label: "Thrust", value: "14,700 kN")]
+                    metrics: [SpaceXComponentMetric(label: "Engines", value: "3 SL + 3 RVac"), SpaceXComponentMetric(label: "Thrust", value: "15,800 kN")]
                 )
             ]
         )

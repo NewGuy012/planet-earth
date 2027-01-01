@@ -19,11 +19,11 @@ final class BuiltFlightScene {
     let fairingLeftNode: SCNNode?
     let fairingRightNode: SCNNode?
     let payloadNode: SCNNode?
-    let tankerNode: SCNNode?
 
     // Articulated sub-assemblies
     let gridFinHinges: [SCNNode]
     let landingLegHinges: [SCNNode]
+    let marsLegRigs: [(hinge: SCNNode, leg: SCNNode)]
     let leftSideLegHinges: [SCNNode]
     let rightSideLegHinges: [SCNNode]
     let fwdFlapHinges: [(node: SCNNode, side: Float)]
@@ -40,6 +40,7 @@ final class BuiltFlightScene {
     let leftPlasma: PlasmaEffectRig?
     let rightPlasma: PlasmaEffectRig?
     let machConeNode: SCNNode?
+    let machConeMaterial: SCNMaterial?
     let padSteamSystem: SCNParticleSystem?
     let rcsSystems: [SCNParticleSystem]
     let dustSystems: [SCNParticleSystem]
@@ -65,9 +66,9 @@ final class BuiltFlightScene {
         fairingLeftNode: SCNNode? = nil,
         fairingRightNode: SCNNode? = nil,
         payloadNode: SCNNode? = nil,
-        tankerNode: SCNNode? = nil,
         gridFinHinges: [SCNNode] = [],
         landingLegHinges: [SCNNode] = [],
+        marsLegRigs: [(SCNNode, SCNNode)] = [],
         leftSideLegHinges: [SCNNode] = [],
         rightSideLegHinges: [SCNNode] = [],
         fwdFlapHinges: [(SCNNode, Float)] = [],
@@ -82,6 +83,7 @@ final class BuiltFlightScene {
         leftPlasma: PlasmaEffectRig? = nil,
         rightPlasma: PlasmaEffectRig? = nil,
         machConeNode: SCNNode? = nil,
+        machConeMaterial: SCNMaterial? = nil,
         padSteamSystem: SCNParticleSystem? = nil,
         rcsSystems: [SCNParticleSystem] = [],
         dustSystems: [SCNParticleSystem] = [],
@@ -102,9 +104,9 @@ final class BuiltFlightScene {
         self.fairingLeftNode = fairingLeftNode
         self.fairingRightNode = fairingRightNode
         self.payloadNode = payloadNode
-        self.tankerNode = tankerNode
         self.gridFinHinges = gridFinHinges
         self.landingLegHinges = landingLegHinges
+        self.marsLegRigs = marsLegRigs
         self.leftSideLegHinges = leftSideLegHinges
         self.rightSideLegHinges = rightSideLegHinges
         self.fwdFlapHinges = fwdFlapHinges
@@ -119,6 +121,7 @@ final class BuiltFlightScene {
         self.leftPlasma = leftPlasma
         self.rightPlasma = rightPlasma
         self.machConeNode = machConeNode
+        self.machConeMaterial = machConeMaterial
         self.padSteamSystem = padSteamSystem
         self.rcsSystems = rcsSystems
         self.dustSystems = dustSystems
@@ -167,11 +170,6 @@ final class BuiltFlightScene {
             p.simdPosition = state.payload.position
             p.eulerAngles = SCNVector3(state.payload.euler.x, state.payload.euler.y, state.payload.euler.z)
         }
-        if let tk = tankerNode {
-            tk.isHidden = !state.tankerShip.visible
-            tk.simdPosition = state.tankerShip.position
-            tk.eulerAngles = SCNVector3(state.tankerShip.euler.x, state.tankerShip.euler.y, state.tankerShip.euler.z)
-        }
 
         // Articulations: Grid fins unfold from flush (+π/2 folded flat) to horizontal steering angle (0.0)
         let finAngle = (1.0 - state.gridFinDeploy) * (Float.pi * 0.48)
@@ -181,11 +179,19 @@ final class BuiltFlightScene {
 
         // Falcon landing legs fold UP flush (0.04 rad) and swing DOWN & OUT to 2.02 rad (~116°)
         let falconLegAngle = CGFloat(0.04 + state.landingLegDeploy * 1.98)
-        let marsLegAngle = CGFloat(0.08 + state.landingLegDeploy * 0.56)
-        let targetLegAngle = vehicle.isMarsEDL ? marsLegAngle : falconLegAngle
-        for h in landingLegHinges { h.eulerAngles.x = targetLegAngle }
+        for h in landingLegHinges { h.eulerAngles.x = falconLegAngle }
         for h in leftSideLegHinges { h.eulerAngles.x = falconLegAngle }
         for h in rightSideLegHinges { h.eulerAngles.x = falconLegAngle }
+
+        // Mars legs stow flush inside the aft skirt, then telescope down and pivot radially OUTWARD (-X)
+        let legT = max(0, min(1, state.landingLegDeploy))
+        for (hinge, leg) in marsLegRigs {
+            let extend = min(1.0, legT * 1.35)
+            let swingOut = max(0.0, (legT - 0.15) / 0.85)
+            leg.scale = SCNVector3(1.0, CGFloat(0.48 + extend * 0.52), 1.0)
+            leg.position = SCNVector3(0, CGFloat(-0.10 - extend * 0.60), 0)
+            hinge.eulerAngles.x = CGFloat(-swingOut * 0.52)
+        }
 
         // Starship Mars forward & aft belly-flop body flaps
         for (hinge, side) in fwdFlapHinges {
@@ -195,23 +201,25 @@ final class BuiltFlightScene {
             hinge.eulerAngles.y = CGFloat(side * state.aftFlapDeflect * 0.52)
         }
 
-        // Mechazilla articulating chopsticks swing open (0.42 rad) -> close snugly (0.04 rad)
+        // Mechazilla articulating chopsticks swing open (0.56 rad) -> close snugly (0.04 rad)
         if let cL = chopstickLeftArm, let cR = chopstickRightArm {
-            let spread = CGFloat(0.42 * (1.0 - state.chopstickClose) + 0.04)
+            let spread = CGFloat(0.52 * (1.0 - state.chopstickClose) + 0.04)
             cL.eulerAngles.y = spread
             cR.eulerAngles.y = -spread
         }
 
         // Engine plume FX (scales dynamically with ring mode & altitude vacuum)
         let ringScale: Float = switch state.boosterEngineRingMode {
+        case .off: 0.0
         case .all: 1.0
         case .innerMid: 0.72
         case .center: 0.48
         }
+        let sideScale: Float = state.stage1ActiveEngines <= 2 ? 0.52 : (state.stage1ActiveEngines <= 6 ? 0.74 : 0.94)
         boosterPlume.update(throttle: state.boosterThrottle, vacuum: state.atmosphereFraction, lengthScale: ringScale, time: elapsed)
         upperPlume?.update(throttle: state.upperStageThrottle, vacuum: max(0.55, state.atmosphereFraction), lengthScale: 1.15, time: elapsed)
-        leftBoosterPlume?.update(throttle: state.sideBoosterThrottle, vacuum: state.atmosphereFraction, lengthScale: state.landingLegDeploy > 0.1 ? 0.52 : 0.92, time: elapsed)
-        rightBoosterPlume?.update(throttle: state.sideBoosterThrottle, vacuum: state.atmosphereFraction, lengthScale: state.landingLegDeploy > 0.1 ? 0.52 : 0.92, time: elapsed)
+        leftBoosterPlume?.update(throttle: state.sideBoosterThrottle, vacuum: state.atmosphereFraction, lengthScale: sideScale, time: elapsed)
+        rightBoosterPlume?.update(throttle: state.sideBoosterThrottle, vacuum: state.atmosphereFraction, lengthScale: sideScale, time: elapsed)
 
         // Reentry plasma bow-shock & ceramic heat shield incandescent glow
         reentryPlasma.update(intensity: state.reentryPlasma, heatBias: state.heatShieldGlow, time: elapsed)
@@ -226,24 +234,24 @@ final class BuiltFlightScene {
             for m in heatShieldMaterials { m.emission.contents = emit }
         }
 
-        // Transonic Max-Q vapor cone
+        // Feathered transonic Max-Q condensation collar
         if let mc = machConeNode {
             let show = state.machCone > 0.05
             mc.isHidden = !show
             if show {
-                mc.opacity = CGFloat(state.machCone * 0.55)
-                let pulse = Float(0.95 + 0.08 * sin(elapsed * 28.0))
+                machConeMaterial?.setValue(NSNumber(value: state.machCone), forKey: "u_intensity")
+                let pulse = Float(0.96 + 0.05 * sin(elapsed * 22.0))
                 mc.scale = SCNVector3(pulse, 1.0, pulse)
             }
         }
 
-        // Particle systems (pad steam, nitrogen RCS jets, landing dust)
-        padSteamSystem?.birthRate = state.padSteam > 0.03 ? CGFloat(state.padSteam * 95.0) : 0
+        // Particle systems (ground-hugging pad deluge steam, nitrogen RCS jets, landing dust)
+        padSteamSystem?.birthRate = state.padSteam > 0.03 ? CGFloat(state.padSteam * 72.0) : 0
         for rcs in rcsSystems {
             rcs.birthRate = state.rcsIntensity > 0.05 ? CGFloat(state.rcsIntensity * 65.0) : 0
         }
         for ds in dustSystems {
-            ds.birthRate = state.landingDust > 0.04 ? CGFloat(state.landingDust * 75.0) : 0
+            ds.birthRate = state.landingDust > 0.04 ? CGFloat(state.landingDust * 62.0) : 0
         }
 
         // Altitude-reactive ground fade & curved orbital planet limb
@@ -342,42 +350,35 @@ enum SpaceXFlightSceneBuilder {
     ) -> BuiltFlightScene {
         let r: Float = 0.38
 
-        // Ground set pieces: Starbase Pad A OLM + Mechazilla Catch Tower (Pad B)
+        // Single Starbase Pad A complex: OLM + Mechazilla Catch Tower (true RTLS!)
         let groundGroup = SCNNode()
         var groundFadeMats: [SCNMaterial] = []
-        let launchPadX = SpaceXFlightSimulator.earthLaunchX
-        let catchPadX = SpaceXFlightSimulator.earthCatchX
+        let padAX = SpaceXFlightSimulator.starshipPadAX
 
-        let (padAGround, padAFade) = makeConcreteApron(width: 14, depth: 12, label: "PAD A", isLZ: false)
-        padAGround.position = SCNVector3(launchPadX, 0, 0)
+        let (padAGround, padAFade) = makeConcreteApron(width: 16, depth: 14, label: "PAD A", isLZ: false)
+        padAGround.position = SCNVector3(padAX, 0, 0)
         groundGroup.addChildNode(padAGround)
         groundFadeMats.append(padAFade)
 
         let olm = makeStarbaseOLMNode(mountY: SpaceXFlightSimulator.starshipMountBaseY, mats: mats)
-        olm.position = SCNVector3(launchPadX, 0, 0)
+        olm.position = SCNVector3(padAX, 0, 0)
         groundGroup.addChildNode(olm)
 
-        // Pad B Catch Tower with articulating chopsticks!
-        let (padBGround, padBFade) = makeConcreteApron(width: 14, depth: 12, label: "CATCH", isLZ: false)
-        padBGround.position = SCNVector3(catchPadX, 0, 0)
-        groundGroup.addChildNode(padBGround)
-        groundFadeMats.append(padBFade)
-
         let (towerNode, leftArm, rightArm) = makeMechazillaTowerNode(catchArmsY: SpaceXFlightSimulator.starshipCatchArmsY, mats: mats)
-        towerNode.position = SCNVector3(catchPadX - 1.65, 0, 0)
+        towerNode.position = SCNVector3(padAX - 1.78, 0, 0)
         groundGroup.addChildNode(towerNode)
         scene.rootNode.addChildNode(groundGroup)
 
-        // Pad steam emitter at launch mount + catch spray
-        let steamPS = SpaceXFlightFX.makePadSteamSystem(scale: 1.25)
+        // Pad deluge steam hugging the flame trench + subtle catch spray
+        let steamPS = SpaceXFlightFX.makePadSteamSystem(scale: 1.15)
         let steamNode = SCNNode()
-        steamNode.position = SCNVector3(launchPadX, 0.25, 0)
+        steamNode.position = SCNVector3(padAX, 0.14, 0)
         steamNode.addParticleSystem(steamPS)
         groundGroup.addChildNode(steamNode)
 
         let catchDustPS = SpaceXFlightFX.makeMarsDustSystem(isEarthConcrete: true)
         let catchDustNode = SCNNode()
-        catchDustNode.position = SCNVector3(catchPadX, 0.2, 0)
+        catchDustNode.position = SCNVector3(padAX, 0.15, 0)
         catchDustNode.addParticleSystem(catchDustPS)
         groundGroup.addChildNode(catchDustNode)
 
@@ -432,6 +433,10 @@ enum SpaceXFlightSceneBuilder {
         let tps = SCNNode(geometry: SpaceXRocketSceneBuilder.makeCurvedShellGeometry(radius: r + 0.022, height: 2.24, startAngle: Float.pi * 0.04, endAngle: Float.pi * 0.96, radialSegments: 20, material: mats.heatShieldTiles))
         tps.position = SCNVector3(0, -0.42, 0)
         shipNode.addChildNode(tps)
+        // Windward ceramic TPS tiles extending all the way up the ogive nosecone
+        let noseTPS = SCNNode(geometry: SpaceXRocketSceneBuilder.makeOgiveShellGeometry(radius: r + 0.018, height: 1.49, startAngle: Float.pi * 0.04, endAngle: Float.pi * 0.96, segments: 20, radialSegments: 22, material: mats.heatShieldTiles))
+        noseTPS.position = SCNVector3(0, 0.70, 0)
+        shipNode.addChildNode(noseTPS)
         for side in [-1, 1] as [Float] {
             let fwd = SpaceXRocketSceneBuilder.makeBodyFlapNode(width: 0.40, height: 0.72, thickness: 0.055, isForward: true, side: side)
             fwd.position = SCNVector3(side * r * 0.74, 1.34, 0)
@@ -455,8 +460,8 @@ enum SpaceXFlightSceneBuilder {
         shipPlume.root.position = SCNVector3(0, -1.72, 0)
         shipNode.addChildNode(shipPlume.root)
 
-        let machCone = makeMachVaporCone(radius: r * 2.55, height: 1.6)
-        machCone.position = SCNVector3(0, 0.9, 0)
+        let (machCone, machMat) = makeMachVaporCone(radius: r * 2.25, height: 1.45)
+        machCone.position = SCNVector3(0, 0.85, 0)
         shipNode.addChildNode(machCone)
         scene.rootNode.addChildNode(shipNode)
 
@@ -471,6 +476,7 @@ enum SpaceXFlightSceneBuilder {
             upperPlume: shipPlume,
             reentryPlasma: reentryPlasma,
             machConeNode: machCone,
+            machConeMaterial: machMat,
             padSteamSystem: steamPS,
             rcsSystems: rcsSystems,
             dustSystems: [catchDustPS],
@@ -561,6 +567,7 @@ enum SpaceXFlightSceneBuilder {
             upperPlume: upper.s2Plume,
             reentryPlasma: plasma,
             machConeNode: upper.machCone,
+            machConeMaterial: upper.machMat,
             padSteamSystem: steamPS,
             rcsSystems: rcs,
             dustSystems: [dustPS],
@@ -672,6 +679,7 @@ enum SpaceXFlightSceneBuilder {
             leftPlasma: leftPlasma,
             rightPlasma: rightPlasma,
             machConeNode: upper.machCone,
+            machConeMaterial: upper.machMat,
             padSteamSystem: steamPS,
             rcsSystems: leftRCS + rightRCS,
             dustSystems: dustSystems,
@@ -684,7 +692,7 @@ enum SpaceXFlightSceneBuilder {
         )
     }
 
-    // MARK: - 4. Starship Mars EDL (Tanker + Glowing Heat Shield + Arcadia Planitia)
+    // MARK: - 4. Starship Mars EDL (Pure "7 Minutes of Terror" — Glowing TPS, Outward Legs & Arcadia Planitia)
 
     private static func buildStarshipMarsFlight(
         scene: SCNScene,
@@ -695,20 +703,21 @@ enum SpaceXFlightSceneBuilder {
         amb: SCNLight
     ) -> BuiltFlightScene {
         let r: Float = 0.56
+        let padX: Float = 8.5
 
         // Feathered Arcadia Planitia terrain island with craters, basalt boulders & beacon ring
         let (terrainNode, terrainFadeMat) = makeArcadiaPlanitiaTerrain()
-        terrainNode.position = SCNVector3(9.8, 0, 0)
+        terrainNode.position = SCNVector3(padX, 0, 0)
         let dustPS = SpaceXFlightFX.makeMarsDustSystem(isEarthConcrete: false)
         let dustNode = SCNNode()
-        dustNode.position = SCNVector3(9.8, 0.15, 0)
+        dustNode.position = SCNVector3(padX, 0.15, 0)
         dustNode.addParticleSystem(dustPS)
         let groundGroup = SCNNode()
         groundGroup.addChildNode(terrainNode)
         groundGroup.addChildNode(dustNode)
         scene.rootNode.addChildNode(groundGroup)
 
-        // Build Hero Mars Starship with copied TPS material for dynamic incandescent glow
+        // Build Hero Mars Starship with copied TPS material for dynamic incandescent glow across belly + nose
         let glowingTPS = mats.heatShieldTiles.copy() as! SCNMaterial
         let shipNode = SCNNode()
 
@@ -736,7 +745,7 @@ enum SpaceXFlightSceneBuilder {
             }
         }
 
-        // Windward hexagonal ceramic TPS heat shield on +Z side (faces DOWN toward Mars during belly-flop!)
+        // Windward hexagonal ceramic TPS heat shield on +Z side (faces DOWN toward Mars during belly-flop)
         let tpsMain = SCNNode(geometry: SpaceXRocketSceneBuilder.makeCurvedShellGeometry(
             radius: r + 0.028, height: 3.24,
             startAngle: Float.pi * 0.04, endAngle: Float.pi * 0.96,
@@ -746,15 +755,12 @@ enum SpaceXFlightSceneBuilder {
         shipNode.addChildNode(tpsMain)
 
         // Nose windward heat shield cap matching the exact stainless tangent-ogive curve
-        var noseProfile: [(Float, Float)] = []
-        for i in 0...24 {
-            let u = Float(i) / 24.0
-            let rr = max(0.008, (r + 0.026) * pow(max(0, 1 - pow(u, 1.85)), 0.52))
-            noseProfile.append((rr, u * 2.25))
-        }
-        let tpsNose = SCNNode(geometry: SpaceXRocketSceneBuilder.makeLatheGeometry(
-            profile: noseProfile,
-            startAngle: Float.pi * 0.06, endAngle: Float.pi * 0.94,
+        let tpsNose = SCNNode(geometry: SpaceXRocketSceneBuilder.makeOgiveShellGeometry(
+            radius: r + 0.026,
+            height: 2.25,
+            startAngle: Float.pi * 0.06,
+            endAngle: Float.pi * 0.94,
+            segments: 24,
             radialSegments: 22,
             material: glowingTPS
         ))
@@ -780,18 +786,19 @@ enum SpaceXFlightSceneBuilder {
             aftHinges.append((aHinge, side))
         }
 
-        // 6 hinged crush-core self-leveling Mars landing legs
-        var legHinges: [SCNNode] = []
+        // 6 telescoping crush-core Mars landing legs — stowed flush inside aft skirt, swinging radially OUTWARD (-X) on deploy
+        var marsLegRigs: [(SCNNode, SCNNode)] = []
         for i in 0..<6 {
             let a = Float(i) * (Float.pi * 2 / 6)
             let hinge = SCNNode()
-            hinge.position = SCNVector3(cos(a) * (r + 0.03), -1.85, sin(a) * (r + 0.03))
+            hinge.position = SCNVector3(cos(a) * (r + 0.015), -1.78, sin(a) * (r + 0.015))
             hinge.eulerAngles = SCNVector3(0, -a + Float.pi * 0.5, 0)
-            let leg = SpaceXRocketSceneBuilder.makeLandingLegNode(length: 1.24, width: 0.14)
-            leg.position = SCNVector3(0, -0.58, 0)
+            let leg = SpaceXRocketSceneBuilder.makeLandingLegNode(length: 1.40, width: 0.13)
+            leg.position = SCNVector3(0, -0.10, 0)
+            leg.scale = SCNVector3(1.0, 0.48, 1.0)
             hinge.addChildNode(leg)
             shipNode.addChildNode(hinge)
-            legHinges.append(hinge)
+            marsLegRigs.append((hinge, leg))
         }
 
         // 3 RVac + 3 SL Raptors
@@ -810,29 +817,19 @@ enum SpaceXFlightSceneBuilder {
         plume.root.position = SCNVector3(0, -2.78, 0)
         shipNode.addChildNode(plume.root)
 
-        // Full windward belly plasma bow-shock sheath aligned over the +Z ceramic heat shield!
-        let bellyPlasma = SpaceXFlightFX.makeBellyPlasmaRig(radius: r, height: 4.85)
-        bellyPlasma.root.position = SCNVector3(0, 0.25, 0)
+        // Full windward plasma bow-shock sheath aligned over BOTH belly AND nose ceramic heat shield
+        let bellyPlasma = SpaceXFlightFX.makeBellyPlasmaRig(radius: r, height: 3.30, noseHeight: 2.28, noseY: 1.60)
+        bellyPlasma.root.position = SCNVector3(0, -0.60, 0)
         shipNode.addChildNode(bellyPlasma.root)
 
         let rcsSystems = attachRCSPair(to: shipNode, radius: r, y: 1.50)
         scene.rootNode.addChildNode(shipNode)
 
-        // Secondary Tanker Starship for LEO Orbital Refuel phase
-        let tanker = SCNNode()
-        let tTank = SpaceXRocketSceneBuilder.makeRingedBarrelNode(radius: r * 0.94, height: 3.1, rings: 5, material: mats.stainlessSteel)
-        let tNose = SCNNode(geometry: SpaceXRocketSceneBuilder.makeOgiveGeometry(radius: r * 0.94, height: 2.0, segments: 18, radialSegments: 32, material: mats.stainlessSteel))
-        tNose.position = SCNVector3(0, 1.55, 0)
-        tanker.addChildNode(tTank)
-        tanker.addChildNode(tNose)
-        scene.rootNode.addChildNode(tanker)
-
         return BuiltFlightScene(
             vehicle: .starshipMars,
             scene: scene,
             boosterNode: shipNode,
-            tankerNode: tanker,
-            landingLegHinges: legHinges,
+            marsLegRigs: marsLegRigs,
             fwdFlapHinges: fwdHinges,
             aftFlapHinges: aftHinges,
             boosterPlume: plume,
@@ -868,7 +865,7 @@ enum SpaceXFlightSceneBuilder {
         machHeight: Float,
         machY: Float,
         mats: SpaceXMaterialLibrary
-    ) -> (s2Node: SCNNode, s2Plume: PlumeEffectRig, fairL: SCNNode, fairR: SCNNode, payload: SCNNode, machCone: SCNNode) {
+    ) -> (s2Node: SCNNode, s2Plume: PlumeEffectRig, fairL: SCNNode, fairR: SCNNode, payload: SCNNode, machCone: SCNNode, machMat: SCNMaterial) {
         let s2Node = SCNNode()
         let s2Tank = SpaceXRocketSceneBuilder.makeRingedBarrelNode(radius: coreR, height: s2Height, rings: 2, material: mats.falconWhite)
         s2Tank.position = SCNVector3(0, 0.22, 0)
@@ -908,10 +905,10 @@ enum SpaceXFlightSceneBuilder {
         scene.rootNode.addChildNode(fairR)
         scene.rootNode.addChildNode(payload)
 
-        let machCone = makeMachVaporCone(radius: machRadius, height: machHeight)
+        let (machCone, machMat) = makeMachVaporCone(radius: machRadius, height: machHeight)
         machCone.position = SCNVector3(0, machY, 0)
         s2Node.addChildNode(machCone)
-        return (s2Node, s2Plume, fairL, fairR, payload, machCone)
+        return (s2Node, s2Plume, fairL, fairR, payload, machCone, machMat)
     }
 
     private static func makeArticulatedFalconBooster(
@@ -1045,7 +1042,7 @@ enum SpaceXFlightSceneBuilder {
         carriage.position = SCNVector3(0.08, catchArmsY, 0)
         tower.addChildNode(carriage)
 
-        let armLen: Float = 2.08
+        let armLen: Float = 2.22
         func makeArm(zSign: Float) -> SCNNode {
             let hinge = SCNNode()
             hinge.position = SCNVector3(0.62, catchArmsY, zSign * 0.56)
@@ -1244,19 +1241,18 @@ enum SpaceXFlightSceneBuilder {
         return (group, limbMat)
     }
 
-    private static func makeMachVaporCone(radius: Float, height: Float) -> SCNNode {
-        let cone = SCNCone(topRadius: 0.12, bottomRadius: CGFloat(radius), height: CGFloat(height))
-        let m = SCNMaterial()
-        m.lightingModel = .constant
-        m.diffuse.contents = NSColor(calibratedRed: 0.92, green: 0.96, blue: 1.0, alpha: 0.34)
-        m.isDoubleSided = true
-        m.writesToDepthBuffer = false
-        m.blendMode = .add
-        cone.materials = [m]
-        let node = SCNNode(geometry: cone)
+    private static func makeMachVaporCone(radius: Float, height: Float) -> (SCNNode, SCNMaterial) {
+        let profile: [(Float, Float)] = [
+            (radius * 0.24, height * 0.5),
+            (radius * 0.62, height * 0.08),
+            (radius, -height * 0.5)
+        ]
+        let m = SpaceXFlightFX.makeTransonicVaporMaterial()
+        let node = SCNNode(geometry: SpaceXRocketSceneBuilder.makeLatheGeometry(profile: profile, radialSegments: 32, material: m))
         node.isHidden = true
         node.renderingOrder = 10
-        return node
+        node.castsShadow = false
+        return (node, m)
     }
 
     private static func attachRCSPair(to node: SCNNode, radius: Float, y: Float) -> [SCNParticleSystem] {

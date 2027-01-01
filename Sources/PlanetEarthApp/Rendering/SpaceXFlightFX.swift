@@ -143,25 +143,39 @@ enum SpaceXFlightFX {
     _output.color = float4(col * 2.15, clamp(alpha, 0.0, 0.92));
     """
 
+    private static let transonicVaporFragmentShader = """
+    #pragma arguments
+    float u_intensity;
+    #pragma transparent
+    #pragma body
+    float2 uv = _surface.diffuseTexcoord;
+    float ndv = abs(dot(normalize(_surface.normal), normalize(_surface.view)));
+    float axial = smoothstep(0.0, 0.28, uv.y) * smoothstep(1.0, 0.42, uv.y);
+    float fres = pow(1.0 - ndv, 0.85) * smoothstep(0.02, 0.35, ndv);
+    float shimmer = 0.86 + 0.14 * sin(uv.x * 24.0 + scn_frame.time * 18.0);
+    float alpha = u_intensity * axial * (0.28 + 0.72 * fres) * shimmer * 0.44;
+    _output.color = float4(0.90, 0.95, 1.0, clamp(alpha, 0.0, 0.46));
+    """
+
     // MARK: - Particle Systems
 
     static func makePadSteamSystem(scale: CGFloat = 1.0) -> SCNParticleSystem {
         let ps = SCNParticleSystem()
         ps.particleImage = softCloudSprite
-        ps.emitterShape = SCNCylinder(radius: 1.15 * scale, height: 0.25)
+        ps.emitterShape = SCNCylinder(radius: 1.65 * scale, height: 0.12)
         ps.birthLocation = .volume
         ps.birthDirection = .random
         ps.birthRate = 0
-        ps.particleLifeSpan = 2.4
-        ps.particleLifeSpanVariation = 0.9
-        ps.particleVelocity = 4.6 * scale
-        ps.particleVelocityVariation = 2.0 * scale
-        ps.spreadingAngle = 82
-        ps.emittingDirection = SCNVector3(0, 0.22, 0)
-        ps.particleSize = 1.45 * scale
-        ps.particleSizeVariation = 0.65 * scale
-        ps.particleColor = NSColor(calibratedRed: 0.92, green: 0.94, blue: 0.98, alpha: 0.46)
-        ps.acceleration = SCNVector3(0, 0.55, 0)
+        ps.particleLifeSpan = 0.95
+        ps.particleLifeSpanVariation = 0.35
+        ps.particleVelocity = 3.2 * scale
+        ps.particleVelocityVariation = 1.4 * scale
+        ps.spreadingAngle = 86
+        ps.emittingDirection = SCNVector3(0, 0.08, 0)
+        ps.particleSize = 0.52 * scale
+        ps.particleSizeVariation = 0.24 * scale
+        ps.particleColor = NSColor(calibratedRed: 0.92, green: 0.94, blue: 0.98, alpha: 0.22)
+        ps.acceleration = SCNVector3(0, 0.18, 0)
         ps.blendMode = .alpha
         ps.isLightingEnabled = false
         ps.loops = true
@@ -300,8 +314,21 @@ enum SpaceXFlightFX {
         return m
     }
 
-    /// Creates a contoured windward plasma bow-shock rig wrapping either Starship's belly or a booster aft skirt.
-    static func makeBellyPlasmaRig(radius: Float, height: Float) -> PlasmaEffectRig {
+    /// Creates a feathered translucent Prandtl-Glauert transonic condensation collar.
+    static func makeTransonicVaporMaterial() -> SCNMaterial {
+        let m = SCNMaterial()
+        m.lightingModel = .constant
+        m.isDoubleSided = true
+        m.blendMode = .alpha
+        m.writesToDepthBuffer = false
+        m.readsFromDepthBuffer = true
+        m.shaderModifiers = [.fragment: transonicVaporFragmentShader]
+        m.setValue(NSNumber(value: 0.0), forKey: "u_intensity")
+        return m
+    }
+
+    /// Creates a contoured windward plasma bow-shock rig wrapping either Starship's belly (with optional nose cap) or a booster aft skirt.
+    static func makeBellyPlasmaRig(radius: Float, height: Float, noseHeight: Float = 0, noseY: Float = 0) -> PlasmaEffectRig {
         let mat = makePlasmaMaterial()
         let root = SCNNode()
         let shell = SCNNode(geometry: SpaceXRocketSceneBuilder.makeCurvedShellGeometry(
@@ -328,6 +355,22 @@ enum SpaceXFlightFX {
         outerShell.renderingOrder = 16
         outerShell.castsShadow = false
         root.addChildNode(outerShell)
+
+        if noseHeight > 0 {
+            let noseCap = SCNNode(geometry: SpaceXRocketSceneBuilder.makeOgiveShellGeometry(
+                radius: radius + 0.10,
+                height: noseHeight,
+                startAngle: Float.pi * 0.04,
+                endAngle: Float.pi * 0.96,
+                segments: 20,
+                radialSegments: 22,
+                material: mat
+            ))
+            noseCap.position = SCNVector3(0, noseY, 0)
+            noseCap.renderingOrder = 15
+            noseCap.castsShadow = false
+            root.addChildNode(noseCap)
+        }
 
         let sparks = makeReentrySparksSystem()
         let sparkNode = SCNNode()

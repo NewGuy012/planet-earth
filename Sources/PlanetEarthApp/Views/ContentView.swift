@@ -185,13 +185,12 @@ struct ContentView: View {
                     .transition(.scale(scale: 0.96).combined(with: .opacity))
             }
 
-            // SpaceX Monochrome Flight Profile & Interactive Rocket Fleet Easter Egg (⌥⇧X)
+            // SpaceX Full-Window Flight Webcast & Interactive 3D Rocket Studio (⌥⇧X)
             if vm.showSpaceX {
-                Color.black.opacity(0.45)
-                    .ignoresSafeArea()
-                    .onTapGesture { vm.showSpaceX = false }
                 SpaceXProfileView(vm: vm)
-                    .transition(.scale(scale: 0.95).combined(with: .opacity))
+                    .ignoresSafeArea()
+                    .transition(.opacity)
+                    .zIndex(50)
             }
         }
         .coordinateSpace(name: Self.hudCoordinateSpace)

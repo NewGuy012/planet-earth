@@ -5,7 +5,7 @@ import simd
 @Suite("SpaceXFlightProfile")
 struct SpaceXFlightProfileTests {
 
-    @Test("All flight vehicles produce finite bounded telemetry, poses, and FX across full timeline")
+    @Test("All flight vehicles produce finite bounded dual-stage telemetry, poses, and FX across full timeline")
     func allVehiclesFiniteAndBounded() {
         for vehicle in SpaceXFlightVehicle.allCases {
             for step in 0...200 {
@@ -17,6 +17,18 @@ struct SpaceXFlightProfileTests {
                 #expect(s.machNumber.isFinite && s.machNumber >= 0)
                 #expect(s.gLoad.isFinite && s.gLoad >= 0)
                 #expect(s.atmosphereFraction >= 0 && s.atmosphereFraction <= 1)
+
+                #expect(s.stage1LoxFraction >= 0 && s.stage1LoxFraction <= 1)
+                #expect(s.stage1FuelFraction >= 0 && s.stage1FuelFraction <= 1)
+                #expect(s.stage1ActiveEngines >= 0)
+                #expect(s.vehiclePitchDeg.isFinite && s.vehiclePitchDeg >= 0)
+                #expect(s.tpsTemperatureC.isFinite)
+
+                #expect(s.upperAltitudeKm.isFinite && s.upperAltitudeKm >= 0)
+                #expect(s.upperVelocityKmh.isFinite && s.upperVelocityKmh >= 0)
+                #expect(s.upperLoxFraction >= 0 && s.upperLoxFraction <= 1)
+                #expect(s.upperFuelFraction >= 0 && s.upperFuelFraction <= 1)
+                #expect(s.upperActiveEngines >= 0)
 
                 #expect(s.boosterThrottle >= 0 && s.boosterThrottle <= 1)
                 #expect(s.upperStageThrottle >= 0 && s.upperStageThrottle <= 1)
@@ -35,7 +47,7 @@ struct SpaceXFlightProfileTests {
         }
     }
 
-    @Test("Milestones are strictly ordered and start at liftoff/refuel")
+    @Test("Milestones are strictly ordered and start at 0.0")
     func milestonesMonotonic() {
         for vehicle in SpaceXFlightVehicle.allCases {
             let ms = vehicle.milestones
@@ -48,35 +60,46 @@ struct SpaceXFlightProfileTests {
         }
     }
 
-    @Test("Vehicle signatures: Starship catch, Falcon 9 fairing+legs, Heavy dual cores, Mars plasma+belly-flop")
+    @Test("Audited vehicle physics: Starship Pad A RTLS, Falcon 9 order, Heavy stage sep, pure Mars EDL")
     func vehicleSpecificSignatures() {
-        // Starship liftoff -> hot-staging -> Mechazilla catch
+        // Starship: 33-Raptor liftoff -> 3-engine hot-stage -> 13 boostback -> engine-off entry -> Pad A catch
         let ss0 = SpaceXFlightSimulator.evaluate(vehicle: .starship, progress: 0.0)
-        #expect(ss0.boosterThrottle == 1.0 && ss0.padSteam > 0.9)
-        let ssHot = SpaceXFlightSimulator.evaluate(vehicle: .starship, progress: 0.295)
-        #expect(ssHot.upperStageThrottle > 0.8)
+        #expect(ss0.boosterThrottle == 1.0 && ss0.stage1ActiveEngines == 33 && ss0.padSteam > 0.9)
+        let ssHot = SpaceXFlightSimulator.evaluate(vehicle: .starship, progress: 0.388)
+        #expect(ssHot.stage1ActiveEngines == 3 && ssHot.upperStageThrottle > 0.8 && ssHot.upperActiveEngines == 6)
+        let ssBB = SpaceXFlightSimulator.evaluate(vehicle: .starship, progress: 0.48)
+        #expect(ssBB.stage1ActiveEngines == 13 && ssBB.boosterThrottle > 0.5)
+        let ssEntry = SpaceXFlightSimulator.evaluate(vehicle: .starship, progress: 0.72)
+        #expect(ssEntry.boosterThrottle == 0.0 && ssEntry.stage1ActiveEngines == 0)
         let ssEnd = SpaceXFlightSimulator.evaluate(vehicle: .starship, progress: 1.0)
+        #expect(abs(ssEnd.booster.position.x - ss0.booster.position.x) < 0.01)
         #expect(ssEnd.altitudeKm == 0 && ssEnd.velocityKmh == 0 && ssEnd.boosterThrottle == 0 && ssEnd.chopstickClose == 1.0)
+        #expect(ssEnd.upperVelocityKmh > 18_000)
 
-        // Falcon 9 fairing split & 4-leg touchdown
+        // Falcon 9: boostback burn occurs BEFORE fairing separation, Stage 2 accelerates independently
+        let f9BB = SpaceXFlightSimulator.evaluate(vehicle: .falcon9, progress: 0.39)
+        #expect(f9BB.boosterThrottle > 0.5 && f9BB.stage1ActiveEngines == 3 && f9BB.fairingSplit == 0.0)
         let f9Fair = SpaceXFlightSimulator.evaluate(vehicle: .falcon9, progress: 0.50)
-        #expect(f9Fair.fairingSplit > 0.2 && f9Fair.payload.visible)
+        #expect(f9Fair.fairingSplit > 0.2 && f9Fair.payload.visible && f9Fair.upperActiveEngines == 1)
         let f9End = SpaceXFlightSimulator.evaluate(vehicle: .falcon9, progress: 1.0)
         #expect(f9End.altitudeKm == 0 && f9End.velocityKmh == 0 && f9End.landingLegDeploy == 1.0)
 
-        // Falcon Heavy twin side boosters land separated on LZ-1 and LZ-2
+        // Falcon Heavy: Stage 2 separates forward from center core after MECO; dual side boosters land separated
+        let fhPost = SpaceXFlightSimulator.evaluate(vehicle: .falconHeavy, progress: 0.60)
+        #expect(simd_distance(fhPost.upperStage.position, fhPost.booster.position) > 5.0)
+        #expect(fhPost.upperStageThrottle == 1.0 && fhPost.boosterThrottle == 0.0)
         let fhEnd = SpaceXFlightSimulator.evaluate(vehicle: .falconHeavy, progress: 1.0)
         #expect(fhEnd.leftBooster.visible && fhEnd.rightBooster.visible)
         #expect(simd_distance(fhEnd.leftBooster.position, fhEnd.rightBooster.position) > 3.5)
         #expect(fhEnd.landingLegDeploy == 1.0)
 
-        // Mars EDL tanker refuel -> plasma peak -> 6-leg landing
-        let mRefuel = SpaceXFlightSimulator.evaluate(vehicle: .starshipMars, progress: 0.08)
-        #expect(mRefuel.tankerShip.visible)
-        let mEntry = SpaceXFlightSimulator.evaluate(vehicle: .starshipMars, progress: 0.50)
-        #expect(mEntry.reentryPlasma > 0.85 && mEntry.heatShieldGlow > 0.8)
+        // Pure Mars EDL: starts at 125 km / 27,000 km/h with legs stowed -> peak heating > 1,200 °C -> Arcadia touchdown
+        let m0 = SpaceXFlightSimulator.evaluate(vehicle: .starshipMars, progress: 0.0)
+        #expect(m0.altitudeKm == 125.0 && m0.velocityKmh == 27_000.0 && m0.landingLegDeploy == 0.0)
+        let mHeat = SpaceXFlightSimulator.evaluate(vehicle: .starshipMars, progress: 0.30)
+        #expect(mHeat.reentryPlasma > 0.85 && mHeat.heatShieldGlow > 0.85 && mHeat.tpsTemperatureC > 1_200)
         let mEnd = SpaceXFlightSimulator.evaluate(vehicle: .starshipMars, progress: 1.0)
-        #expect(mEnd.altitudeKm == 0 && mEnd.velocityKmh == 0 && mEnd.landingLegDeploy == 1.0 && mEnd.boosterThrottle == 0)
+        #expect(mEnd.altitudeKm == 0 && mEnd.velocityKmh == 0 && mEnd.gLoad == 0.38 && mEnd.landingLegDeploy == 1.0 && mEnd.boosterThrottle == 0)
     }
 
     @Test("Sanitizes non-finite and out-of-range progress inputs across all vehicles")

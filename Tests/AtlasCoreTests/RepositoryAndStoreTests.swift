@@ -89,6 +89,9 @@ struct RepositoryAndStoreTests {
         #expect(SpaceXCatalog.rocket(id: .dragon2).thrustKN.contains("568"))
         #expect(SpaceXCatalog.rocket(id: .dragon2).hotspots.first { $0.id == "d2-nose" }?.specs.contains("IDSS") == true)
         #expect(SpaceXCatalog.rocket(id: .falcon1).thrustKN == "349 kN")
+        #expect(SpaceXCatalog.rocket(id: .starship).heightMeters == 124.0)
+        #expect(SpaceXCatalog.rocket(id: .starship).thrustKN == "80,800 kN")
+        #expect(SpaceXCatalog.rocket(id: .starshipMars).thrustKN.contains("15,800"))
         #expect(SpaceXCatalog.rocket(id: .starshipMars).hotspots.first { $0.id == "sm-isru" }?.inFlight.contains("2H₂O") == true)
     }
 

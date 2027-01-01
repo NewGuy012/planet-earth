@@ -1163,8 +1163,8 @@ enum SpaceXRocketSceneBuilder {
         floorNode.position = SCNVector3(0, 0, 0)
         scene.rootNode.addChildNode(floorNode)
 
-        // Height normalization: 123 m Starship = 9.0 scene units -> 0.07317 units/meter
-        let unitsPerMeter: Float = 9.0 / 123.0
+        // Height normalization: 124 m Starship = 9.0 scene units
+        let unitsPerMeter: Float = 9.0 / 124.0
         let orderedIDs: [SpaceXRocketID] = [.dragon2, .falcon1, .starshipMars, .falcon9, .falconHeavy, .starship]
         let xPositions: [Float] = [-6.2, -4.4, -2.2, 0.2, 2.8, 5.8]
 
@@ -1738,7 +1738,7 @@ enum SpaceXRocketSceneBuilder {
             subParts: tankSub
         )
 
-        // 5. Mars Landing Legs (6 crush-core self-leveling legs arrayed radially)
+        // 5. Mars Landing Legs (6 crush-core self-leveling legs stowed along aft skirt -> swing radially outward when exploded)
         let legsRoot = SCNNode()
         var legsSub: [SubPartMotion] = []
         for i in 0..<6 {
@@ -1747,10 +1747,12 @@ enum SpaceXRocketSceneBuilder {
             legsRoot.addChildNode(leg)
             legsSub.append(SubPartMotion(
                 node: leg,
-                assembledPos: SIMD3(cos(a) * (r + 0.04), 0, sin(a) * (r + 0.04)),
-                assembledEuler: SIMD3(0, -a + Float.pi * 0.5, 0.18),
+                assembledPos: SIMD3(cos(a) * (r + 0.025), 0.18, sin(a) * (r + 0.025)),
+                assembledEuler: SIMD3(0, -a + Float.pi * 0.5, 0),
                 explodedPos: SIMD3(cos(a) * 0.92, -0.05, sin(a) * 0.92),
-                explodedEuler: SIMD3(0, -a + Float.pi * 0.5, 0.52)
+                explodedEuler: SIMD3(-0.48, -a + Float.pi * 0.5, 0),
+                assembledScale: 0.78,
+                explodedScale: 1.0
             ))
         }
         let legsRig = RocketPartRig(
@@ -1933,7 +1935,7 @@ enum SpaceXRocketSceneBuilder {
             subParts: bTankSub
         )
 
-        // 5. 4 Carbon-Fiber Landing Legs (stowed flush when assembled -> deployed outward when exploded!)
+        // 5. 4 Carbon-Fiber Landing Legs (stowed flush when assembled -> swing radially outward when exploded)
         let legsRoot = SCNNode()
         var legsSub: [SubPartMotion] = []
         for i in 0..<4 {
@@ -1943,9 +1945,9 @@ enum SpaceXRocketSceneBuilder {
             legsSub.append(SubPartMotion(
                 node: leg,
                 assembledPos: SIMD3(cos(a) * (coreR + 0.03), 0, sin(a) * (coreR + 0.03)),
-                assembledEuler: SIMD3(0, -a + Float.pi * 0.5, 0.06),
+                assembledEuler: SIMD3(-0.04, -a + Float.pi * 0.5, 0),
                 explodedPos: SIMD3(cos(a) * 0.62, -0.10, sin(a) * 0.62),
-                explodedEuler: SIMD3(0, -a + Float.pi * 0.5, 0.72)
+                explodedEuler: SIMD3(-0.68, -a + Float.pi * 0.5, 0)
             ))
         }
         let legsRig = RocketPartRig(
@@ -2127,9 +2129,9 @@ enum SpaceXRocketSceneBuilder {
                 recSub.append(SubPartMotion(
                     node: leg,
                     assembledPos: SIMD3(cx + cos(a) * (coreR + 0.025), -0.68, sin(a) * (coreR + 0.025)),
-                    assembledEuler: SIMD3(0, -a + Float.pi * 0.5, 0.05),
+                    assembledEuler: SIMD3(-0.04, -a + Float.pi * 0.5, 0),
                     explodedPos: SIMD3(exX, -0.32, exZ),
-                    explodedEuler: SIMD3(0, -a + Float.pi * 0.5, 0.62)
+                    explodedEuler: SIMD3(-0.62, -a + Float.pi * 0.5, 0)
                 ))
 
                 let fin = makeGridFinNode(width: 0.20, height: 0.24, depth: 0.038, cellsX: 5, cellsY: 5, material: mats.titaniumGrid)

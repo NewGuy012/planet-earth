@@ -1,21 +1,21 @@
 import SwiftUI
 import AtlasCore
 
-/// SpaceX Flight Architecture panel:
-/// 1) Live 3D PBR SceneKit flight animation layered over a subtle technical Flight Profile blueprint & dynamic sky
-/// 2) Interactive 3D PBR Rocket Fleet Explorer with continuous exploded view, component isolation & true-to-scale 3D lineup
+/// Full-window SpaceX theater experience:
+/// 1) Live 3D HDR launch webcast with authentic dual-stage telemetry, engine dot matrices & curved timeline arc
+/// 2) Decluttered full-bleed 3D Rocket Fleet Studio with collapsible floating glass inspector & hairline specs
 struct SpaceXProfileView: View {
     @Bindable var vm: AtlasViewModel
 
-    // Live 3D Flight Profile playback & camera controller (auto-plays & loops seamlessly)
     @State private var flightController = FlightViewportController(vehicle: .starship)
 
-    // 3D Rocket Studio state
+    // Rocket Fleet Studio state (clean silhouette by default; hover or toggle callouts)
     @State private var selectedPartID: String?
     @State private var isolatedPartID: String?
     @State private var explodeAmount: Double = 0.0
     @State private var scaleCompareMode: Bool = false
-    @State private var showAssembledLabels: Bool = true
+    @State private var showAssembledLabels: Bool = false
+    @State private var showInspector: Bool = true
     @State private var inspectorTab: ComponentInspectorTab = .overview
     @State private var viewportController = RocketViewportController()
 
@@ -24,60 +24,23 @@ struct SpaceXProfileView: View {
         case inFlight = "In flight"
     }
 
-    private let accentBlue = Color(red: 0.34, green: 0.62, blue: 1.0)
-    private let marsAccent = Color(red: 0.96, green: 0.56, blue: 0.30)
-
     var body: some View {
-        VStack(spacing: 12) {
-            // Top Header Bar
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("SPACEX · FLIGHT ARCHITECTURE")
-                        .font(.system(size: 9, weight: .bold, design: .monospaced))
-                        .tracking(1.4)
-                        .foregroundStyle(.white.opacity(0.52))
-                    Text(vm.spaceXTab == .flightProfile ? vm.activeSpaceXFlightVehicle.displayTitle : vm.activeSpaceXRocket.name)
-                        .font(.system(size: 18, weight: .semibold, design: .rounded))
-                        .foregroundStyle(.white)
-                }
-                Spacer()
-                Picker("", selection: $vm.spaceXTab) {
-                    ForEach(AtlasViewModel.SpaceXPanelTab.allCases) { tab in
-                        Text(tab.rawValue).tag(tab)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .frame(width: 240)
-                .onChange(of: vm.spaceXTab) { _, newTab in
-                    flightController.setPlaying(newTab == .flightProfile)
-                }
-
-                Button {
-                    vm.showSpaceX = false
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 20))
-                        .foregroundStyle(.white.opacity(0.55))
-                }
-                .buttonStyle(.plain)
+        ZStack {
+            if vm.spaceXTab == .flightProfile {
+                flightCinemaStage
+            } else {
+                rocketFleetStage
             }
 
-            if vm.spaceXTab == .flightProfile {
-                flightProfileTab
-            } else {
-                rocketFleetTab
+            // Single Unified Floating Top Bar (clears macOS hidden-titlebar traffic lights)
+            VStack {
+                unifiedTopBar
+                Spacer()
             }
         }
-        .padding(18)
-        .frame(minWidth: 960, maxWidth: 1360, minHeight: 620, maxHeight: 840)
-        .background(Color(red: 0.032, green: 0.038, blue: 0.052).opacity(0.96), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .strokeBorder(.white.opacity(0.18), lineWidth: 0.8)
-        )
-        .shadow(color: .black.opacity(0.75), radius: 44, y: 22)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(red: 0.016, green: 0.019, blue: 0.026))
         .foregroundStyle(.white)
-        .padding(20)
         .onAppear {
             if selectedPartID == nil {
                 selectedPartID = vm.activeSpaceXRocket.hotspots.first?.id
@@ -88,6 +51,9 @@ struct SpaceXProfileView: View {
         }
         .onDisappear {
             flightController.stop()
+        }
+        .onChange(of: vm.spaceXTab) { _, newTab in
+            flightController.setPlaying(newTab == .flightProfile)
         }
         .onChange(of: vm.activeSpaceXRocket.id) { _, _ in
             isolatedPartID = nil
@@ -129,514 +95,440 @@ struct SpaceXProfileView: View {
             return .ignored
         }
         .onKeyPress(.escape) {
-            if isolatedPartID != nil {
-                isolatedPartID = nil
-                return .handled
+            if vm.spaceXTab == .rocketFleet {
+                if isolatedPartID != nil {
+                    isolatedPartID = nil
+                    return .handled
+                }
+                if viewportController.isFocusedOnPart {
+                    viewportController.clearFocus()
+                    return .handled
+                }
             }
-            if viewportController.isFocusedOnPart {
-                viewportController.clearFocus()
-                return .handled
-            }
-            return .ignored
+            vm.showSpaceX = false
+            return .handled
         }
     }
 
-    // MARK: - Tab 1: Live 3D Flight Profile Cinema Stage + Webcast HUD
+    // MARK: - Unified Floating Top Bar
 
-    private var flightProfileTab: some View {
-        let vehicle = vm.activeSpaceXFlightVehicle
-        let accent = vehicle.isMarsEDL ? marsAccent : accentBlue
+    private var unifiedTopBar: some View {
+        let isFlight = vm.spaceXTab == .flightProfile
+        let title = isFlight
+            ? vm.activeSpaceXFlightVehicle.displayTitle
+            : (scaleCompareMode ? "SpaceX Fleet · Scale" : vm.activeSpaceXRocket.name)
 
-        return VStack(spacing: 10) {
-            // Mission & Earth Vehicle Selector Bar
-            HStack(spacing: 8) {
-                ForEach(SpaceXCatalog.missions) { m in
-                    let active = (m.isMarsEDL == vehicle.isMarsEDL)
-                    Button {
-                        let target: SpaceXFlightVehicle = m.isMarsEDL
-                            ? .starshipMars
-                            : (vehicle.isMarsEDL ? .starship : vehicle)
-                        vm.selectSpaceXFlightVehicle(target)
-                    } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: m.isMarsEDL ? "globe.desk.fill" : "arrow.up.right.circle.fill")
-                                .font(.system(size: 10.5))
-                            Text(m.shortLabel.uppercased())
-                                .font(.system(size: 10, weight: .bold, design: .monospaced))
+        return ZStack {
+            // Center Vehicle Selector Pill
+            Group {
+                if isFlight {
+                    flightVehicleSelector
+                } else {
+                    fleetVehicleSelector
+                }
+            }
+            .padding(3)
+            .atlasGlassCapsule()
+
+            // Left Brand/Title & Right Mode Switch + Close
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(spacing: 5) {
+                        if isFlight {
+                            Circle()
+                                .fill(flightController.isPlaying ? Color(red: 0.94, green: 0.28, blue: 0.24) : Color.white.opacity(0.35))
+                                .frame(width: 5, height: 5)
                         }
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        .background(active ? Color.white : Color.white.opacity(0.08), in: Capsule())
-                        .foregroundStyle(active ? .black : .white.opacity(0.82))
+                        Text("SPACEX")
+                            .font(.system(size: 8.5, weight: .bold, design: .monospaced))
+                            .tracking(1.6)
+                            .foregroundStyle(.white.opacity(0.54))
                     }
-                    .buttonStyle(.plain)
+                    Text(title)
+                        .font(.system(size: 14, weight: .semibold, design: .rounded))
+                        .foregroundStyle(.white.opacity(0.96))
+                        .lineLimit(1)
                 }
 
-                if !vehicle.isMarsEDL {
-                    Divider().frame(height: 16).background(.white.opacity(0.18))
-                    ForEach([SpaceXFlightVehicle.starship, .falcon9, .falconHeavy]) { v in
-                        let active = (vehicle == v)
+                Spacer(minLength: 16)
+
+                HStack(spacing: 8) {
+                    // Flight | Fleet toggle
+                    HStack(spacing: 2) {
+                        modePillButton("Flight", tab: .flightProfile)
+                        modePillButton("Fleet", tab: .rocketFleet)
+                    }
+                    .padding(3)
+                    .atlasGlassCapsule()
+
+                    Button {
+                        vm.showSpaceX = false
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.80))
+                            .frame(width: 28, height: 28)
+                            .atlasGlassCapsule()
+                    }
+                    .buttonStyle(.plain)
+                    .help("Close (Esc)")
+                }
+            }
+        }
+        .padding(.leading, 84)
+        .padding(.trailing, 18)
+        .padding(.top, 12)
+    }
+
+    private func modePillButton(_ label: String, tab: AtlasViewModel.SpaceXPanelTab) -> some View {
+        let active = vm.spaceXTab == tab
+        return Button {
+            withAnimation(.easeOut(duration: 0.18)) {
+                vm.spaceXTab = tab
+            }
+        } label: {
+            Text(label)
+                .font(.system(size: 11, weight: active ? .semibold : .medium))
+                .foregroundStyle(active ? .black : .white.opacity(0.76))
+                .padding(.horizontal, 12)
+                .padding(.vertical, 4.5)
+                .background(active ? Color.white : Color.clear, in: Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var flightVehicleSelector: some View {
+        HStack(spacing: 2) {
+            ForEach(SpaceXFlightVehicle.allCases) { v in
+                let active = (vm.activeSpaceXFlightVehicle == v)
+                Button {
+                    withAnimation(.easeOut(duration: 0.16)) {
+                        vm.selectSpaceXFlightVehicle(v)
+                    }
+                } label: {
+                    Text(v.shortLabel)
+                        .font(.system(size: 10.5, weight: active ? .semibold : .medium))
+                        .foregroundStyle(active ? .white : .white.opacity(0.64))
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 5)
+                        .background(active ? Color.white.opacity(0.18) : Color.clear, in: Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private var fleetVehicleSelector: some View {
+        HStack(spacing: 2) {
+            ForEach(SpaceXCatalog.rockets) { r in
+                let active = (!scaleCompareMode && r.id == vm.activeSpaceXRocket.id)
+                let label = r.id == .starshipMars ? "Mars" : r.shortName
+                Button {
+                    vm.activeSpaceXRocket = r
+                    scaleCompareMode = false
+                    isolatedPartID = nil
+                } label: {
+                    Text(label)
+                        .font(.system(size: 10.5, weight: active ? .semibold : .medium))
+                        .foregroundStyle(active ? .white : .white.opacity(0.64))
+                        .padding(.horizontal, 9.5)
+                        .padding(.vertical, 5)
+                        .background(active ? Color.white.opacity(0.18) : Color.clear, in: Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+
+            Divider()
+                .frame(height: 14)
+                .overlay(.white.opacity(0.18))
+                .padding(.horizontal, 3)
+
+            Button {
+                withAnimation(.easeOut(duration: 0.18)) {
+                    scaleCompareMode.toggle()
+                    isolatedPartID = nil
+                }
+            } label: {
+                Label("Scale", systemImage: "ruler")
+                    .font(.system(size: 10.5, weight: scaleCompareMode ? .semibold : .medium))
+                    .foregroundStyle(scaleCompareMode ? .black : .white.opacity(0.76))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(scaleCompareMode ? Color.white : Color.clear, in: Capsule())
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    // MARK: - Mode 1: Full-Window Live 3D Launch Webcast Stage
+
+    private var flightCinemaStage: some View {
+        let vehicle = vm.activeSpaceXFlightVehicle
+        return ZStack {
+            // Pure altitude-reactive sky & starfield (60 Hz isolated)
+            SpaceXFlightBackdropContainer(vehicle: vehicle, controller: flightController)
+
+            // HDR SceneKit 3D Launch Viewport
+            SpaceXFlight3DView(
+                vehicle: vehicle,
+                repository: vm.repository,
+                controller: flightController
+            )
+
+            // Authentic SpaceX Webcast Floating HUD
+            SpaceXWebcastOverlayView(vehicle: vehicle, controller: flightController)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    // MARK: - Mode 2: Full-Bleed Decluttered Rocket Fleet Studio
+
+    private var rocketFleetStage: some View {
+        let rocket = vm.activeSpaceXRocket
+        let activePart = rocket.hotspots.first { $0.id == selectedPartID } ?? rocket.hotspots.first
+        let inspectorVisible = showInspector && !scaleCompareMode
+
+        return ZStack {
+            // Full-bleed calibrated dark graphite cyclorama
+            RadialGradient(
+                colors: [
+                    Color(red: 0.165, green: 0.185, blue: 0.228),
+                    Color(red: 0.072, green: 0.082, blue: 0.108),
+                    Color(red: 0.028, green: 0.032, blue: 0.044)
+                ],
+                center: inspectorVisible ? UnitPoint(x: 0.39, y: 0.50) : .center,
+                startRadius: 40,
+                endRadius: 680
+            )
+            .ignoresSafeArea()
+
+            // Live 3D PBR Rocket Studio
+            SpaceXRocket3DView(
+                rocket: rocket,
+                scaleCompareMode: scaleCompareMode,
+                explodeAmount: explodeAmount,
+                selectedPartID: activePart?.id,
+                isolatedPartID: isolatedPartID,
+                showAssembledLabels: showAssembledLabels,
+                inspectorOpen: inspectorVisible,
+                controller: viewportController,
+                onSelectPart: { pid in
+                    withAnimation(.easeOut(duration: 0.18)) {
+                        selectedPartID = pid
+                    }
+                },
+                onToggleIsolate: { pid in
+                    withAnimation(.spring(response: 0.32, dampingFraction: 0.84)) {
+                        isolatedPartID = (isolatedPartID == pid) ? nil : pid
+                    }
+                },
+                onClearIsolation: {
+                    withAnimation(.spring(response: 0.32, dampingFraction: 0.84)) {
+                        isolatedPartID = nil
+                    }
+                },
+                onSelectFleetRocket: { rid in
+                    vm.activeSpaceXRocket = SpaceXCatalog.rocket(id: rid)
+                    scaleCompareMode = false
+                    isolatedPartID = nil
+                }
+            )
+
+            // Minimal hairline leader callouts (only active on hover, explode, scale lineup, or Callouts toggle)
+            if !scaleCompareMode {
+                Canvas { ctx, size in
+                    for lbl in viewportController.projectedLabels where lbl.isAssembledCallout {
+                        guard let anchor = lbl.anchorPoint else { continue }
+                        let isSel = (lbl.id == activePart?.id)
+                        let edgeX = lbl.point.x + (lbl.side < 0 ? 54 : -54)
+                        let clampedEnd = CGPoint(
+                            x: max(20, min(size.width - 20, edgeX)),
+                            y: max(68, min(size.height - 84, lbl.point.y))
+                        )
+                        let elbowX = lbl.side < 0
+                            ? max(anchor.x - 16, clampedEnd.x + 12)
+                            : min(anchor.x + 16, clampedEnd.x - 12)
+                        let lineColor = Color.white.opacity(isSel ? 0.72 : 0.30)
+                        let path = Path { p in
+                            p.move(to: anchor)
+                            p.addLine(to: CGPoint(x: elbowX, y: clampedEnd.y))
+                            p.addLine(to: clampedEnd)
+                        }
+                        ctx.stroke(path, with: .color(lineColor), lineWidth: isSel ? 1.0 : 0.7)
+                        ctx.fill(
+                            Path(ellipseIn: CGRect(x: anchor.x - 2.2, y: anchor.y - 2.2, width: 4.4, height: 4.4)),
+                            with: .color(.white.opacity(isSel ? 0.95 : 0.65))
+                        )
+                    }
+                }
+                .allowsHitTesting(false)
+            }
+
+            // Projected minimal floating labels
+            GeometryReader { geo in
+                ForEach(viewportController.projectedLabels) { lbl in
+                    let isSel = !scaleCompareMode && (lbl.id == activePart?.id)
+                    Button {
+                        if scaleCompareMode, let rid = SpaceXRocketID(rawValue: lbl.id) {
+                            vm.activeSpaceXRocket = SpaceXCatalog.rocket(id: rid)
+                            scaleCompareMode = false
+                        } else {
+                            withAnimation(.easeOut(duration: 0.16)) {
+                                selectedPartID = lbl.id
+                            }
+                        }
+                    } label: {
+                        VStack(spacing: 1) {
+                            Text(lbl.text)
+                                .font(.system(size: lbl.isAssembledCallout ? 10 : 10.5, weight: isSel ? .semibold : .medium, design: .rounded))
+                                .foregroundStyle(.white.opacity(isSel ? 0.98 : 0.80))
+                                .lineLimit(1)
+                            if let sub = lbl.subtext {
+                                Text(sub)
+                                    .font(.system(size: 8.5, weight: .semibold, design: .monospaced))
+                                    .foregroundStyle(.white.opacity(0.50))
+                            }
+                        }
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 3.5)
+                        .background(Color.black.opacity(isSel ? 0.65 : 0.44), in: Capsule())
+                        .overlay(Capsule().strokeBorder(.white.opacity(isSel ? 0.45 : 0.14), lineWidth: 0.6))
+                    }
+                    .buttonStyle(.plain)
+                    .position(
+                        x: max(70, min(geo.size.width - 70, lbl.point.x)),
+                        y: max(68, min(geo.size.height - 84, lbl.point.y))
+                    )
+                }
+            }
+
+            // Isolation status pill (only shown when actually isolating a component)
+            if let isoID = isolatedPartID, let isoPart = rocket.hotspots.first(where: { $0.id == isoID }) {
+                VStack {
+                    HStack(spacing: 8) {
+                        Text(isoPart.label.uppercased())
+                            .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                            .tracking(1.0)
                         Button {
-                            vm.selectSpaceXFlightVehicle(v)
+                            withAnimation(.spring(response: 0.32, dampingFraction: 0.84)) {
+                                isolatedPartID = nil
+                            }
                         } label: {
-                            Text(v.shortLabel)
-                                .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 5)
-                                .background(active ? accentBlue.opacity(0.28) : Color.white.opacity(0.06), in: Capsule())
-                                .overlay(Capsule().strokeBorder(active ? accentBlue.opacity(0.8) : .white.opacity(0.10), lineWidth: 0.7))
-                                .foregroundStyle(active ? .white : .white.opacity(0.75))
+                            Text("Show all")
+                                .font(.system(size: 10, weight: .semibold))
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 2.5)
+                                .background(.white.opacity(0.18), in: Capsule())
                         }
                         .buttonStyle(.plain)
                     }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 5.5)
+                    .atlasGlassCapsule()
+                    .padding(.top, 60)
+                    Spacer()
                 }
-
-                Spacer()
-
-                Button {
-                    flightController.setPlaying(false)
-                    vm.activeSpaceXRocket = SpaceXCatalog.rocket(id: vehicle.linkedRocketID)
-                    vm.spaceXTab = .rocketFleet
-                } label: {
-                    Label("Inspect 3D Vehicle", systemImage: "cube.transparent")
-                        .font(.system(size: 11, weight: .semibold))
-                }
-                .buttonStyle(.bordered)
-                .tint(.white)
-                .controlSize(.small)
             }
 
-            // 4-Layer Live Composite Cinema Stage (60 Hz telemetry isolated in child views)
-            ZStack {
-                // Layers 1 & 2: Altitude-Reactive Sky + Subtle Flight Profile Blueprint
-                SpaceXFlightBackdropContainer(vehicle: vehicle, controller: flightController)
-
-                // Layer 3: Live Transparent HDR 3D PBR SceneKit Viewport
-                SpaceXFlight3DView(
-                    vehicle: vehicle,
-                    repository: vm.repository,
-                    controller: flightController
-                )
-
-                // Layer 4: Sleek SpaceX Webcast Floating HUD
-                SpaceXWebcastOverlayView(vehicle: vehicle, controller: flightController, accent: accent)
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .strokeBorder(.white.opacity(0.15), lineWidth: 0.8)
-            )
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-    }
-
-    // MARK: - Tab 2: Interactive 3D Rocket Fleet & Exploded View Studio
-
-    private var rocketFleetTab: some View {
-        let rocket = vm.activeSpaceXRocket
-        let activePart = rocket.hotspots.first { $0.id == selectedPartID } ?? rocket.hotspots.first
-
-        return VStack(spacing: 12) {
-            // Rocket selector strip + True-to-Scale 3D Lineup toggle
-            HStack(spacing: 6) {
-                Button {
-                    vm.cycleSpaceXRocket(delta: -1)
-                } label: {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .frame(width: 24, height: 24)
-                        .background(.white.opacity(0.1), in: Circle())
-                }
-                .buttonStyle(.plain)
-
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 5) {
-                        ForEach(SpaceXCatalog.rockets) { r in
-                            let sel = r.id == rocket.id && !scaleCompareMode
-                            Button {
-                                vm.activeSpaceXRocket = r
-                                scaleCompareMode = false
-                                isolatedPartID = nil
-                            } label: {
-                                Text(r.shortName)
-                                    .font(.system(size: 10.5, weight: .bold, design: .monospaced))
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 5)
-                                    .background(sel ? Color.white : Color.white.opacity(0.08), in: Capsule())
-                                    .foregroundStyle(sel ? .black : .white.opacity(0.82))
+            // Airy Floating Right Glass Inspector (collapsible)
+            if !scaleCompareMode {
+                HStack {
+                    Spacer()
+                    if showInspector {
+                        fleetInspectorCard(rocket: rocket, activePart: activePart)
+                            .frame(width: 292)
+                            .transition(.move(edge: .trailing).combined(with: .opacity))
+                    } else {
+                        Button {
+                            withAnimation(.spring(response: 0.30, dampingFraction: 0.86)) {
+                                showInspector = true
                             }
-                            .buttonStyle(.plain)
+                        } label: {
+                            Image(systemName: "sidebar.right")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(.white.opacity(0.82))
+                                .frame(width: 32, height: 32)
+                                .atlasGlassCapsule()
                         }
+                        .buttonStyle(.plain)
+                        .help("Show inspector")
                     }
                 }
+                .padding(.trailing, 18)
+                .padding(.top, 62)
+                .padding(.bottom, 76)
+            }
 
+            // Streamlined Floating Bottom Studio Dock
+            VStack {
+                Spacer()
+                studioBottomDock(activePartID: activePart?.id)
+                    .padding(.bottom, 18)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func fleetInspectorCard(rocket: SpaceXRocket, activePart: SpaceXStageHotspot?) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            // Header + collapse button
+            HStack(alignment: .top, spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(rocket.era.uppercased())
+                        .font(.system(size: 8.5, weight: .semibold, design: .monospaced))
+                        .tracking(1.0)
+                        .foregroundStyle(.white.opacity(0.45))
+                    Text("\(rocket.propellant) · \(rocket.reusability)")
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.68))
+                        .lineLimit(1)
+                }
+                Spacer()
                 Button {
-                    vm.cycleSpaceXRocket(delta: 1)
+                    withAnimation(.spring(response: 0.30, dampingFraction: 0.86)) {
+                        showInspector = false
+                    }
                 } label: {
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 10.5, weight: .semibold))
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(.white.opacity(0.55))
                         .frame(width: 24, height: 24)
-                        .background(.white.opacity(0.1), in: Circle())
+                        .background(.white.opacity(0.08), in: Circle())
                 }
                 .buttonStyle(.plain)
-
-                Divider().frame(height: 16).background(.white.opacity(0.2))
-
-                Button {
-                    scaleCompareMode.toggle()
-                    isolatedPartID = nil
-                } label: {
-                    Label("3D Scale Lineup", systemImage: "ruler")
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(scaleCompareMode ? accentBlue : Color.white.opacity(0.09), in: Capsule())
-                        .foregroundStyle(.white)
-                }
-                .buttonStyle(.plain)
+                .help("Collapse inspector")
             }
 
-            // Main Studio Stage + Floating Right Component Inspector
-            HStack(spacing: 14) {
-                // Interactive 3D SceneKit Stage
-                ZStack {
-                    // Calibrated mid-dark graphite studio cyclorama (clear silhouette contrast for both white hulls & black tiles)
-                    RadialGradient(
-                        colors: [
-                            Color(red: 0.18, green: 0.205, blue: 0.255),
-                            Color(red: 0.085, green: 0.098, blue: 0.128),
-                            Color(red: 0.045, green: 0.052, blue: 0.070)
-                        ],
-                        center: .center,
-                        startRadius: 28,
-                        endRadius: 480
-                    )
-
-                    // Live interactive 3D PBR rocket viewport
-                    SpaceXRocket3DView(
-                        rocket: rocket,
-                        scaleCompareMode: scaleCompareMode,
-                        explodeAmount: explodeAmount,
-                        selectedPartID: activePart?.id,
-                        isolatedPartID: isolatedPartID,
-                        showAssembledLabels: showAssembledLabels,
-                        controller: viewportController,
-                        onSelectPart: { pid in
-                            withAnimation(.easeOut(duration: 0.18)) {
-                                selectedPartID = pid
-                            }
-                        },
-                        onToggleIsolate: { pid in
-                            withAnimation(.spring(response: 0.32, dampingFraction: 0.84)) {
-                                isolatedPartID = (isolatedPartID == pid) ? nil : pid
-                            }
-                        },
-                        onClearIsolation: {
-                            withAnimation(.spring(response: 0.32, dampingFraction: 0.84)) {
-                                isolatedPartID = nil
-                            }
-                        },
-                        onSelectFleetRocket: { rid in
-                            vm.activeSpaceXRocket = SpaceXCatalog.rocket(id: rid)
-                            scaleCompareMode = false
-                            isolatedPartID = nil
-                        }
-                    )
-
-                    // Technical leader lines beneath assembled-view callout pills
-                    if !scaleCompareMode {
-                        Canvas { ctx, size in
-                            for lbl in viewportController.projectedLabels where lbl.isAssembledCallout {
-                                guard let anchor = lbl.anchorPoint else { continue }
-                                let isSel = (lbl.id == activePart?.id)
-                                let isHov = (lbl.id == viewportController.hoveredPartID)
-                                let edgeX = lbl.point.x + (lbl.side < 0 ? 52 : -52)
-                                let clampedEnd = CGPoint(
-                                    x: max(20, min(size.width - 20, edgeX)),
-                                    y: max(36, min(size.height - 62, lbl.point.y))
-                                )
-                                let elbowX = lbl.side < 0 ? max(anchor.x - 18, clampedEnd.x + 14) : min(anchor.x + 18, clampedEnd.x - 14)
-                                let lineColor: Color = isSel
-                                    ? Color(red: 0.42, green: 0.72, blue: 1.0, opacity: 0.92)
-                                    : Color.white.opacity(isHov ? 0.78 : 0.28)
-                                let path = Path { p in
-                                    p.move(to: anchor)
-                                    p.addLine(to: CGPoint(x: elbowX, y: clampedEnd.y))
-                                    p.addLine(to: clampedEnd)
-                                }
-                                ctx.stroke(path, with: .color(lineColor), lineWidth: isSel ? 1.2 : 0.8)
-                                let dotR: CGFloat = isSel ? 3.2 : 2.1
-                                ctx.fill(
-                                    Path(ellipseIn: CGRect(x: anchor.x - dotR, y: anchor.y - dotR, width: dotR * 2, height: dotR * 2)),
-                                    with: .color(isSel ? Color(red: 0.48, green: 0.78, blue: 1.0) : Color.white.opacity(isHov ? 0.92 : 0.55))
-                                )
-                            }
-                        }
-                        .allowsHitTesting(false)
-                    }
-
-                    // Projected 3D->2D component / fleet labels
-                    GeometryReader { geo in
-                        ForEach(viewportController.projectedLabels) { lbl in
-                            let isSel = !scaleCompareMode && (lbl.id == activePart?.id)
-                            let isHov = !scaleCompareMode && (lbl.id == viewportController.hoveredPartID)
-                            Button {
-                                if scaleCompareMode, let rid = SpaceXRocketID(rawValue: lbl.id) {
-                                    vm.activeSpaceXRocket = SpaceXCatalog.rocket(id: rid)
-                                    scaleCompareMode = false
-                                } else {
-                                    withAnimation(.easeOut(duration: 0.18)) {
-                                        selectedPartID = lbl.id
-                                    }
-                                }
-                            } label: {
-                                VStack(spacing: 1) {
-                                    Text(lbl.text)
-                                        .font(.system(size: lbl.isAssembledCallout ? 10 : 10.5, weight: isSel ? .semibold : .medium, design: .rounded))
-                                        .foregroundStyle(isSel ? Color(red: 0.70, green: 0.87, blue: 1.0) : .white.opacity(isHov ? 0.96 : 0.80))
-                                        .lineLimit(1)
-                                    if let sub = lbl.subtext {
-                                        Text(sub)
-                                            .font(.system(size: 9, weight: .bold, design: .monospaced))
-                                            .foregroundStyle(.white.opacity(0.55))
-                                    }
-                                }
-                                .padding(.horizontal, isSel ? 9 : 7)
-                                .padding(.vertical, 3)
-                                .background(
-                                    Capsule()
-                                        .fill(isSel ? accentBlue.opacity(0.24) : Color.black.opacity(isHov ? 0.62 : 0.42))
-                                )
-                                .overlay(
-                                    Capsule()
-                                        .strokeBorder(isSel ? accentBlue.opacity(0.80) : .white.opacity(isHov ? 0.30 : 0.12), lineWidth: isSel ? 1.0 : 0.5)
-                                )
-                            }
-                            .buttonStyle(.plain)
-                            .position(
-                                x: max(68, min(geo.size.width - 68, lbl.point.x)),
-                                y: max(36, min(geo.size.height - 62, lbl.point.y))
-                            )
-                        }
-                    }
-
-                    // Top subtle hint pill & isolation banner
-                    VStack {
-                        HStack {
-                            Spacer()
-                            if let isoID = isolatedPartID, let isoPart = rocket.hotspots.first(where: { $0.id == isoID }) {
-                                HStack(spacing: 8) {
-                                    Circle().fill(accentBlue).frame(width: 6, height: 6)
-                                    Text("Isolating \(isoPart.label)")
-                                        .font(.system(size: 10.5, weight: .semibold))
-                                    Button {
-                                        withAnimation(.spring(response: 0.32, dampingFraction: 0.84)) {
-                                            isolatedPartID = nil
-                                        }
-                                    } label: {
-                                        Text("Show all")
-                                            .font(.system(size: 10, weight: .bold))
-                                            .padding(.horizontal, 8)
-                                            .padding(.vertical, 2.5)
-                                            .background(.white.opacity(0.16), in: Capsule())
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 5)
-                                .background(Color.black.opacity(0.62), in: Capsule())
-                                .overlay(Capsule().strokeBorder(accentBlue.opacity(0.5), lineWidth: 0.8))
-                            } else {
-                                Text(scaleCompareMode
-                                     ? "Drag to orbit · Scroll to zoom · Click any vehicle to inspect"
-                                     : "Drag to orbit · Scroll to zoom · Click component · Double-click to isolate")
-                                    .font(.system(size: 10, weight: .medium))
-                                    .foregroundStyle(.white.opacity(0.55))
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 5)
-                                    .background(Color.black.opacity(0.35), in: Capsule())
-                            }
-                            Spacer()
-                        }
-                        .padding(.top, 10)
-                        Spacer()
-
-                        // Bottom Floating Exploded-View & Camera Control Pill
-                        bottomViewportControlPill(activePartID: activePart?.id)
-                            .padding(.bottom, 12)
-                            .padding(.horizontal, 14)
-                    }
+            // Hairline-separated 2×2 specs (zero boxed stat tiles)
+            VStack(spacing: 10) {
+                HStack(spacing: 16) {
+                    hairlineStat("HEIGHT", String(format: "%.1f m", rocket.heightMeters))
+                    hairlineStat(rocket.widthLabel, String(format: "%.1f m", rocket.diameterMeters))
                 }
-                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .strokeBorder(.white.opacity(0.14), lineWidth: 0.7)
-                )
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-                // Right Component & Vehicle Inspector Panel (hidden in Scale Lineup for wide fleet panorama)
-                if !scaleCompareMode {
-                    vehicleAndComponentInspector(rocket: rocket, activePart: activePart)
-                        .frame(width: 312)
-                }
-            }
-        }
-    }
-
-    private func bottomViewportControlPill(activePartID: String?) -> some View {
-        HStack(spacing: 10) {
-            if !scaleCompareMode {
-                let isExploded = explodeAmount >= 0.5
-                Button {
-                    withAnimation(.easeInOut(duration: 0.35)) {
-                        isolatedPartID = nil
-                        explodeAmount = isExploded ? 0.0 : 1.0
-                    }
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: isExploded ? "square.3.layers.3d.down.right" : "square.3.layers.3d")
-                            .font(.system(size: 12, weight: .semibold))
-                        Text(isExploded ? "Assemble" : "Explode")
-                            .font(.system(size: 11, weight: .semibold))
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(isExploded ? accentBlue.opacity(0.24) : Color.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .strokeBorder(isExploded ? accentBlue.opacity(0.65) : .white.opacity(0.14), lineWidth: 0.7)
-                    )
-                    .foregroundStyle(.white)
-                }
-                .buttonStyle(.plain)
-
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack {
-                        Text("Exploded view")
-                            .font(.system(size: 9.5, weight: .semibold))
-                            .foregroundStyle(.white.opacity(0.75))
-                        Spacer()
-                        Text("\(Int((explodeAmount * 100).rounded()))%")
-                            .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                            .foregroundStyle(accentBlue)
-                    }
-                    Slider(value: Binding(
-                        get: { explodeAmount },
-                        set: { newVal in
-                            if isolatedPartID != nil { isolatedPartID = nil }
-                            explodeAmount = newVal
-                        }
-                    ), in: 0...1)
-                    .tint(accentBlue)
-                    .controlSize(.mini)
-                }
-                .frame(minWidth: 150, maxWidth: 215)
-
-                Divider().frame(height: 20).background(.white.opacity(0.18))
-            }
-
-            // Labels toggle, Focus component & Camera controls
-            HStack(spacing: 4) {
-                if !scaleCompareMode {
-                    cameraIconButton(
-                        showAssembledLabels ? "tag.fill" : "tag",
-                        active: showAssembledLabels,
-                        help: showAssembledLabels ? "Hide component callouts" : "Show component callouts"
-                    ) {
-                        showAssembledLabels.toggle()
-                    }
-                    if explodeAmount < 0.08 && isolatedPartID == nil {
-                        cameraIconButton(
-                            "scope",
-                            active: viewportController.isFocusedOnPart,
-                            help: viewportController.isFocusedOnPart ? "Unfocus component" : "Focus selected component"
-                        ) {
-                            if viewportController.isFocusedOnPart {
-                                viewportController.clearFocus()
-                            } else {
-                                viewportController.focusPart(id: activePartID)
-                            }
-                        }
-                    }
-                    Divider().frame(height: 16).background(.white.opacity(0.14)).padding(.horizontal, 2)
-                }
-                cameraIconButton("minus", help: "Zoom out") { viewportController.zoomOut() }
-                cameraIconButton("plus", help: "Zoom in") { viewportController.zoomIn() }
-                cameraIconButton("rotate.right", help: "Rotate 45°") { viewportController.rotateRight() }
-                cameraIconButton(
-                    "arrow.trianglehead.2.clockwise.rotate.90",
-                    active: viewportController.isAutoSpinning,
-                    help: viewportController.isAutoSpinning ? "Stop turntable spin" : "Start turntable spin"
-                ) {
-                    viewportController.toggleAutoSpin()
-                }
-                cameraIconButton("arrow.counterclockwise", help: "Reset camera") { viewportController.resetCamera() }
-            }
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .background(Color.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(.white.opacity(0.18), lineWidth: 0.7)
-        )
-        .shadow(color: .black.opacity(0.45), radius: 18, y: 8)
-    }
-
-    private func cameraIconButton(_ systemImage: String, active: Bool = false, help: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: systemImage)
-                .font(.system(size: 11.5, weight: .semibold))
-                .frame(width: 26, height: 26)
-                .background(active ? accentBlue.opacity(0.32) : Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .foregroundStyle(active ? Color(red: 0.72, green: 0.88, blue: 1.0) : .white.opacity(0.85))
-        }
-        .buttonStyle(.plain)
-        .help(help)
-    }
-
-    // MARK: - Right Inspector Panel (Vehicle Specs + Overview / In-Flight Component Card)
-
-    private func vehicleAndComponentInspector(rocket: SpaceXRocket, activePart: SpaceXStageHotspot?) -> some View {
-        VStack(alignment: .leading, spacing: 11) {
-            // Compact Vehicle Header & Core Specs
-            VStack(alignment: .leading, spacing: 6) {
-                Text(rocket.era.uppercased())
-                    .font(.system(size: 8.5, weight: .bold, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.48))
-
-                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 6) {
-                    monoStat("HEIGHT", String(format: "%.1f m", rocket.heightMeters))
-                    monoStat(rocket.widthLabel, String(format: "%.1f m", rocket.diameterMeters))
-                    monoStat("THRUST", rocket.thrustKN)
-                    monoStat("PAYLOAD", rocket.payloadLEO)
-                }
-
-                HStack(spacing: 6) {
-                    metaBadge(rocket.propellant)
-                    metaBadge(rocket.reusability)
+                Rectangle().fill(.white.opacity(0.10)).frame(height: 0.5)
+                HStack(spacing: 16) {
+                    hairlineStat("THRUST", rocket.thrustKN)
+                    hairlineStat("PAYLOAD", rocket.payloadLEO)
                 }
             }
 
-            // Component Detail Card (with Stage badge, Overview | In flight tabs, Metrics & Isolate button)
+            Rectangle().fill(.white.opacity(0.16)).frame(height: 0.5)
+
+            // Selected component details
             if let part = activePart {
                 let partIdx = rocket.hotspots.firstIndex(of: part) ?? 0
                 let isIsolated = (isolatedPartID == part.id)
 
                 VStack(alignment: .leading, spacing: 10) {
-                    // Section badge + component stepper
                     HStack(spacing: 6) {
-                        Circle()
-                            .fill(accentBlue)
-                            .frame(width: 6, height: 6)
                         Text(part.section)
-                            .font(.system(size: 9, weight: .bold, design: .monospaced))
-                            .tracking(1.0)
-                            .foregroundStyle(accentBlue)
+                            .font(.system(size: 8.5, weight: .bold, design: .monospaced))
+                            .tracking(1.1)
+                            .foregroundStyle(.white.opacity(0.52))
                         Spacer()
                         Text("\(partIdx + 1)/\(rocket.hotspots.count)")
-                            .font(.system(size: 9, weight: .semibold, design: .monospaced))
+                            .font(.system(size: 9, weight: .medium, design: .monospaced))
+                            .monospacedDigit()
                             .foregroundStyle(.white.opacity(0.42))
                         Button { stepSelectedComponent(delta: -1) } label: {
                             Image(systemName: "chevron.left")
@@ -656,29 +548,29 @@ struct SpaceXProfileView: View {
 
                     VStack(alignment: .leading, spacing: 2) {
                         Text(part.label)
-                            .font(.system(size: 17, weight: .semibold, design: .rounded))
+                            .font(.system(size: 16, weight: .semibold, design: .rounded))
                             .foregroundStyle(.white)
                         Text(part.subtitle)
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.55))
+                            .font(.system(size: 11))
+                            .foregroundStyle(.white.opacity(0.52))
                     }
 
-                    // Overview | In flight underline tabs
+                    // Minimal underline tabs
                     HStack(spacing: 16) {
                         ForEach(ComponentInspectorTab.allCases, id: \.self) { tab in
                             let sel = (inspectorTab == tab)
                             Button {
-                                withAnimation(.easeOut(duration: 0.16)) {
+                                withAnimation(.easeOut(duration: 0.14)) {
                                     inspectorTab = tab
                                 }
                             } label: {
-                                VStack(spacing: 5) {
+                                VStack(spacing: 4) {
                                     Text(tab.rawValue)
-                                        .font(.system(size: 11.5, weight: sel ? .semibold : .medium))
-                                        .foregroundStyle(sel ? .white : .white.opacity(0.50))
+                                        .font(.system(size: 11, weight: sel ? .semibold : .regular))
+                                        .foregroundStyle(sel ? .white : .white.opacity(0.48))
                                     Rectangle()
-                                        .fill(sel ? accentBlue : Color.clear)
-                                        .frame(height: 2)
+                                        .fill(sel ? .white : .clear)
+                                        .frame(height: 1.5)
                                 }
                                 .fixedSize(horizontal: true, vertical: false)
                             }
@@ -687,106 +579,182 @@ struct SpaceXProfileView: View {
                         Spacer()
                     }
                     .overlay(alignment: .bottom) {
-                        Rectangle().fill(.white.opacity(0.10)).frame(height: 1)
+                        Rectangle().fill(.white.opacity(0.10)).frame(height: 0.5)
                     }
 
-                    // Tab Body
                     ScrollView(.vertical, showsIndicators: false) {
-                        VStack(alignment: .leading, spacing: 10) {
+                        VStack(alignment: .leading, spacing: 12) {
                             Text(inspectorTab == .overview ? part.specs : part.inFlight)
                                 .font(.system(size: 11.5))
-                                .lineSpacing(2.5)
-                                .foregroundStyle(.white.opacity(0.84))
+                                .lineSpacing(2.6)
+                                .foregroundStyle(.white.opacity(0.82))
                                 .fixedSize(horizontal: false, vertical: true)
 
                             if !part.metrics.isEmpty {
-                                HStack(spacing: 6) {
+                                Rectangle().fill(.white.opacity(0.10)).frame(height: 0.5)
+                                HStack(spacing: 14) {
                                     ForEach(part.metrics, id: \.label) { m in
-                                        monoStat(m.label.uppercased(), m.value)
+                                        hairlineStat(m.label.uppercased(), m.value)
                                     }
                                 }
                             }
                         }
                     }
 
-                    // Focus + Isolate Component Action Row
-                    HStack(spacing: 8) {
-                        if explodeAmount < 0.08 && isolatedPartID == nil {
-                            Button {
-                                if viewportController.isFocusedOnPart {
-                                    viewportController.clearFocus()
-                                } else {
-                                    viewportController.focusPart(id: part.id)
-                                }
-                            } label: {
-                                Image(systemName: "scope")
-                                    .font(.system(size: 12.5, weight: .semibold))
-                                    .frame(width: 34, height: 32)
-                                    .background(
-                                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                            .fill(viewportController.isFocusedOnPart ? accentBlue.opacity(0.28) : Color.white.opacity(0.08))
-                                    )
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                            .strokeBorder(viewportController.isFocusedOnPart ? accentBlue.opacity(0.80) : .white.opacity(0.16), lineWidth: 0.8)
-                                    )
-                                    .foregroundStyle(.white)
-                            }
-                            .buttonStyle(.plain)
-                            .help(viewportController.isFocusedOnPart ? "Unfocus component" : "Focus component in assembled view")
-                        }
+                    Spacer(minLength: 0)
 
+                    // Understated action row
+                    HStack(spacing: 8) {
                         Button {
                             withAnimation(.spring(response: 0.32, dampingFraction: 0.84)) {
                                 isolatedPartID = isIsolated ? nil : part.id
                             }
                         } label: {
-                            HStack(spacing: 7) {
-                                Image(systemName: isIsolated ? "square.grid.2x2" : "cube")
-                                    .font(.system(size: 12, weight: .semibold))
-                                Text(isIsolated ? "Show all components" : "Isolate component")
-                                    .font(.system(size: 11.5, weight: .semibold))
-                            }
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 8)
-                            .background(
-                                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .fill(isIsolated ? accentBlue.opacity(0.28) : Color.white.opacity(0.08))
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .strokeBorder(isIsolated ? accentBlue.opacity(0.80) : .white.opacity(0.16), lineWidth: 0.8)
-                            )
-                            .foregroundStyle(.white)
+                            Label(isIsolated ? "Show all" : "Isolate", systemImage: isIsolated ? "square.grid.2x2" : "cube")
+                                .font(.system(size: 11, weight: .semibold))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 7)
+                                .background(isIsolated ? Color.white : Color.white.opacity(0.10), in: Capsule())
+                                .foregroundStyle(isIsolated ? .black : .white)
                         }
                         .buttonStyle(.plain)
+
+                        Button {
+                            vm.selectSpaceXFlightVehicle(SpaceXFlightVehicle.from(rocketID: rocket.id))
+                            flightController.scrub(to: 0.0)
+                            flightController.isPlaying = true
+                            vm.spaceXTab = .flightProfile
+                        } label: {
+                            HStack(spacing: 4) {
+                                Text("Flight")
+                                Image(systemName: "arrow.up.right")
+                                    .font(.system(size: 9, weight: .bold))
+                            }
+                            .font(.system(size: 11, weight: .medium))
+                            .padding(.horizontal, 13)
+                            .padding(.vertical, 7)
+                            .background(.white.opacity(0.08), in: Capsule())
+                            .overlay(Capsule().strokeBorder(.white.opacity(0.16), lineWidth: 0.6))
+                            .foregroundStyle(.white.opacity(0.88))
+                        }
+                        .buttonStyle(.plain)
+                        .help("Watch live flight profile")
                     }
                 }
-                .padding(14)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .strokeBorder(.white.opacity(0.14), lineWidth: 0.7)
-                )
+            }
+        }
+        .padding(18)
+        .atlasGlassCard(cornerRadius: 20)
+    }
+
+    private func studioBottomDock(activePartID: String?) -> some View {
+        HStack(spacing: 10) {
+            if !scaleCompareMode {
+                let isExploded = explodeAmount >= 0.5
+                Button {
+                    withAnimation(.easeInOut(duration: 0.34)) {
+                        isolatedPartID = nil
+                        explodeAmount = isExploded ? 0.0 : 1.0
+                    }
+                } label: {
+                    Text(isExploded ? "Assemble" : "Explode")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(isExploded ? .black : .white)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 5.5)
+                        .background(isExploded ? Color.white : Color.white.opacity(0.12), in: Capsule())
+                }
+                .buttonStyle(.plain)
+
+                Slider(value: Binding(
+                    get: { explodeAmount },
+                    set: { newVal in
+                        if isolatedPartID != nil { isolatedPartID = nil }
+                        explodeAmount = newVal
+                    }
+                ), in: 0...1)
+                .tint(.white)
+                .controlSize(.mini)
+                .frame(width: 128)
+
+                Text("\(Int((explodeAmount * 100).rounded()))%")
+                    .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
+                    .monospacedDigit()
+                    .foregroundStyle(.white.opacity(0.55))
+                    .frame(width: 30, alignment: .trailing)
+
+                Divider()
+                    .frame(height: 16)
+                    .overlay(.white.opacity(0.16))
             }
 
-            // Secondary navigation to live 3D Flight Profile
-            Button {
-                vm.selectSpaceXFlightVehicle(SpaceXFlightVehicle.from(rocketID: rocket.id))
-                flightController.scrub(to: 0.0)
-                flightController.isPlaying = true
-                vm.spaceXTab = .flightProfile
-            } label: {
-                Label("Watch Live Flight Profile", systemImage: "point.topleft.down.to.point.bottomright.curvepath")
-                    .font(.system(size: 11.5, weight: .semibold))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 7)
-                    .background(Color.white, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .foregroundStyle(.black)
+            // 4 Essential Controls: Callouts, Focus, Turntable, Reset
+            HStack(spacing: 4) {
+                if !scaleCompareMode {
+                    dockIconButton(
+                        showAssembledLabels ? "tag.fill" : "tag",
+                        active: showAssembledLabels,
+                        help: showAssembledLabels ? "Hide callouts" : "Show callouts"
+                    ) {
+                        showAssembledLabels.toggle()
+                    }
+                    if explodeAmount < 0.08 && isolatedPartID == nil {
+                        dockIconButton(
+                            "scope",
+                            active: viewportController.isFocusedOnPart,
+                            help: viewportController.isFocusedOnPart ? "Unfocus component" : "Focus component"
+                        ) {
+                            if viewportController.isFocusedOnPart {
+                                viewportController.clearFocus()
+                            } else {
+                                viewportController.focusPart(id: activePartID)
+                            }
+                        }
+                    }
+                }
+                dockIconButton(
+                    "arrow.trianglehead.2.clockwise.rotate.90",
+                    active: viewportController.isAutoSpinning,
+                    help: viewportController.isAutoSpinning ? "Stop turntable" : "Turntable spin"
+                ) {
+                    viewportController.toggleAutoSpin()
+                }
+                dockIconButton("arrow.counterclockwise", help: "Reset camera") {
+                    viewportController.resetCamera()
+                }
             }
-            .buttonStyle(.plain)
         }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+        .atlasGlassCapsule()
+    }
+
+    private func dockIconButton(_ systemImage: String, active: Bool = false, help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: 11, weight: .semibold))
+                .frame(width: 26, height: 26)
+                .background(active ? Color.white : Color.clear, in: Circle())
+                .foregroundStyle(active ? .black : .white.opacity(0.78))
+        }
+        .buttonStyle(.plain)
+        .help(help)
+    }
+
+    private func hairlineStat(_ label: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label)
+                .font(.system(size: 8, weight: .bold, design: .monospaced))
+                .tracking(0.8)
+                .foregroundStyle(.white.opacity(0.42))
+            Text(value)
+                .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                .monospacedDigit()
+                .foregroundStyle(.white.opacity(0.95))
+                .lineLimit(1)
+                .minimumScaleFactor(0.78)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func stepSelectedComponent(delta: Int) {
@@ -801,37 +769,9 @@ struct SpaceXProfileView: View {
             }
         }
     }
-
-    private func metaBadge(_ text: String) -> some View {
-        Text(text)
-            .font(.system(size: 9.5, weight: .medium, design: .monospaced))
-            .foregroundStyle(.white.opacity(0.72))
-            .lineLimit(1)
-            .minimumScaleFactor(0.8)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(.white.opacity(0.06), in: Capsule())
-    }
-
-    private func monoStat(_ label: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(label)
-                .font(.system(size: 8, weight: .bold, design: .monospaced))
-                .foregroundStyle(.white.opacity(0.45))
-            Text(value)
-                .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
-                .foregroundStyle(.white)
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 9)
-        .padding(.vertical, 6)
-        .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-    }
 }
 
-// MARK: - 60 Hz Isolated Flight Stage Children
+// MARK: - 60 Hz Isolated Sky Backdrop
 
 private struct SpaceXFlightBackdropContainer: View {
     let vehicle: SpaceXFlightVehicle
@@ -842,40 +782,18 @@ private struct SpaceXFlightBackdropContainer: View {
     }
 }
 
+// MARK: - Authentic SpaceX Real-Launch Webcast Overlay HUD
+
 private struct SpaceXWebcastOverlayView: View {
     let vehicle: SpaceXFlightVehicle
     let controller: FlightViewportController
-    let accent: Color
-
-    @State private var hoveredMilestoneID: String?
 
     var body: some View {
         let state = controller.currentState
-        VStack {
-            // Top overlay pills: Live Status + Camera Mode Switcher
-            HStack(alignment: .top) {
-                HStack(spacing: 8) {
-                    Circle()
-                        .fill(controller.isPlaying ? Color(red: 0.96, green: 0.28, blue: 0.24) : Color.white.opacity(0.4))
-                        .frame(width: 7, height: 7)
-                        .shadow(color: controller.isPlaying ? .red.opacity(0.8) : .clear, radius: 5)
-                    Text(controller.isPlaying ? "LIVE" : "PAUSED")
-                        .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                        .tracking(1.1)
-                    Text("·")
-                        .foregroundStyle(.white.opacity(0.35))
-                    Text(vehicle.siteLabel)
-                        .font(.system(size: 9, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(.white.opacity(0.75))
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .background(.ultraThinMaterial, in: Capsule())
-                .background(Color.black.opacity(0.48), in: Capsule())
-                .overlay(Capsule().strokeBorder(.white.opacity(0.16), lineWidth: 0.6))
-
+        VStack(spacing: 0) {
+            // Subtle top-right camera switcher below unified top bar
+            HStack {
                 Spacer()
-
                 HStack(spacing: 6) {
                     if controller.hasManualCameraOverride {
                         Button {
@@ -884,12 +802,11 @@ private struct SpaceXWebcastOverlayView: View {
                             Label("Re-lock", systemImage: "viewfinder")
                                 .font(.system(size: 10, weight: .semibold))
                                 .padding(.horizontal, 10)
-                                .padding(.vertical, 5)
-                                .background(accent.opacity(0.28), in: Capsule())
-                                .overlay(Capsule().strokeBorder(accent.opacity(0.75), lineWidth: 0.7))
+                                .padding(.vertical, 4.5)
+                                .atlasGlassCapsule()
                         }
                         .buttonStyle(.plain)
-                        .transition(.scale(scale: 0.9).combined(with: .opacity))
+                        .transition(.opacity)
                     }
 
                     HStack(spacing: 2) {
@@ -899,195 +816,534 @@ private struct SpaceXWebcastOverlayView: View {
                                 controller.setCameraMode(mode)
                             } label: {
                                 Text(mode.rawValue)
-                                    .font(.system(size: 10, weight: active ? .bold : .medium))
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 5)
-                                    .background(active ? Color.white.opacity(0.22) : Color.clear, in: Capsule())
-                                    .foregroundStyle(active ? .white : .white.opacity(0.70))
+                                    .font(.system(size: 10, weight: active ? .semibold : .medium))
+                                    .foregroundStyle(active ? .white : .white.opacity(0.60))
+                                    .padding(.horizontal, 9.5)
+                                    .padding(.vertical, 4.5)
+                                    .background(active ? Color.white.opacity(0.18) : Color.clear, in: Capsule())
                             }
                             .buttonStyle(.plain)
                         }
                     }
                     .padding(3)
-                    .background(.ultraThinMaterial, in: Capsule())
-                    .background(Color.black.opacity(0.48), in: Capsule())
-                    .overlay(Capsule().strokeBorder(.white.opacity(0.16), lineWidth: 0.6))
+                    .atlasGlassCapsule()
                 }
             }
-            .padding(.horizontal, 14)
-            .padding(.top, 12)
+            .padding(.trailing, 18)
+            .padding(.top, 56)
 
             Spacer()
 
-            // Bottom Floating Webcast Telemetry & Phase-Ticked Timeline Scrubber
-            webcastBottomHUD(state: state)
-                .padding(.horizontal, 14)
-                .padding(.bottom, 12)
+            // Frameless bottom SpaceX broadcast telemetry vignette
+            bottomTelemetryBand(state: state)
         }
     }
 
-    private func webcastBottomHUD(state: SpaceXFlightState) -> some View {
+    private func bottomTelemetryBand(state: SpaceXFlightState) -> some View {
         let tSec = state.missionSeconds
-        let altStr = state.altitudeKm >= 10 ? "\(Int(state.altitudeKm.rounded())) km" : String(format: "%.1f km", state.altitudeKm)
-        let velStr = "\(Int(state.velocityKmh.rounded()).formatted()) km/h"
-        let machStr = String(format: "M %.1f", state.machNumber)
-        let gStr = String(format: "%.1f g", state.gLoad)
+        let clockStr = String(format: "T+%02d:%02d:%02d", tSec / 3600, (tSec / 60) % 60, tSec % 60)
+        let activeIdx = vehicle.milestones.firstIndex { $0.id == state.activeMilestoneID } ?? 0
+        let nextMilestone = (activeIdx + 1 < vehicle.milestones.count) ? vehicle.milestones[activeIdx + 1] : nil
 
-        return VStack(spacing: 8) {
-            HStack(spacing: 14) {
-                telemetryStat("TIME", String(format: "T+%02d:%02d", tSec / 60, tSec % 60), align: .leading)
-                telemetryStat("ALT", altStr)
-                telemetryStat("VEL", velStr)
-                telemetryStat("MACH", machStr)
-                telemetryStat("LOAD", gStr)
+        return HStack(alignment: .bottom, spacing: 24) {
+            // Left Pod: Stage 1 / Booster (or Mars Starship primary)
+            SpaceXStageTelemetryPod(
+                title: vehicle.stage1Label,
+                speedKmh: state.velocityKmh,
+                altitudeKm: state.altitudeKm,
+                fuelLabel: vehicle.fuelLabel,
+                loxFraction: state.stage1LoxFraction,
+                fuelFraction: state.stage1FuelFraction,
+                clusterKind: stage1ClusterKind,
+                activeEngines: state.stage1ActiveEngines,
+                alignment: .leading
+            )
+            .frame(minWidth: 260, maxWidth: 320, alignment: .leading)
 
-                Spacer(minLength: 10)
+            // Center Pod: Tabular Mission Elapsed Clock & Curved Milestone Arc Scrubber
+            VStack(spacing: 4) {
+                Text(clockStr)
+                    .font(.system(size: 28, weight: .semibold, design: .rounded))
+                    .monospacedDigit()
+                    .tracking(1.2)
+                    .foregroundStyle(.white)
 
-                HStack(spacing: 6) {
-                    Circle().fill(accent).frame(width: 6, height: 6)
-                    Text(state.phaseTitle)
-                        .font(.system(size: 10, weight: .bold, design: .monospaced))
-                        .tracking(0.8)
-                        .foregroundStyle(.white)
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 4)
-                .background(accent.opacity(0.18), in: Capsule())
-                .overlay(Capsule().strokeBorder(accent.opacity(0.55), lineWidth: 0.7))
-            }
+                Text(vehicle.siteLabel)
+                    .font(.system(size: 8.5, weight: .bold, design: .monospaced))
+                    .tracking(1.5)
+                    .foregroundStyle(.white.opacity(0.45))
 
-            HStack(spacing: 12) {
-                Button {
-                    controller.togglePlayPause()
-                } label: {
-                    Image(systemName: controller.isPlaying ? "pause.fill" : "play.fill")
-                        .font(.system(size: 12))
-                        .frame(width: 28, height: 28)
-                        .background(.white.opacity(0.14), in: Circle())
-                }
-                .buttonStyle(.plain)
-                .help(controller.isPlaying ? "Pause (Space)" : "Play (Space)")
+                SpaceXCurvedTimelineArc(
+                    milestones: vehicle.milestones,
+                    progress: controller.progress,
+                    activeMilestoneLabel: state.phaseTitle,
+                    nextMilestoneLabel: nextMilestone?.tickLabel,
+                    onScrub: { controller.scrub(to: $0) }
+                )
+                .frame(height: 50)
 
-                milestoneScrubber(activeMilestoneID: state.activeMilestoneID)
+                // Minimal playback controls beneath arc
+                HStack(spacing: 10) {
+                    Button {
+                        controller.togglePlayPause()
+                    } label: {
+                        Image(systemName: controller.isPlaying ? "pause.fill" : "play.fill")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(.white.opacity(0.90))
+                            .frame(width: 24, height: 24)
+                            .background(.white.opacity(0.12), in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(controller.isPlaying ? "Pause (Space)" : "Play (Space)")
 
-                HStack(spacing: 3) {
-                    ForEach([0.5, 1.0, 2.0], id: \.self) { spd in
-                        let sel = abs(controller.playbackSpeed - spd) < 0.01
-                        Button {
-                            controller.playbackSpeed = spd
-                        } label: {
-                            Text(spd == 0.5 ? "0.5×" : (spd == 1.0 ? "1×" : "2×"))
-                                .font(.system(size: 9.5, weight: sel ? .bold : .medium, design: .monospaced))
-                                .padding(.horizontal, 7)
-                                .padding(.vertical, 4)
-                                .background(sel ? accent.opacity(0.32) : Color.white.opacity(0.06), in: Capsule())
-                                .foregroundStyle(sel ? .white : .white.opacity(0.70))
+                    HStack(spacing: 4) {
+                        ForEach([0.5, 1.0, 2.0], id: \.self) { spd in
+                            let sel = abs(controller.playbackSpeed - spd) < 0.01
+                            Button {
+                                controller.playbackSpeed = spd
+                            } label: {
+                                Text(spd == 0.5 ? "0.5×" : (spd == 1.0 ? "1×" : "2×"))
+                                    .font(.system(size: 9.5, weight: sel ? .bold : .medium, design: .monospaced))
+                                    .foregroundStyle(sel ? .white : .white.opacity(0.46))
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2.5)
+                                    .background(sel ? Color.white.opacity(0.16) : Color.clear, in: Capsule())
+                            }
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
                     }
                 }
             }
+            .frame(maxWidth: .infinity)
+
+            // Right Pod: Stage 2 / Upper Stage (Earth) OR Attitude & TPS Silhouette (Mars)
+            Group {
+                if state.hasUpperStageTelemetry {
+                    SpaceXStageTelemetryPod(
+                        title: vehicle.stage2Label,
+                        speedKmh: state.upperVelocityKmh,
+                        altitudeKm: state.upperAltitudeKm,
+                        fuelLabel: vehicle.fuelLabel,
+                        loxFraction: state.upperLoxFraction,
+                        fuelFraction: state.upperFuelFraction,
+                        clusterKind: stage2ClusterKind,
+                        activeEngines: state.upperActiveEngines,
+                        alignment: .trailing
+                    )
+                } else {
+                    SpaceXMarsAttitudePod(
+                        pitchDeg: state.vehiclePitchDeg,
+                        fwdFlapDeflect: state.fwdFlapDeflect,
+                        aftFlapDeflect: state.aftFlapDeflect,
+                        tpsTempC: state.tpsTemperatureC,
+                        gLoad: state.gLoad
+                    )
+                }
+            }
+            .frame(minWidth: 260, maxWidth: 320, alignment: .trailing)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .background(Color.black.opacity(0.56), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(.white.opacity(0.16), lineWidth: 0.7)
+        .padding(.horizontal, 28)
+        .padding(.top, 52)
+        .padding(.bottom, 18)
+        .background(
+            LinearGradient(
+                stops: [
+                    .init(color: .clear, location: 0.0),
+                    .init(color: Color.black.opacity(0.48), location: 0.36),
+                    .init(color: Color.black.opacity(0.84), location: 1.0)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
         )
-        .shadow(color: .black.opacity(0.45), radius: 20, y: 10)
     }
 
-    private func milestoneScrubber(activeMilestoneID: String) -> some View {
-        VStack(spacing: 2) {
+    private var stage1ClusterKind: SpaceXEngineClusterCanvas.Kind {
+        switch vehicle {
+        case .starship: .superHeavy33
+        case .falcon9: .falcon9Octaweb
+        case .falconHeavy: .falconHeavyTwin9
+        case .starshipMars: .starshipShip6
+        }
+    }
+
+    private var stage2ClusterKind: SpaceXEngineClusterCanvas.Kind {
+        switch vehicle {
+        case .starship: .starshipShip6
+        case .falcon9, .falconHeavy: .mvac1
+        case .starshipMars: .starshipShip6
+        }
+    }
+}
+
+// MARK: - Webcast Stage Telemetry Pod (Left Booster / Right Upper Stage)
+
+private struct SpaceXStageTelemetryPod: View {
+    let title: String
+    let speedKmh: Double
+    let altitudeKm: Double
+    let fuelLabel: String
+    let loxFraction: Double
+    let fuelFraction: Double
+    let clusterKind: SpaceXEngineClusterCanvas.Kind
+    let activeEngines: Int
+    let alignment: HorizontalAlignment
+
+    var body: some View {
+        let speedText = Int(speedKmh.rounded()).formatted()
+        let altText = altitudeKm >= 100
+            ? String(format: "%.0f", altitudeKm)
+            : String(format: "%.1f", altitudeKm)
+
+        VStack(alignment: alignment, spacing: 8) {
+            HStack(spacing: 14) {
+                if alignment == .trailing {
+                    SpaceXEngineClusterCanvas(kind: clusterKind, activeCount: activeEngines)
+                        .frame(width: clusterWidth, height: 64)
+                }
+
+                VStack(alignment: alignment, spacing: 6) {
+                    Text(title)
+                        .font(.system(size: 8.5, weight: .bold, design: .monospaced))
+                        .tracking(1.6)
+                        .foregroundStyle(.white.opacity(0.50))
+
+                    HStack(alignment: .lastTextBaseline, spacing: 14) {
+                        metricColumn(label: "SPEED", value: speedText, unit: "KM/H")
+                        metricColumn(label: "ALTITUDE", value: altText, unit: "KM")
+                    }
+                }
+
+                if alignment == .leading {
+                    SpaceXEngineClusterCanvas(kind: clusterKind, activeCount: activeEngines)
+                        .frame(width: clusterWidth, height: 64)
+                }
+            }
+
+            // Hairline propellant gauges (LOX + CH₄ / RP-1)
+            VStack(spacing: 4) {
+                propellantBar(label: "LOX", fraction: loxFraction)
+                propellantBar(label: fuelLabel, fraction: fuelFraction)
+            }
+            .frame(maxWidth: 236)
+        }
+    }
+
+    private var clusterWidth: CGFloat {
+        clusterKind == .falconHeavyTwin9 ? 94 : 64
+    }
+
+    private func metricColumn(label: String, value: String, unit: String) -> some View {
+        VStack(alignment: alignment, spacing: 0) {
+            Text(label)
+                .font(.system(size: 7.5, weight: .bold, design: .monospaced))
+                .tracking(1.0)
+                .foregroundStyle(.white.opacity(0.42))
+            HStack(alignment: .lastTextBaseline, spacing: 3) {
+                Text(value)
+                    .font(.system(size: 19, weight: .medium, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                Text(unit)
+                    .font(.system(size: 7.5, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(.white.opacity(0.42))
+            }
+        }
+    }
+
+    private func propellantBar(label: String, fraction: Double) -> some View {
+        let clamped = max(0, min(1, fraction))
+        return HStack(spacing: 7) {
+            Text(label)
+                .font(.system(size: 7.5, weight: .bold, design: .monospaced))
+                .foregroundStyle(.white.opacity(0.46))
+                .frame(width: 28, alignment: .leading)
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(.white.opacity(0.16))
+                    Capsule().fill(.white.opacity(0.92))
+                        .frame(width: max(2, geo.size.width * clamped))
+                }
+            }
+            .frame(height: 3)
+        }
+    }
+}
+
+// MARK: - Live SpaceX Engine Cluster Dot Matrix
+
+private struct SpaceXEngineClusterCanvas: View {
+    enum Kind {
+        case superHeavy33
+        case falcon9Octaweb
+        case falconHeavyTwin9
+        case starshipShip6
+        case mvac1
+    }
+
+    let kind: Kind
+    let activeCount: Int
+
+    var body: some View {
+        Canvas { ctx, size in
+            let cx = size.width * 0.5
+            let cy = size.height * 0.5
+            let rMax = min(size.width, size.height) * 0.44
+
+            switch kind {
+            case .superHeavy33:
+                // 3 center + 10 mid + 20 outer concentric Raptor rings
+                drawRing(ctx: &ctx, center: CGPoint(x: cx, y: cy), radius: rMax * 0.90, count: 20, dotR: 2.35, phase: 0, lit: activeCount >= 33)
+                drawRing(ctx: &ctx, center: CGPoint(x: cx, y: cy), radius: rMax * 0.56, count: 10, dotR: 2.6, phase: .pi / 10, lit: activeCount >= 13)
+                drawRing(ctx: &ctx, center: CGPoint(x: cx, y: cy), radius: rMax * 0.22, count: 3, dotR: 2.8, phase: .pi / 6, lit: activeCount >= 3)
+
+            case .falcon9Octaweb:
+                drawOctaweb(ctx: &ctx, center: CGPoint(x: cx, y: cy), radius: rMax * 0.72, litCount: activeCount)
+
+            case .falconHeavyTwin9:
+                let perCore = activeCount / 2
+                drawOctaweb(ctx: &ctx, center: CGPoint(x: size.width * 0.26, y: cy), radius: rMax * 0.62, litCount: perCore)
+                drawOctaweb(ctx: &ctx, center: CGPoint(x: size.width * 0.74, y: cy), radius: rMax * 0.62, litCount: perCore)
+
+            case .starshipShip6:
+                // 3 outer wide RVac bells + 3 inner SL Raptor bells
+                drawRing(ctx: &ctx, center: CGPoint(x: cx, y: cy), radius: rMax * 0.62, count: 3, dotR: 5.6, phase: .pi / 6, lit: activeCount >= 6)
+                drawRing(ctx: &ctx, center: CGPoint(x: cx, y: cy), radius: rMax * 0.26, count: 3, dotR: 3.4, phase: .pi / 2, lit: activeCount >= 3)
+
+            case .mvac1:
+                drawNozzleDot(ctx: &ctx, at: CGPoint(x: cx, y: cy), radius: rMax * 0.42, lit: activeCount >= 1)
+            }
+        }
+        .accessibilityLabel("\(activeCount) engines active")
+    }
+
+    private func drawOctaweb(ctx: inout GraphicsContext, center: CGPoint, radius: CGFloat, litCount: Int) {
+        drawNozzleDot(ctx: &ctx, at: center, radius: 3.3, lit: litCount >= 1)
+        for i in 0..<8 {
+            let a = CGFloat(i) * (.pi / 4.0)
+            let pt = CGPoint(x: center.x + cos(a) * radius, y: center.y + sin(a) * radius)
+            let lit = litCount >= 9 || (litCount >= 3 && (i == 0 || i == 4))
+            drawNozzleDot(ctx: &ctx, at: pt, radius: 3.0, lit: lit)
+        }
+    }
+
+    private func drawRing(ctx: inout GraphicsContext, center: CGPoint, radius: CGFloat, count: Int, dotR: CGFloat, phase: CGFloat, lit: Bool) {
+        for i in 0..<count {
+            let a = CGFloat(i) * (2.0 * .pi / CGFloat(count)) + phase
+            let pt = CGPoint(x: center.x + cos(a) * radius, y: center.y + sin(a) * radius)
+            drawNozzleDot(ctx: &ctx, at: pt, radius: dotR, lit: lit)
+        }
+    }
+
+    private func drawNozzleDot(ctx: inout GraphicsContext, at pt: CGPoint, radius: CGFloat, lit: Bool) {
+        let rect = CGRect(x: pt.x - radius, y: pt.y - radius, width: radius * 2, height: radius * 2)
+        let path = Path(ellipseIn: rect)
+        if lit {
+            ctx.fill(path, with: .color(.white))
+        } else {
+            ctx.stroke(path, with: .color(.white.opacity(0.24)), lineWidth: 0.9)
+        }
+    }
+}
+
+// MARK: - Mars EDL Attitude Silhouette & TPS Thermal Pod
+
+private struct SpaceXMarsAttitudePod: View {
+    let pitchDeg: Double
+    let fwdFlapDeflect: Float
+    let aftFlapDeflect: Float
+    let tpsTempC: Double
+    let gLoad: Double
+
+    var body: some View {
+        let hotFrac = max(0, min(1, (tpsTempC - 200.0) / 1260.0))
+        let tempStr = tpsTempC >= 100
+            ? "\(Int(tpsTempC.rounded()).formatted())"
+            : String(format: "%.0f", tpsTempC)
+        let gStr = String(format: "%.2f", gLoad)
+
+        HStack(spacing: 14) {
+            // Live rotating Starship attitude & TPS glow silhouette
+            Canvas { ctx, size in
+                let cx = size.width * 0.5
+                let cy = size.height * 0.5
+                ctx.translateBy(x: cx, y: cy)
+                // 0° = upright vertical, 90° = belly-down horizontal nose right
+                ctx.rotate(by: .degrees(pitchDeg))
+
+                // Body & ogive nose silhouette
+                let shipPath = Path { p in
+                    p.move(to: CGPoint(x: -5.5, y: 18))
+                    p.addLine(to: CGPoint(x: -5.5, y: -4))
+                    p.addQuadCurve(to: CGPoint(x: 0, y: -20), control: CGPoint(x: -5.5, y: -15))
+                    p.addQuadCurve(to: CGPoint(x: 5.5, y: -4), control: CGPoint(x: 5.5, y: -15))
+                    p.addLine(to: CGPoint(x: 5.5, y: 18))
+                    p.closeSubpath()
+                }
+                ctx.stroke(shipPath, with: .color(.white.opacity(0.75)), lineWidth: 1.2)
+
+                // Flaps responding to live deflection
+                let fwdAngle = Double(fwdFlapDeflect) * 20.0
+                let aftAngle = Double(aftFlapDeflect) * 20.0
+                drawFlap(ctx: &ctx, x: -5.5, y: -10, w: -6.5, h: 6, angleDeg: -fwdAngle)
+                drawFlap(ctx: &ctx, x: 5.5, y: -10, w: 6.5, h: 6, angleDeg: fwdAngle)
+                drawFlap(ctx: &ctx, x: -5.5, y: 11, w: -8.0, h: 9, angleDeg: -aftAngle)
+                drawFlap(ctx: &ctx, x: 5.5, y: 11, w: 8.0, h: 9, angleDeg: aftAngle)
+
+                // Incandescent windward TPS edge highlight (+X side rotates to bottom belly in Y-down coords at 90°)
+                if hotFrac > 0.05 {
+                    let heatColor = Color(red: 1.0, green: 0.48 - hotFrac * 0.14, blue: 0.14).opacity(0.35 + hotFrac * 0.65)
+                    let tpsLine = Path { p in
+                        p.move(to: CGPoint(x: 5.5, y: 18))
+                        p.addLine(to: CGPoint(x: 5.5, y: -4))
+                        p.addQuadCurve(to: CGPoint(x: 0, y: -20), control: CGPoint(x: 5.5, y: -15))
+                    }
+                    ctx.stroke(tpsLine, with: .color(heatColor), lineWidth: 2.2)
+                }
+            }
+            .frame(width: 58, height: 58)
+
+            VStack(alignment: .trailing, spacing: 6) {
+                Text("ATTITUDE & TPS")
+                    .font(.system(size: 8.5, weight: .bold, design: .monospaced))
+                    .tracking(1.6)
+                    .foregroundStyle(.white.opacity(0.50))
+
+                HStack(alignment: .lastTextBaseline, spacing: 14) {
+                    marsStat(label: "TPS TEMP", value: tempStr, unit: "°C")
+                    marsStat(label: "G-LOAD", value: gStr, unit: "G")
+                }
+
+                Text(String(format: "PITCH %.0f°", pitchDeg))
+                    .font(.system(size: 8, weight: .semibold, design: .monospaced))
+                    .monospacedDigit()
+                    .foregroundStyle(.white.opacity(0.42))
+            }
+        }
+    }
+
+    private func marsStat(label: String, value: String, unit: String) -> some View {
+        VStack(alignment: .trailing, spacing: 0) {
+            Text(label)
+                .font(.system(size: 7.5, weight: .bold, design: .monospaced))
+                .tracking(1.0)
+                .foregroundStyle(.white.opacity(0.42))
+            HStack(alignment: .lastTextBaseline, spacing: 2.5) {
+                Text(value)
+                    .font(.system(size: 19, weight: .medium, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                Text(unit)
+                    .font(.system(size: 7.5, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(.white.opacity(0.42))
+            }
+        }
+    }
+
+    private func drawFlap(ctx: inout GraphicsContext, x: CGFloat, y: CGFloat, w: CGFloat, h: CGFloat, angleDeg: Double) {
+        var copy = ctx
+        copy.translateBy(x: x, y: y)
+        copy.rotate(by: .degrees(angleDeg))
+        let p = Path { path in
+            path.move(to: .zero)
+            path.addLine(to: CGPoint(x: w, y: 2.0))
+            path.addLine(to: CGPoint(x: w * 0.72, y: h))
+            path.addLine(to: CGPoint(x: 0, y: h))
+            path.closeSubpath()
+        }
+        copy.fill(p, with: .color(.white.opacity(0.22)))
+        copy.stroke(p, with: .color(.white.opacity(0.55)), lineWidth: 0.7)
+    }
+}
+
+// MARK: - Iconic SpaceX Curved Horizon Timeline Arc Scrubber
+
+private struct SpaceXCurvedTimelineArc: View {
+    let milestones: [SpaceXFlightMilestone]
+    let progress: Double
+    let activeMilestoneLabel: String
+    let nextMilestoneLabel: String?
+    let onScrub: (Double) -> Void
+
+    var body: some View {
+        VStack(spacing: 4) {
             GeometryReader { geo in
                 let w = max(1, geo.size.width)
-                let p = max(0, min(1, controller.progress))
+                let h = geo.size.height
+                let p = max(0, min(1, progress))
 
-                ZStack(alignment: .leading) {
-                    Capsule().fill(.white.opacity(0.14)).frame(height: 4)
-                    Capsule().fill(accent).frame(width: w * p, height: 4)
+                Canvas { ctx, _ in
+                    let arcLift = min(14.0, h * 0.44)
+                    let baseY = h - 6.0
 
-                    ForEach(vehicle.milestones) { m in
-                        let reached = p + 0.004 >= m.t
-                        let hovered = hoveredMilestoneID == m.id
-                        Button {
-                            controller.scrub(to: m.t)
-                        } label: {
-                            Circle()
-                                .fill(hovered ? .white : (reached ? accent : .white.opacity(0.40)))
-                                .frame(width: hovered ? 9 : 6, height: hovered ? 9 : 6)
-                                .padding(6)
-                        }
-                        .buttonStyle(.plain)
-                        .onHover { inside in
-                            hoveredMilestoneID = inside ? m.id : (hoveredMilestoneID == m.id ? nil : hoveredMilestoneID)
-                        }
-                        .help(m.calloutLabel)
-                        .position(x: w * m.t, y: geo.size.height * 0.5)
+                    func pt(_ u: Double) -> CGPoint {
+                        CGPoint(x: u * w, y: baseY - sin(.pi * u) * arcLift)
                     }
 
-                    Circle()
-                        .fill(.white)
-                        .frame(width: 11, height: 11)
-                        .shadow(color: accent.opacity(0.9), radius: 5)
-                        .position(x: w * p, y: geo.size.height * 0.5)
-                        .allowsHitTesting(false)
+                    // Faint base horizon arc
+                    let bgArc = Path { path in
+                        path.move(to: pt(0))
+                        for i in 1...48 {
+                            path.addLine(to: pt(Double(i) / 48.0))
+                        }
+                    }
+                    ctx.stroke(bgArc, with: .color(.white.opacity(0.20)), lineWidth: 1.2)
+
+                    // Lit progress arc
+                    if p > 0.002 {
+                        let steps = max(2, Int((p * 48).rounded()))
+                        let progArc = Path { path in
+                            path.move(to: pt(0))
+                            for i in 1...steps {
+                                path.addLine(to: pt(p * Double(i) / Double(steps)))
+                            }
+                        }
+                        ctx.stroke(progArc, with: .color(.white.opacity(0.95)), lineWidth: 1.8)
+                    }
+
+                    // Milestone pips
+                    for m in milestones {
+                        let mp = pt(m.t)
+                        let reached = p + 0.004 >= m.t
+                        let r: CGFloat = reached ? 2.4 : 1.8
+                        ctx.fill(
+                            Path(ellipseIn: CGRect(x: mp.x - r, y: mp.y - r, width: r * 2, height: r * 2)),
+                            with: .color(.white.opacity(reached ? 0.92 : 0.30))
+                        )
+                    }
+
+                    // Playhead glow dot
+                    let cur = pt(p)
+                    ctx.fill(Path(ellipseIn: CGRect(x: cur.x - 6, y: cur.y - 6, width: 12, height: 12)), with: .color(.white.opacity(0.24)))
+                    ctx.fill(Path(ellipseIn: CGRect(x: cur.x - 3.2, y: cur.y - 3.2, width: 6.4, height: 6.4)), with: .color(.white))
                 }
                 .contentShape(Rectangle())
                 .gesture(
                     DragGesture(minimumDistance: 0)
                         .onChanged { value in
-                            let frac = max(0, min(1, value.location.x / w))
-                            controller.scrub(to: frac)
+                            onScrub(max(0, min(1, value.location.x / w)))
                         }
                 )
             }
-            .frame(height: 18)
+            .frame(height: 28)
 
-            GeometryReader { geo in
-                let w = max(1, geo.size.width)
-                let visibleIDs = visibleMilestoneLabelIDs(width: w)
-                ForEach(vehicle.milestones) { m in
-                    let isActive = m.id == activeMilestoneID
-                    let isHov = hoveredMilestoneID == m.id
-                    if visibleIDs.contains(m.id) || isActive || isHov {
-                        Text(m.tickLabel)
-                            .font(.system(size: 7.0, weight: isActive ? .bold : .medium, design: .monospaced))
-                            .foregroundStyle(isActive ? .white : .white.opacity(isHov ? 0.90 : 0.40))
-                            .position(x: min(w - 22, max(22, w * m.t)), y: 6)
-                            .allowsHitTesting(false)
-                    }
+            HStack(spacing: 8) {
+                Text(activeMilestoneLabel)
+                    .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                    .tracking(1.1)
+                    .foregroundStyle(.white.opacity(0.95))
+                    .lineLimit(1)
+                if let next = nextMilestoneLabel {
+                    Text("· NEXT \(next)")
+                        .font(.system(size: 8.5, weight: .medium, design: .monospaced))
+                        .tracking(0.8)
+                        .foregroundStyle(.white.opacity(0.38))
+                        .lineLimit(1)
                 }
             }
-            .frame(height: 12)
-        }
-    }
-
-    private func visibleMilestoneLabelIDs(width: CGFloat) -> Set<String> {
-        let minGap: CGFloat = 56
-        var accepted: [CGFloat] = []
-        var ids = Set<String>()
-        for m in vehicle.milestones {
-            let x = min(width - 22, max(22, width * m.t))
-            if accepted.allSatisfy({ abs($0 - x) >= minGap }) {
-                accepted.append(x)
-                ids.insert(m.id)
-            }
-        }
-        return ids
-    }
-
-    private func telemetryStat(_ label: String, _ value: String, align: HorizontalAlignment = .trailing) -> some View {
-        VStack(alignment: align, spacing: 1) {
-            Text(label)
-                .font(.system(size: 7.5, weight: .bold, design: .monospaced))
-                .foregroundStyle(.white.opacity(0.46))
-            Text(value)
-                .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
-                .foregroundStyle(.white)
-                .lineLimit(1)
         }
     }
 }

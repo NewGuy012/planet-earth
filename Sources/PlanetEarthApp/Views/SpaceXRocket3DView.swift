@@ -70,6 +70,7 @@ struct SpaceXRocket3DView: NSViewRepresentable {
     let selectedPartID: String?
     let isolatedPartID: String?
     let showAssembledLabels: Bool
+    let inspectorOpen: Bool
     let controller: RocketViewportController
     let onSelectPart: (String) -> Void
     let onToggleIsolate: (String) -> Void
@@ -90,7 +91,8 @@ struct SpaceXRocket3DView: NSViewRepresentable {
             explodeAmount: Float(explodeAmount),
             selectedPartID: selectedPartID,
             isolatedPartID: isolatedPartID,
-            showAssembledLabels: showAssembledLabels
+            showAssembledLabels: showAssembledLabels,
+            inspectorOpen: inspectorOpen
         )
         return view
     }
@@ -108,7 +110,8 @@ struct SpaceXRocket3DView: NSViewRepresentable {
             explodeAmount: Float(explodeAmount),
             selectedPartID: selectedPartID,
             isolatedPartID: isolatedPartID,
-            showAssembledLabels: showAssembledLabels
+            showAssembledLabels: showAssembledLabels,
+            inspectorOpen: inspectorOpen
         )
     }
 
@@ -156,7 +159,10 @@ final class InteractiveRocketSCNView: SCNView {
     private var activeFocusDist: Float = 6.5
     private var currentFocusBlend: Float = 0.0
     private var targetFocusBlend: Float = 0.0
-    private var showAssembledLabels: Bool = true
+    private var showAssembledLabels: Bool = false
+    private var inspectorOpen: Bool = true
+    private var currentInspectorShift: Float = 0.0
+    private var targetInspectorShift: Float = 1.0
     private var activeIsolatedTrackID: String?
     private var currentIsolate: Float = 0.0
     private var targetIsolate: Float = 0.0
@@ -249,10 +255,14 @@ final class InteractiveRocketSCNView: SCNView {
         explodeAmount: Float,
         selectedPartID: String?,
         isolatedPartID: String?,
-        showAssembledLabels: Bool
+        showAssembledLabels: Bool,
+        inspectorOpen: Bool
     ) {
         let labelsToggled = (self.showAssembledLabels != showAssembledLabels)
         self.showAssembledLabels = showAssembledLabels
+        let inspectorChanged = (self.inspectorOpen != inspectorOpen)
+        self.inspectorOpen = inspectorOpen
+        targetInspectorShift = (inspectorOpen && !scaleCompareMode) ? 1.0 : 0.0
 
         let needsRebuild = (loadedRocketID != rocket.id) || (loadedScaleMode != scaleCompareMode)
         if needsRebuild {
@@ -330,7 +340,7 @@ final class InteractiveRocketSCNView: SCNView {
         if labelsToggled {
             updateProjectedLabels()
         }
-        if needsRebuild || explodeChanged || isolateChanged || (selectedChanged && focusedPartID != nil) {
+        if needsRebuild || explodeChanged || isolateChanged || inspectorChanged || (selectedChanged && focusedPartID != nil) {
             kickAnimationLoop()
         }
     }
@@ -384,6 +394,8 @@ final class InteractiveRocketSCNView: SCNView {
             targetFocusY = 0.0
             currentIsolate = 0.0
             targetIsolate = 0.0
+            currentInspectorShift = inspectorOpen ? 1.0 : 0.0
+            targetInspectorShift = currentInspectorShift
             activeIsolatedTrackID = nil
         }
 
@@ -531,6 +543,7 @@ final class InteractiveRocketSCNView: SCNView {
             hoveredPartID = pid
             controller?.hoveredPartID = pid
             applySelectionHighlights()
+            updateProjectedLabels()
             if pid != nil { NSCursor.pointingHand.set() } else { NSCursor.arrow.set() }
         }
     }
@@ -540,6 +553,7 @@ final class InteractiveRocketSCNView: SCNView {
             hoveredPartID = nil
             controller?.hoveredPartID = nil
             applySelectionHighlights()
+            updateProjectedLabels()
         }
         NSCursor.arrow.set()
     }
@@ -656,6 +670,7 @@ final class InteractiveRocketSCNView: SCNView {
         currentExplode += (targetExplode - currentExplode) * morphSmooth
         currentIsolate += (targetIsolate - currentIsolate) * morphSmooth
         currentFocusBlend += (targetFocusBlend - currentFocusBlend) * camSmooth
+        currentInspectorShift += (targetInspectorShift - currentInspectorShift) * camSmooth
 
         if abs(targetExplode - currentExplode) < 0.0008 { currentExplode = targetExplode }
         if abs(targetIsolate - currentIsolate) < 0.0008 {
@@ -663,6 +678,7 @@ final class InteractiveRocketSCNView: SCNView {
             if targetIsolate == 0 { activeIsolatedTrackID = nil }
         }
         if abs(targetFocusBlend - currentFocusBlend) < 0.0008 { currentFocusBlend = targetFocusBlend }
+        if abs(targetInspectorShift - currentInspectorShift) < 0.001 { currentInspectorShift = targetInspectorShift }
 
         applyTransformsImmediately()
         updateProjectedLabels()
@@ -676,6 +692,7 @@ final class InteractiveRocketSCNView: SCNView {
             && abs(targetExplode - currentExplode) < 0.0006
             && abs(targetIsolate - currentIsolate) < 0.0006
             && abs(targetFocusBlend - currentFocusBlend) < 0.0006
+            && abs(targetInspectorShift - currentInspectorShift) < 0.001
 
         if settled {
             stopAnimationLoop()
@@ -717,7 +734,12 @@ final class InteractiveRocketSCNView: SCNView {
             floor.isHidden = floorAlpha < 0.02
         }
 
-        cameraPivot.position = SCNVector3(0, currentFocusY, 0)
+        // Shift camera pivot horizontally so rocket sits visually centered left of the floating glass inspector
+        let aspect = Float(max(0.8, bounds.width / max(1.0, bounds.height)))
+        let halfW = finalDist * tan(Float(17.0 * Double.pi / 180.0)) * aspect
+        let shiftFrac = Float(min(0.16, 158.0 / max(500.0, bounds.width)))
+        let shiftAmount = currentInspectorShift * (1.0 - iso * 0.5) * (2.0 * halfW * shiftFrac)
+        cameraPivot.position = SCNVector3(cos(currentYaw) * shiftAmount, currentFocusY, -sin(currentYaw) * shiftAmount)
         cameraPivot.eulerAngles = SCNVector3(-currentPitch, currentYaw, 0)
         cameraNode.position = SCNVector3(0, 0, finalDist)
 
@@ -807,81 +829,101 @@ final class InteractiveRocketSCNView: SCNView {
                     isAssembledCallout: false
                 ))
             }
-        } else if let built = builtScene, showAssembledLabels && currentExplode < 0.12 && currentIsolate < 0.15 && currentFocusBlend < 0.5 {
-            // Non-overlapping left/right technical callout pins with leader lines in assembled view
-            let axisProj = projectPoint(SCNVector3Zero)
-            let centerScreenX = (axisProj.z >= 0 && axisProj.z <= 1) ? CGFloat(axisProj.x) : (bounds.width * 0.5)
-            let minY: CGFloat = 52
-            let maxY: CGFloat = max(minY + 40, bounds.height - 84)
-            let minGap: CGFloat = 29
-
-            struct PendingCallout {
-                let id: String
-                let text: String
-                let anchor: CGPoint
-                let side: Int
-                var labelY: CGFloat
-            }
-
-            var leftGroup: [PendingCallout] = []
-            var rightGroup: [PendingCallout] = []
-
-            for part in built.parts where !part.rootNode.isHidden {
-                let worldAnchor = part.rootNode.simdConvertPosition(part.calloutAnchorOffset, to: nil)
-                let proj = projectPoint(SCNVector3(worldAnchor.x, worldAnchor.y, worldAnchor.z))
-                guard proj.z >= 0 && proj.z <= 1 else { continue }
-                let ay = isFlipped ? CGFloat(proj.y) : (bounds.height - CGFloat(proj.y))
-                let anchorPt = CGPoint(x: CGFloat(proj.x), y: ay)
-                let side = part.calloutSide.rawValue
-                let entry = PendingCallout(id: part.id, text: part.label, anchor: anchorPt, side: side, labelY: max(minY, min(maxY, ay)))
-                if side < 0 { leftGroup.append(entry) } else { rightGroup.append(entry) }
-            }
-
-            func resolveVerticalSpacing(_ group: inout [PendingCallout]) {
-                guard !group.isEmpty else { return }
-                group.sort { $0.labelY < $1.labelY }
-                // Top-down pass
-                for i in 1..<group.count {
-                    if group[i].labelY - group[i - 1].labelY < minGap {
-                        group[i].labelY = group[i - 1].labelY + minGap
+        } else if let built = builtScene, currentExplode < 0.12 && currentIsolate < 0.15 && currentFocusBlend < 0.5 {
+            if !showAssembledLabels {
+                // Clean unobstructed silhouette: show only a single minimal callout when hovering a component
+                if let hovID = hoveredPartID, let part = built.parts.first(where: { $0.id == hovID && !$0.rootNode.isHidden }) {
+                    let worldAnchor = part.rootNode.simdConvertPosition(part.calloutAnchorOffset, to: nil)
+                    let proj = projectPoint(SCNVector3(worldAnchor.x, worldAnchor.y, worldAnchor.z))
+                    if proj.z >= 0 && proj.z <= 1 {
+                        let ay = isFlipped ? CGFloat(proj.y) : (bounds.height - CGFloat(proj.y))
+                        let side = part.calloutSide.rawValue
+                        let offsetX: CGFloat = side < 0 ? -96 : 96
+                        next.append(ProjectedPartLabel(
+                            id: part.id,
+                            text: part.label,
+                            point: CGPoint(x: CGFloat(proj.x) + offsetX, y: max(68, min(bounds.height - 92, ay))),
+                            anchorPoint: CGPoint(x: CGFloat(proj.x), y: ay),
+                            side: side,
+                            isAssembledCallout: true
+                        ))
                     }
                 }
-                // Clamp bottom and bottom-up pass
-                if let last = group.last, last.labelY > maxY {
-                    group[group.count - 1].labelY = maxY
-                    for i in stride(from: group.count - 2, through: 0, by: -1) {
-                        if group[i + 1].labelY - group[i].labelY < minGap {
-                            group[i].labelY = max(minY, group[i + 1].labelY - minGap)
+            } else {
+                // Non-overlapping left/right technical callout pins with leader lines when toggled on
+                let axisProj = projectPoint(SCNVector3Zero)
+                let centerScreenX = (axisProj.z >= 0 && axisProj.z <= 1) ? CGFloat(axisProj.x) : (bounds.width * 0.5)
+                let minY: CGFloat = 80
+                let maxY: CGFloat = max(minY + 40, bounds.height - 96)
+                let minGap: CGFloat = 29
+
+                struct PendingCallout {
+                    let id: String
+                    let text: String
+                    let anchor: CGPoint
+                    let side: Int
+                    var labelY: CGFloat
+                }
+
+                var leftGroup: [PendingCallout] = []
+                var rightGroup: [PendingCallout] = []
+
+                for part in built.parts where !part.rootNode.isHidden {
+                    let worldAnchor = part.rootNode.simdConvertPosition(part.calloutAnchorOffset, to: nil)
+                    let proj = projectPoint(SCNVector3(worldAnchor.x, worldAnchor.y, worldAnchor.z))
+                    guard proj.z >= 0 && proj.z <= 1 else { continue }
+                    let ay = isFlipped ? CGFloat(proj.y) : (bounds.height - CGFloat(proj.y))
+                    let anchorPt = CGPoint(x: CGFloat(proj.x), y: ay)
+                    let side = part.calloutSide.rawValue
+                    let entry = PendingCallout(id: part.id, text: part.label, anchor: anchorPt, side: side, labelY: max(minY, min(maxY, ay)))
+                    if side < 0 { leftGroup.append(entry) } else { rightGroup.append(entry) }
+                }
+
+                func resolveVerticalSpacing(_ group: inout [PendingCallout]) {
+                    guard !group.isEmpty else { return }
+                    group.sort { $0.labelY < $1.labelY }
+                    for i in 1..<group.count {
+                        if group[i].labelY - group[i - 1].labelY < minGap {
+                            group[i].labelY = group[i - 1].labelY + minGap
+                        }
+                    }
+                    if let last = group.last, last.labelY > maxY {
+                        group[group.count - 1].labelY = maxY
+                        for i in stride(from: group.count - 2, through: 0, by: -1) {
+                            if group[i + 1].labelY - group[i].labelY < minGap {
+                                group[i].labelY = max(minY, group[i + 1].labelY - minGap)
+                            }
                         }
                     }
                 }
-            }
 
-            resolveVerticalSpacing(&leftGroup)
-            resolveVerticalSpacing(&rightGroup)
+                resolveVerticalSpacing(&leftGroup)
+                resolveVerticalSpacing(&rightGroup)
 
-            let leftX = max(84, min(bounds.width * 0.28, centerScreenX - 120))
-            let rightX = min(bounds.width - 84, max(bounds.width * 0.72, centerScreenX + 120))
+                let leftX = max(86, min(bounds.width * 0.24, centerScreenX - 135))
+                let rightLimit = inspectorOpen ? (bounds.width - 332) : (bounds.width - 86)
+                let rightX = min(rightLimit, max(centerScreenX + 135, centerScreenX + 135))
 
-            for c in leftGroup {
-                next.append(ProjectedPartLabel(
-                    id: c.id,
-                    text: c.text,
-                    point: CGPoint(x: leftX, y: c.labelY),
-                    anchorPoint: c.anchor,
-                    side: -1,
-                    isAssembledCallout: true
-                ))
-            }
-            for c in rightGroup {
-                next.append(ProjectedPartLabel(
-                    id: c.id,
-                    text: c.text,
-                    point: CGPoint(x: rightX, y: c.labelY),
-                    anchorPoint: c.anchor,
-                    side: 1,
-                    isAssembledCallout: true
-                ))
+                for c in leftGroup {
+                    next.append(ProjectedPartLabel(
+                        id: c.id,
+                        text: c.text,
+                        point: CGPoint(x: leftX, y: c.labelY),
+                        anchorPoint: c.anchor,
+                        side: -1,
+                        isAssembledCallout: true
+                    ))
+                }
+                for c in rightGroup {
+                    next.append(ProjectedPartLabel(
+                        id: c.id,
+                        text: c.text,
+                        point: CGPoint(x: rightX, y: c.labelY),
+                        anchorPoint: c.anchor,
+                        side: 1,
+                        isAssembledCallout: true
+                    ))
+                }
             }
         }
 
