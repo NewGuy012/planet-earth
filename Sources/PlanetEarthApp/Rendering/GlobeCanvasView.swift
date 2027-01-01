@@ -79,6 +79,7 @@ final class InteractiveMTKView: MTKView {
 
 struct GlobeCanvasView: NSViewRepresentable {
     let renderer: GlobeRenderer
+    var isPaused: Bool = false
     let onHover: (CGPoint?, CGSize) -> Void
     let onClick: (CGPoint, CGSize, Int) -> Void
 
@@ -88,7 +89,7 @@ struct GlobeCanvasView: NSViewRepresentable {
         view.depthStencilPixelFormat = .depth32Float
         view.clearColor = MTLClearColor(red: 0.014, green: 0.019, blue: 0.038, alpha: 1.0)
         view.preferredFramesPerSecond = 120
-        view.isPaused = false
+        view.isPaused = isPaused
         view.enableSetNeedsDisplay = false
         view.delegate = renderer
 
@@ -112,5 +113,9 @@ struct GlobeCanvasView: NSViewRepresentable {
         return view
     }
 
-    func updateNSView(_ nsView: InteractiveMTKView, context: Context) {}
+    func updateNSView(_ nsView: InteractiveMTKView, context: Context) {
+        if nsView.isPaused != isPaused {
+            nsView.isPaused = isPaused
+        }
+    }
 }

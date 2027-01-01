@@ -31,6 +31,18 @@ final class FlightViewportController {
         activeView?.syncPlaybackState()
     }
 
+    func setPlaying(_ playing: Bool) {
+        isPlaying = playing
+        if playing {
+            activeView?.syncPlaybackState()
+        }
+    }
+
+    func stop() {
+        isPlaying = false
+        activeView?.stopLoop()
+    }
+
     func scrub(to value: Double) {
         let clamped = max(0.0, min(1.0, value))
         progress = clamped

@@ -53,6 +53,7 @@ public final class AtlasViewModel {
     public var spaceXTab: SpaceXPanelTab = .flightProfile
     public var activeSpaceXMission: SpaceXMission = SpaceXCatalog.missions[0]
     public var activeSpaceXRocket: SpaceXRocket = SpaceXCatalog.rocket(id: .starship)
+    public var activeSpaceXFlightVehicle: SpaceXFlightVehicle = .starship
     public var isSolarPlaying: Bool = false
     private var solarPlayTask: Task<Void, Never>?
     private var weatherTask: Task<Void, Never>?
@@ -798,6 +799,7 @@ public final class AtlasViewModel {
         if let rid = rocketID {
             let r = SpaceXCatalog.rocket(id: rid)
             activeSpaceXRocket = r
+            activeSpaceXFlightVehicle = SpaceXFlightVehicle.from(rocketID: rid)
             if missionID == nil {
                 selectSpaceXMission(SpaceXCatalog.mission(id: r.linkedMissionID), updateRocket: false)
             }
@@ -806,10 +808,21 @@ public final class AtlasViewModel {
         syncOverlays()
     }
 
+    public func selectSpaceXFlightVehicle(_ vehicle: SpaceXFlightVehicle) {
+        activeSpaceXFlightVehicle = vehicle
+        activeSpaceXRocket = SpaceXCatalog.rocket(id: vehicle.linkedRocketID)
+        selectSpaceXMission(SpaceXCatalog.mission(id: vehicle.linkedMissionID), updateRocket: false)
+    }
+
     public func selectSpaceXMission(_ mission: SpaceXMission, updateRocket: Bool = false) {
         activeSpaceXMission = mission
         if updateRocket {
             activeSpaceXRocket = SpaceXCatalog.rocket(id: mission.linkedRocketID)
+            activeSpaceXFlightVehicle = SpaceXFlightVehicle.from(rocketID: mission.linkedRocketID)
+        } else if mission.isMarsEDL {
+            activeSpaceXFlightVehicle = .starshipMars
+        } else if activeSpaceXFlightVehicle == .starshipMars {
+            activeSpaceXFlightVehicle = .starship
         }
         renderer.activeSpaceXMission = mission
         overlays.spaceXEasterEgg = true
@@ -823,7 +836,11 @@ public final class AtlasViewModel {
     public func cycleSpaceXRocket(delta: Int) {
         let all = SpaceXCatalog.rockets
         guard let idx = all.firstIndex(of: activeSpaceXRocket) else { return }
-        activeSpaceXRocket = all[(idx + delta + all.count) % all.count]
+        let next = all[(idx + delta + all.count) % all.count]
+        activeSpaceXRocket = next
+        if next.id == .starship || next.id == .falcon9 || next.id == .falconHeavy || next.id == .starshipMars {
+            activeSpaceXFlightVehicle = SpaceXFlightVehicle.from(rocketID: next.id)
+        }
     }
 
     // MARK: - Live Weather Sync

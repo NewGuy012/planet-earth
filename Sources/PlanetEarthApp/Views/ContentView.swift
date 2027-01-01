@@ -31,6 +31,7 @@ struct ContentView: View {
             // Full-bleed edge-to-edge Metal space & globe canvas
             GlobeCanvasView(
                 renderer: vm.renderer,
+                isPaused: vm.showSpaceX,
                 onHover: { pt, size in vm.handleHover(at: pt, viewSize: size) },
                 onClick: { pt, size, clicks in vm.handleClick(at: pt, viewSize: size, clickCount: clicks) }
             )
