@@ -40,10 +40,6 @@ public enum SpaceXFlightVehicle: String, CaseIterable, Identifiable, Sendable {
 
     public var isMarsEDL: Bool { self == .starshipMars }
 
-    public var isMethalox: Bool {
-        self == .starship || self == .starshipMars
-    }
-
     public var linkedRocketID: SpaceXRocketID {
         switch self {
         case .starship: .starship
@@ -66,24 +62,6 @@ public enum SpaceXFlightVehicle: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    public var peakAltitudeKm: Double {
-        switch self {
-        case .starship: 215
-        case .falcon9: 210
-        case .falconHeavy: 220
-        case .starshipMars: 125
-        }
-    }
-
-    public var peakVelocityKmh: Double {
-        switch self {
-        case .starship: 27_400
-        case .falcon9: 27_100
-        case .falconHeavy: 28_200
-        case .starshipMars: 27_000
-        }
-    }
-
     public var loopCycleSeconds: Double { 28.0 }
     public var touchdownHoldSeconds: Double { 2.5 }
 
@@ -99,50 +77,50 @@ public enum SpaceXFlightVehicle: String, CaseIterable, Identifiable, Sendable {
     }
 
     private static let starshipMilestones: [SpaceXFlightMilestone] = [
-        SpaceXFlightMilestone(id: "ss-liftoff", t: 0.00, tickLabel: "LIFTOFF", calloutLabel: "33-RAPTOR LIFTOFF", anchor: SIMD2(0.155, 0.80), elbow: SIMD2(0.24, 0.80), alignRight: false, branch: .ascent),
-        SpaceXFlightMilestone(id: "ss-ascent", t: 0.14, tickLabel: "MAX-Q", calloutLabel: "GRAVITY TURN · MAX-Q", anchor: SIMD2(0.255, 0.52), elbow: SIMD2(0.33, 0.52), alignRight: false, branch: .ascent),
-        SpaceXFlightMilestone(id: "ss-hotstage", t: 0.30, tickLabel: "HOT-STAGE", calloutLabel: "HOT-STAGE SEPARATION", anchor: SIMD2(0.450, 0.39), elbow: SIMD2(0.36, 0.30), alignRight: true, branch: .ascent),
-        SpaceXFlightMilestone(id: "ss-flip", t: 0.41, tickLabel: "FLIP", calloutLabel: "BOOSTER FLIP & RCS", anchor: SIMD2(0.620, 0.25), elbow: SIMD2(0.71, 0.21), alignRight: false, branch: .booster),
-        SpaceXFlightMilestone(id: "ss-boostback", t: 0.49, tickLabel: "BOOSTBACK", calloutLabel: "13-RAPTOR BOOSTBACK", anchor: SIMD2(0.650, 0.11), elbow: SIMD2(0.74, 0.10), alignRight: false, branch: .booster),
-        SpaceXFlightMilestone(id: "ss-gridfins", t: 0.59, tickLabel: "FINS", calloutLabel: "GRID FIN GUIDANCE", anchor: SIMD2(0.515, 0.18), elbow: SIMD2(0.41, 0.14), alignRight: true, branch: .booster),
-        SpaceXFlightMilestone(id: "ss-entry", t: 0.69, tickLabel: "ENTRY", calloutLabel: "ENTRY BURN", anchor: SIMD2(0.465, 0.53), elbow: SIMD2(0.59, 0.53), alignRight: false, branch: .booster),
-        SpaceXFlightMilestone(id: "ss-landing", t: 0.86, tickLabel: "BURN", calloutLabel: "LANDING BURN", anchor: SIMD2(0.470, 0.74), elbow: SIMD2(0.59, 0.74), alignRight: false, branch: .booster),
-        SpaceXFlightMilestone(id: "ss-catch", t: 0.96, tickLabel: "CATCH", calloutLabel: "MECHAZILLA CATCH", anchor: SIMD2(0.505, 0.88), elbow: SIMD2(0.61, 0.88), alignRight: false, branch: .booster)
+        SpaceXFlightMilestone(id: "ss-liftoff", t: 0.00, tickLabel: "LIFTOFF", calloutLabel: "33-RAPTOR LIFTOFF", anchor: SIMD2(0.155, 0.80), elbow: SIMD2(0.24, 0.80), alignRight: false),
+        SpaceXFlightMilestone(id: "ss-ascent", t: 0.14, tickLabel: "MAX-Q", calloutLabel: "GRAVITY TURN · MAX-Q", anchor: SIMD2(0.255, 0.52), elbow: SIMD2(0.33, 0.52), alignRight: false),
+        SpaceXFlightMilestone(id: "ss-hotstage", t: 0.30, tickLabel: "HOT-STAGE", calloutLabel: "HOT-STAGE SEPARATION", anchor: SIMD2(0.450, 0.39), elbow: SIMD2(0.36, 0.30), alignRight: true),
+        SpaceXFlightMilestone(id: "ss-flip", t: 0.41, tickLabel: "FLIP", calloutLabel: "BOOSTER FLIP & RCS", anchor: SIMD2(0.620, 0.25), elbow: SIMD2(0.71, 0.21), alignRight: false),
+        SpaceXFlightMilestone(id: "ss-boostback", t: 0.49, tickLabel: "BOOSTBACK", calloutLabel: "13-RAPTOR BOOSTBACK", anchor: SIMD2(0.650, 0.11), elbow: SIMD2(0.74, 0.10), alignRight: false),
+        SpaceXFlightMilestone(id: "ss-gridfins", t: 0.59, tickLabel: "FINS", calloutLabel: "GRID FIN GUIDANCE", anchor: SIMD2(0.515, 0.18), elbow: SIMD2(0.41, 0.14), alignRight: true),
+        SpaceXFlightMilestone(id: "ss-entry", t: 0.69, tickLabel: "ENTRY", calloutLabel: "ENTRY BURN", anchor: SIMD2(0.465, 0.53), elbow: SIMD2(0.59, 0.53), alignRight: false),
+        SpaceXFlightMilestone(id: "ss-landing", t: 0.86, tickLabel: "BURN", calloutLabel: "LANDING BURN", anchor: SIMD2(0.470, 0.74), elbow: SIMD2(0.59, 0.74), alignRight: false),
+        SpaceXFlightMilestone(id: "ss-catch", t: 0.96, tickLabel: "CATCH", calloutLabel: "MECHAZILLA CATCH", anchor: SIMD2(0.505, 0.88), elbow: SIMD2(0.61, 0.88), alignRight: false)
     ]
 
     private static let falcon9Milestones: [SpaceXFlightMilestone] = [
-        SpaceXFlightMilestone(id: "f9-liftoff", t: 0.00, tickLabel: "LIFTOFF", calloutLabel: "9-MERLIN LIFTOFF", anchor: SIMD2(0.155, 0.80), elbow: SIMD2(0.24, 0.80), alignRight: false, branch: .ascent),
-        SpaceXFlightMilestone(id: "f9-ascent", t: 0.14, tickLabel: "MAX-Q", calloutLabel: "SUPERSONIC ASCENT", anchor: SIMD2(0.255, 0.52), elbow: SIMD2(0.33, 0.52), alignRight: false, branch: .ascent),
-        SpaceXFlightMilestone(id: "f9-meco", t: 0.30, tickLabel: "STAGE SEP", calloutLabel: "MECO & STAGE SEP", anchor: SIMD2(0.450, 0.39), elbow: SIMD2(0.36, 0.30), alignRight: true, branch: .ascent),
-        SpaceXFlightMilestone(id: "f9-flip", t: 0.40, tickLabel: "FLIP", calloutLabel: "COLD-GAS FLIP", anchor: SIMD2(0.620, 0.25), elbow: SIMD2(0.71, 0.20), alignRight: false, branch: .booster),
-        SpaceXFlightMilestone(id: "f9-fairing", t: 0.46, tickLabel: "FAIRING", calloutLabel: "FAIRING SEPARATION", anchor: SIMD2(0.715, 0.28), elbow: SIMD2(0.74, 0.37), alignRight: false, branch: .upperStage),
-        SpaceXFlightMilestone(id: "f9-boostback", t: 0.50, tickLabel: "BOOSTBACK", calloutLabel: "BOOSTBACK BURN", anchor: SIMD2(0.650, 0.11), elbow: SIMD2(0.74, 0.10), alignRight: false, branch: .booster),
-        SpaceXFlightMilestone(id: "f9-gridfins", t: 0.58, tickLabel: "FINS", calloutLabel: "GRID FINS DEPLOY", anchor: SIMD2(0.515, 0.18), elbow: SIMD2(0.41, 0.14), alignRight: true, branch: .booster),
-        SpaceXFlightMilestone(id: "f9-entry", t: 0.69, tickLabel: "ENTRY", calloutLabel: "ENTRY BURN", anchor: SIMD2(0.465, 0.53), elbow: SIMD2(0.59, 0.53), alignRight: false, branch: .booster),
-        SpaceXFlightMilestone(id: "f9-landing", t: 0.86, tickLabel: "LEGS", calloutLabel: "LANDING BURN & LEGS", anchor: SIMD2(0.470, 0.74), elbow: SIMD2(0.59, 0.74), alignRight: false, branch: .booster),
-        SpaceXFlightMilestone(id: "f9-lz1", t: 0.96, tickLabel: "LZ-1", calloutLabel: "LZ-1 TOUCHDOWN", anchor: SIMD2(0.505, 0.88), elbow: SIMD2(0.61, 0.88), alignRight: false, branch: .booster)
+        SpaceXFlightMilestone(id: "f9-liftoff", t: 0.00, tickLabel: "LIFTOFF", calloutLabel: "9-MERLIN LIFTOFF", anchor: SIMD2(0.155, 0.80), elbow: SIMD2(0.24, 0.80), alignRight: false),
+        SpaceXFlightMilestone(id: "f9-ascent", t: 0.14, tickLabel: "MAX-Q", calloutLabel: "SUPERSONIC ASCENT", anchor: SIMD2(0.255, 0.52), elbow: SIMD2(0.33, 0.52), alignRight: false),
+        SpaceXFlightMilestone(id: "f9-meco", t: 0.30, tickLabel: "STAGE SEP", calloutLabel: "MECO & STAGE SEP", anchor: SIMD2(0.450, 0.39), elbow: SIMD2(0.36, 0.30), alignRight: true),
+        SpaceXFlightMilestone(id: "f9-flip", t: 0.40, tickLabel: "FLIP", calloutLabel: "COLD-GAS FLIP", anchor: SIMD2(0.620, 0.25), elbow: SIMD2(0.71, 0.20), alignRight: false),
+        SpaceXFlightMilestone(id: "f9-fairing", t: 0.46, tickLabel: "FAIRING", calloutLabel: "FAIRING SEPARATION", anchor: SIMD2(0.715, 0.28), elbow: SIMD2(0.74, 0.37), alignRight: false),
+        SpaceXFlightMilestone(id: "f9-boostback", t: 0.50, tickLabel: "BOOSTBACK", calloutLabel: "BOOSTBACK BURN", anchor: SIMD2(0.650, 0.11), elbow: SIMD2(0.74, 0.10), alignRight: false),
+        SpaceXFlightMilestone(id: "f9-gridfins", t: 0.58, tickLabel: "FINS", calloutLabel: "GRID FINS DEPLOY", anchor: SIMD2(0.515, 0.18), elbow: SIMD2(0.41, 0.14), alignRight: true),
+        SpaceXFlightMilestone(id: "f9-entry", t: 0.69, tickLabel: "ENTRY", calloutLabel: "ENTRY BURN", anchor: SIMD2(0.465, 0.53), elbow: SIMD2(0.59, 0.53), alignRight: false),
+        SpaceXFlightMilestone(id: "f9-landing", t: 0.86, tickLabel: "LEGS", calloutLabel: "LANDING BURN & LEGS", anchor: SIMD2(0.470, 0.74), elbow: SIMD2(0.59, 0.74), alignRight: false),
+        SpaceXFlightMilestone(id: "f9-lz1", t: 0.96, tickLabel: "LZ-1", calloutLabel: "LZ-1 TOUCHDOWN", anchor: SIMD2(0.505, 0.88), elbow: SIMD2(0.61, 0.88), alignRight: false)
     ]
 
     private static let falconHeavyMilestones: [SpaceXFlightMilestone] = [
-        SpaceXFlightMilestone(id: "fh-liftoff", t: 0.00, tickLabel: "LIFTOFF", calloutLabel: "27-MERLIN LIFTOFF", anchor: SIMD2(0.155, 0.80), elbow: SIMD2(0.24, 0.80), alignRight: false, branch: .ascent),
-        SpaceXFlightMilestone(id: "fh-ascent", t: 0.15, tickLabel: "MAX-Q", calloutLabel: "TRIPLE-CORE ASCENT", anchor: SIMD2(0.255, 0.52), elbow: SIMD2(0.33, 0.52), alignRight: false, branch: .ascent),
-        SpaceXFlightMilestone(id: "fh-beco", t: 0.28, tickLabel: "BECO", calloutLabel: "TWIN BOOSTER SEP", anchor: SIMD2(0.450, 0.39), elbow: SIMD2(0.36, 0.30), alignRight: true, branch: .ascent),
-        SpaceXFlightMilestone(id: "fh-flip", t: 0.40, tickLabel: "TANDEM", calloutLabel: "TANDEM FLIP & RCS", anchor: SIMD2(0.620, 0.25), elbow: SIMD2(0.71, 0.20), alignRight: false, branch: .booster),
-        SpaceXFlightMilestone(id: "fh-fairing", t: 0.46, tickLabel: "FAIRING", calloutLabel: "CORE & FAIRING SEP", anchor: SIMD2(0.715, 0.28), elbow: SIMD2(0.74, 0.37), alignRight: false, branch: .upperStage),
-        SpaceXFlightMilestone(id: "fh-boostback", t: 0.50, tickLabel: "BOOSTBACK", calloutLabel: "DUAL BOOSTBACK BURN", anchor: SIMD2(0.650, 0.11), elbow: SIMD2(0.74, 0.10), alignRight: false, branch: .booster),
-        SpaceXFlightMilestone(id: "fh-entry", t: 0.69, tickLabel: "ENTRY", calloutLabel: "SYNCHRONIZED ENTRY", anchor: SIMD2(0.465, 0.53), elbow: SIMD2(0.59, 0.53), alignRight: false, branch: .booster),
-        SpaceXFlightMilestone(id: "fh-landing", t: 0.86, tickLabel: "BURN", calloutLabel: "DUAL LANDING BURN", anchor: SIMD2(0.470, 0.74), elbow: SIMD2(0.59, 0.74), alignRight: false, branch: .booster),
-        SpaceXFlightMilestone(id: "fh-touchdown", t: 0.96, tickLabel: "LZ-1/2", calloutLabel: "DUAL LZ-1 / LZ-2", anchor: SIMD2(0.505, 0.88), elbow: SIMD2(0.61, 0.88), alignRight: false, branch: .booster)
+        SpaceXFlightMilestone(id: "fh-liftoff", t: 0.00, tickLabel: "LIFTOFF", calloutLabel: "27-MERLIN LIFTOFF", anchor: SIMD2(0.155, 0.80), elbow: SIMD2(0.24, 0.80), alignRight: false),
+        SpaceXFlightMilestone(id: "fh-ascent", t: 0.15, tickLabel: "MAX-Q", calloutLabel: "TRIPLE-CORE ASCENT", anchor: SIMD2(0.255, 0.52), elbow: SIMD2(0.33, 0.52), alignRight: false),
+        SpaceXFlightMilestone(id: "fh-beco", t: 0.28, tickLabel: "BECO", calloutLabel: "TWIN BOOSTER SEP", anchor: SIMD2(0.450, 0.39), elbow: SIMD2(0.36, 0.30), alignRight: true),
+        SpaceXFlightMilestone(id: "fh-flip", t: 0.40, tickLabel: "TANDEM", calloutLabel: "TANDEM FLIP & RCS", anchor: SIMD2(0.620, 0.25), elbow: SIMD2(0.71, 0.20), alignRight: false),
+        SpaceXFlightMilestone(id: "fh-fairing", t: 0.46, tickLabel: "FAIRING", calloutLabel: "CORE & FAIRING SEP", anchor: SIMD2(0.715, 0.28), elbow: SIMD2(0.74, 0.37), alignRight: false),
+        SpaceXFlightMilestone(id: "fh-boostback", t: 0.50, tickLabel: "BOOSTBACK", calloutLabel: "DUAL BOOSTBACK BURN", anchor: SIMD2(0.650, 0.11), elbow: SIMD2(0.74, 0.10), alignRight: false),
+        SpaceXFlightMilestone(id: "fh-entry", t: 0.69, tickLabel: "ENTRY", calloutLabel: "SYNCHRONIZED ENTRY", anchor: SIMD2(0.465, 0.53), elbow: SIMD2(0.59, 0.53), alignRight: false),
+        SpaceXFlightMilestone(id: "fh-landing", t: 0.86, tickLabel: "BURN", calloutLabel: "DUAL LANDING BURN", anchor: SIMD2(0.470, 0.74), elbow: SIMD2(0.59, 0.74), alignRight: false),
+        SpaceXFlightMilestone(id: "fh-touchdown", t: 0.96, tickLabel: "LZ-1/2", calloutLabel: "DUAL LZ-1 / LZ-2", anchor: SIMD2(0.505, 0.88), elbow: SIMD2(0.61, 0.88), alignRight: false)
     ]
 
     private static let starshipMarsMilestones: [SpaceXFlightMilestone] = [
-        SpaceXFlightMilestone(id: "sm-refuel", t: 0.00, tickLabel: "REFUEL", calloutLabel: "ORBITAL REFUEL", anchor: SIMD2(0.20, 0.16), elbow: SIMD2(0.28, 0.10), alignRight: false, branch: .mars),
-        SpaceXFlightMilestone(id: "sm-tmi", t: 0.20, tickLabel: "TMI", calloutLabel: "TRANS-MARS INJECTION", anchor: SIMD2(0.35, 0.22), elbow: SIMD2(0.45, 0.18), alignRight: false, branch: .mars),
-        SpaceXFlightMilestone(id: "sm-entry", t: 0.42, tickLabel: "ENTRY", calloutLabel: "MARS ENTRY · 7.5 KM/S", anchor: SIMD2(0.53, 0.43), elbow: SIMD2(0.63, 0.36), alignRight: false, branch: .mars),
-        SpaceXFlightMilestone(id: "sm-belly", t: 0.62, tickLabel: "BELLY-FLOP", calloutLabel: "AERODYNAMIC DESCENT", anchor: SIMD2(0.67, 0.60), elbow: SIMD2(0.54, 0.61), alignRight: true, branch: .mars),
-        SpaceXFlightMilestone(id: "sm-flip", t: 0.78, tickLabel: "FLIP", calloutLabel: "SUPERSONIC FLIP", anchor: SIMD2(0.74, 0.71), elbow: SIMD2(0.62, 0.71), alignRight: true, branch: .mars),
-        SpaceXFlightMilestone(id: "sm-burn", t: 0.88, tickLabel: "BURN", calloutLabel: "LANDING BURN & LEGS", anchor: SIMD2(0.75, 0.79), elbow: SIMD2(0.62, 0.79), alignRight: true, branch: .mars),
-        SpaceXFlightMilestone(id: "sm-touchdown", t: 0.96, tickLabel: "LANDING", calloutLabel: "ARCADIA TOUCHDOWN", anchor: SIMD2(0.71, 0.88), elbow: SIMD2(0.59, 0.88), alignRight: true, branch: .mars)
+        SpaceXFlightMilestone(id: "sm-refuel", t: 0.00, tickLabel: "REFUEL", calloutLabel: "ORBITAL REFUEL", anchor: SIMD2(0.20, 0.16), elbow: SIMD2(0.28, 0.10), alignRight: false),
+        SpaceXFlightMilestone(id: "sm-tmi", t: 0.20, tickLabel: "TMI", calloutLabel: "TRANS-MARS INJECTION", anchor: SIMD2(0.35, 0.22), elbow: SIMD2(0.45, 0.18), alignRight: false),
+        SpaceXFlightMilestone(id: "sm-entry", t: 0.42, tickLabel: "ENTRY", calloutLabel: "MARS ENTRY · 7.5 KM/S", anchor: SIMD2(0.53, 0.43), elbow: SIMD2(0.63, 0.36), alignRight: false),
+        SpaceXFlightMilestone(id: "sm-belly", t: 0.62, tickLabel: "BELLY-FLOP", calloutLabel: "AERODYNAMIC DESCENT", anchor: SIMD2(0.67, 0.60), elbow: SIMD2(0.54, 0.61), alignRight: true),
+        SpaceXFlightMilestone(id: "sm-flip", t: 0.78, tickLabel: "FLIP", calloutLabel: "SUPERSONIC FLIP", anchor: SIMD2(0.74, 0.71), elbow: SIMD2(0.62, 0.71), alignRight: true),
+        SpaceXFlightMilestone(id: "sm-burn", t: 0.88, tickLabel: "BURN", calloutLabel: "LANDING BURN & LEGS", anchor: SIMD2(0.75, 0.79), elbow: SIMD2(0.62, 0.79), alignRight: true),
+        SpaceXFlightMilestone(id: "sm-touchdown", t: 0.96, tickLabel: "LANDING", calloutLabel: "ARCADIA TOUCHDOWN", anchor: SIMD2(0.71, 0.88), elbow: SIMD2(0.59, 0.88), alignRight: true)
     ]
 
     public var milestones: [SpaceXFlightMilestone] {
@@ -172,13 +150,6 @@ public enum SpaceXCameraMode: String, CaseIterable, Identifiable, Sendable {
     public var id: String { rawValue }
 }
 
-public enum SpaceXTrajectoryBranch: Sendable {
-    case ascent
-    case upperStage
-    case booster
-    case mars
-}
-
 public struct SpaceXFlightMilestone: Identifiable, Hashable, Sendable {
     public let id: String
     public let t: Double
@@ -187,7 +158,6 @@ public struct SpaceXFlightMilestone: Identifiable, Hashable, Sendable {
     public let anchor: SIMD2<Double>
     public let elbow: SIMD2<Double>
     public let alignRight: Bool
-    public let branch: SpaceXTrajectoryBranch
 }
 
 public struct SpaceXStageTransform: Sendable {

@@ -2,7 +2,6 @@ import Foundation
 
 public struct Country: Codable, Identifiable, Hashable, Sendable {
     public let id: UInt8
-    public let isoA2: String
     public let isoA3: String
     public let name: String
     public let officialName: String
@@ -20,7 +19,6 @@ public struct Country: Codable, Identifiable, Hashable, Sendable {
     public let currency: String
     public let timezoneIdentifier: String
     public let flagEmoji: String
-    public let landlocked: Bool
     public let summary: String
     public let clues: [String]
     public let isMicrostate: Bool

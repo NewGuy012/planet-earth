@@ -40,10 +40,6 @@ public struct SpaceMission: Identifiable, Hashable, Sendable {
     public let orbitSpec: MissionOrbitSpec
     public let showInOrrery: Bool
 
-    public var keyInstruments: String {
-        instruments.map(\.name).joined(separator: " · ")
-    }
-
     public var surfaceCoord: GeoPoint? {
         if case .surface(let pt) = orbitSpec { return pt }
         return nil

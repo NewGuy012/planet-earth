@@ -447,59 +447,7 @@ struct SolarSystemPickerPopover: View {
                 .padding(.vertical, 4)
 
             ForEach(SolarSystemCatalog.primaryBodies) { body in
-                let isSelected = !vm.isSolarSystemView && vm.activeBody.id == body.id
-                let moons = SolarSystemCatalog.moons(of: body.id)
-                VStack(alignment: .leading, spacing: 4) {
-                    Button {
-                        vm.switchBody(body)
-                        isPresented = false
-                    } label: {
-                        HStack(spacing: 8) {
-                            Circle()
-                                .fill(Color(rgb: body.accentTint))
-                                .frame(width: 9, height: 9)
-                            Text(body.name)
-                                .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
-                            Spacer()
-                            if isSelected {
-                                Image(systemName: "checkmark")
-                                    .font(.system(size: 10, weight: .bold))
-                                    .foregroundStyle(.cyan)
-                            } else if body.isStar {
-                                Image(systemName: "sun.max.fill")
-                                    .font(.system(size: 10))
-                                    .foregroundStyle(.orange.opacity(0.8))
-                            }
-                        }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 5)
-                        .background(isSelected ? Color.white.opacity(0.12) : Color.clear, in: RoundedRectangle(cornerRadius: 8))
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-
-                    if !moons.isEmpty {
-                        HStack(spacing: 4) {
-                            ForEach(moons) { moon in
-                                let moonSel = !vm.isSolarSystemView && vm.activeBody.id == moon.id
-                                Button {
-                                    vm.switchBody(moon)
-                                    isPresented = false
-                                } label: {
-                                    Text(moon.name)
-                                        .font(.system(size: 9.5, weight: moonSel ? .semibold : .medium))
-                                        .padding(.horizontal, 6)
-                                        .padding(.vertical, 2.5)
-                                        .background(moonSel ? Color.cyan.opacity(0.28) : Color.white.opacity(0.07), in: Capsule())
-                                        .foregroundStyle(moonSel ? .cyan : .secondary)
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                        .padding(.leading, 22)
-                        .padding(.bottom, 2)
-                    }
-                }
+                bodyRow(body)
             }
 
             if vm.progress.plutoUnlocked {
@@ -510,59 +458,68 @@ struct SolarSystemPickerPopover: View {
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 8)
                 ForEach(SolarSystemCatalog.dwarfPlanets) { body in
-                    let isSelected = !vm.isSolarSystemView && vm.activeBody.id == body.id
-                    let moons = SolarSystemCatalog.moons(of: body.id)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Button {
-                            vm.switchBody(body)
-                            isPresented = false
-                        } label: {
-                            HStack(spacing: 8) {
-                                Circle()
-                                    .fill(Color(rgb: body.accentTint))
-                                    .frame(width: 9, height: 9)
-                                Text(body.name)
-                                    .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
-                                Spacer()
-                                if isSelected {
-                                    Image(systemName: "checkmark")
-                                        .font(.system(size: 10, weight: .bold))
-                                        .foregroundStyle(.cyan)
-                                }
-                            }
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 5)
-                            .background(isSelected ? Color.white.opacity(0.12) : Color.clear, in: RoundedRectangle(cornerRadius: 8))
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-
-                        if !moons.isEmpty {
-                            HStack(spacing: 4) {
-                                ForEach(moons) { moon in
-                                    let moonSel = !vm.isSolarSystemView && vm.activeBody.id == moon.id
-                                    Button {
-                                        vm.switchBody(moon)
-                                        isPresented = false
-                                    } label: {
-                                        Text(moon.name)
-                                            .font(.system(size: 9.5, weight: moonSel ? .semibold : .medium))
-                                            .padding(.horizontal, 6)
-                                            .padding(.vertical, 2.5)
-                                            .background(moonSel ? Color.cyan.opacity(0.28) : Color.white.opacity(0.07), in: Capsule())
-                                            .foregroundStyle(moonSel ? .cyan : .secondary)
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                            }
-                            .padding(.leading, 22)
-                        }
-                    }
+                    bodyRow(body)
                 }
             }
         }
         .padding(10)
         .frame(width: 310)
+    }
+
+    private func bodyRow(_ body: PlanetaryBody) -> some View {
+        let isSelected = !vm.isSolarSystemView && vm.activeBody.id == body.id
+        let moons = SolarSystemCatalog.moons(of: body.id)
+        return VStack(alignment: .leading, spacing: 4) {
+            Button {
+                vm.switchBody(body)
+                isPresented = false
+            } label: {
+                HStack(spacing: 8) {
+                    Circle()
+                        .fill(Color(rgb: body.accentTint))
+                        .frame(width: 9, height: 9)
+                    Text(body.name)
+                        .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
+                    Spacer()
+                    if isSelected {
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(.cyan)
+                    } else if body.isStar {
+                        Image(systemName: "sun.max.fill")
+                            .font(.system(size: 10))
+                            .foregroundStyle(.orange.opacity(0.8))
+                    }
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 5)
+                .background(isSelected ? Color.white.opacity(0.12) : Color.clear, in: RoundedRectangle(cornerRadius: 8))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if !moons.isEmpty {
+                HStack(spacing: 4) {
+                    ForEach(moons) { moon in
+                        let moonSel = !vm.isSolarSystemView && vm.activeBody.id == moon.id
+                        Button {
+                            vm.switchBody(moon)
+                            isPresented = false
+                        } label: {
+                            Text(moon.name)
+                                .font(.system(size: 9.5, weight: moonSel ? .semibold : .medium))
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2.5)
+                                .background(moonSel ? Color.cyan.opacity(0.28) : Color.white.opacity(0.07), in: Capsule())
+                                .foregroundStyle(moonSel ? .cyan : .secondary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.leading, 22)
+                .padding(.bottom, 2)
+            }
+        }
     }
 }
 

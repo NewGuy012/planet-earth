@@ -833,12 +833,7 @@ struct InspectorCardView: View {
                 }
 
                 Button {
-                    vm.selection = nil
-                    vm.renderer.selectedCountryID = 0
-                    vm.renderer.selectedConstellationID = nil
-                    vm.renderer.selectedSolarBodyID = nil
-                    vm.renderer.selectedMissionID = nil
-                    vm.highlightedInteriorLayerIndex = nil
+                    vm.clearSelection()
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 18))

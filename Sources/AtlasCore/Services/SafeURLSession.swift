@@ -11,7 +11,7 @@ public enum SafeNetworkError: Error, Equatable, Sendable {
     case cancelledRedirect
 }
 
-public final class SafeURLSession: NSObject, @unchecked Sendable {
+public final class SafeURLSession: @unchecked Sendable {
     public static let allowedHosts: Set<String> = [
         "gibs.earthdata.nasa.gov",
         "api.open-meteo.com"
@@ -35,7 +35,6 @@ public final class SafeURLSession: NSObject, @unchecked Sendable {
         let proxy = RedirectAndBoundsDelegate()
         self.delegateProxy = proxy
         self.session = URLSession(configuration: config, delegate: proxy, delegateQueue: nil)
-        super.init()
     }
 
     deinit {

@@ -49,9 +49,9 @@ public actor WeatherService {
     }
 
     /// Fetches live NASA GIBS IMERG precipitation overlay PNG, returning nil on error so caller falls back offline.
-    public func fetchGlobalPrecipitationPNG() async -> (data: Data, isLive: Bool)? {
+    public func fetchGlobalPrecipitationPNG() async -> Data? {
         if let cached = cachedPrecip, Date().timeIntervalSince(cached.fetchedAt) < 1_800 {
-            return (cached.data, true)
+            return cached.data
         }
         do {
             let data = try await http.fetchBounded(
@@ -61,7 +61,7 @@ public actor WeatherService {
             )
             guard Self.isValidPNG(data) else { return nil }
             cachedPrecip = (data, .now)
-            return (data, true)
+            return data
         } catch {
             return nil
         }
@@ -199,7 +199,6 @@ public actor WeatherService {
             }
             let result = CapitalWeather(
                 temperatureC: c.temperature_2m,
-                humidityPercent: Int(c.relative_humidity_2m.rounded()),
                 windSpeedKmh: c.wind_speed_10m,
                 weatherCode: c.weather_code,
                 fetchedAt: .now

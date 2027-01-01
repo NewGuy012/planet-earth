@@ -73,10 +73,8 @@ public struct MarsTransferState: Equatable, Sendable {
     public var phaseAngleDeg: Double = 0
     public var isWindowOpen: Bool = false
     public var earthMarsDistanceAU: Double = 1.0
-    public var earthMarsDistanceMKm: Double = 149.6
     public var oneWayLightMinutes: Double = 8.3
     public var transferProgress: Double?
-    public var launchWasInWindow: Bool?
     public var outcomeLabel: String?
 
     public init() {}

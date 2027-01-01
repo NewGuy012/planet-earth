@@ -163,7 +163,6 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
     public var isUserDragging: Bool = false
     public var hoveredSolarBodyID: String?
     public var selectedSolarBodyID: String?
-    public var hoveredMissionID: String?
     public var selectedMissionID: String?
     public var highlightedInteriorLayerIndex: Int32 = -1
     public var plutoUnlocked: Bool = false
@@ -227,7 +226,6 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
         let missionsEnabled: Bool
         let plutoUnlocked: Bool
         let halleyUnlocked: Bool
-        let hoveredMissionID: String?
         let selectedMissionID: String?
     }
     private struct SpaceXArcBufferKey: Equatable {
@@ -1630,7 +1628,6 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
             missionsEnabled: overlays.missions,
             plutoUnlocked: plutoUnlocked,
             halleyUnlocked: halleyUnlocked,
-            hoveredMissionID: hoveredMissionID,
             selectedMissionID: selectedMissionID
         )
         if missionKey != lastMissionOrbitsKey {
@@ -1642,7 +1639,7 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
                         if case .escaping(let az, let inc, let r) = m.orbitSpec {
                             let end = SphereMath.missionWorldPosition(.escaping(azimuthDeg: az, inclinationDeg: inc, orreryRadius: r), timeSec: 0, solarDir: SIMD3(0, 0, 1))
                             let start = simd_normalize(end) * 4.4
-                            let hot = (m.id == selectedMissionID || m.id == hoveredMissionID)
+                            let hot = (m.id == selectedMissionID)
                             let col = SIMD4<Float>(0.42, 0.88, 1.0, hot ? 0.90 : 0.34)
                             missionVerts.append(WorldLineVert(pos: start, color: SIMD4(col.x, col.y, col.z, 0.08)))
                             missionVerts.append(WorldLineVert(pos: end, color: col))
@@ -1651,7 +1648,7 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
                 } else {
                     for m in SpaceMissionCatalog.visibleMissions(plutoUnlocked: plutoUnlocked, halleyUnlocked: halleyUnlocked) where m.bodyID == activeBody.id {
                         if case .orbiting(let radius, let incDeg, _, _, let ecc) = m.orbitSpec {
-                            let hot = (m.id == selectedMissionID || m.id == hoveredMissionID)
+                            let hot = (m.id == selectedMissionID)
                             let col = SIMD4<Float>(0.45, 0.90, 1.0, hot ? 0.85 : 0.28)
                             let steps = 72
                             let inc = incDeg * Float(SphereMath.degToRad)
@@ -1789,12 +1786,10 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
         state.phaseAngleDeg = phase
         state.isWindowOpen = abs(phase - MarsTransferState.optimalPhaseDeg) <= MarsTransferState.windowToleranceDeg
         state.earthMarsDistanceAU = distAU
-        state.earthMarsDistanceMKm = distAU * 149.598
         state.oneWayLightMinutes = distAU * 8.3167
         if let startT = marsLaunchStartTime {
             state.transferProgress = marsTransferLockedProgress ?? min(1.0, max(0.0, (solarSystemTime - startT) / Self.marsTransferDurationSec))
         }
-        state.launchWasInWindow = marsLaunchWasInWindow
         state.outcomeLabel = marsTransferOutcome
         marsLastHUDEmit = lastElapsed
         onMarsTransferUpdated?(state)

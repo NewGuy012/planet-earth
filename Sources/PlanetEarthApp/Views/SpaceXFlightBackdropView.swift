@@ -106,18 +106,7 @@ struct SpaceXFlightBackdropView: View {
         func pt(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: x * w, y: y * h) }
 
         // Minimal blueprint altitude reference lines
-        for (frac, lbl) in vehicle.altitudeTickLabels {
-            let y = frac * h
-            let rule = Path { p in
-                p.move(to: CGPoint(x: 20, y: y))
-                p.addLine(to: CGPoint(x: w - 20, y: y))
-            }
-            ctx.stroke(rule, with: .color(.white.opacity(0.045)), style: StrokeStyle(lineWidth: 0.7, dash: [3, 9]))
-            ctx.draw(
-                Text(lbl).font(.system(size: 7.5, weight: .medium, design: .monospaced)).foregroundStyle(.white.opacity(0.28)),
-                at: CGPoint(x: 26, y: y - 7), anchor: .leading
-            )
-        }
+        drawAltitudeGrid(ctx: &ctx, size: size, lineOpacity: 0.045)
 
         // Launch & Landing / Catch zone dotted ellipses
         drawDottedEllipse(ctx: &ctx, center: pt(0.14, 0.90), rx: w * 0.08, ry: h * 0.020)
@@ -205,18 +194,7 @@ struct SpaceXFlightBackdropView: View {
         let h = size.height
         func pt(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: x * w, y: y * h) }
 
-        for (frac, lbl) in vehicle.altitudeTickLabels {
-            let y = frac * h
-            let rule = Path { p in
-                p.move(to: CGPoint(x: 20, y: y))
-                p.addLine(to: CGPoint(x: w - 20, y: y))
-            }
-            ctx.stroke(rule, with: .color(.white.opacity(0.04)), style: StrokeStyle(lineWidth: 0.7, dash: [3, 9]))
-            ctx.draw(
-                Text(lbl).font(.system(size: 7.5, weight: .medium, design: .monospaced)).foregroundStyle(.white.opacity(0.28)),
-                at: CGPoint(x: 26, y: y - 7), anchor: .leading
-            )
-        }
+        drawAltitudeGrid(ctx: &ctx, size: size, lineOpacity: 0.04)
 
         // Mars horizon arc & Arcadia Planitia target ellipse
         let marsHorizon = Path { p in
@@ -256,6 +234,21 @@ struct SpaceXFlightBackdropView: View {
 
         if let tip = activeCurve.currentPoint {
             drawPulse(ctx: &ctx, at: tip, color: marsAccent)
+        }
+    }
+
+    private func drawAltitudeGrid(ctx: inout GraphicsContext, size: CGSize, lineOpacity: Double) {
+        for (frac, lbl) in vehicle.altitudeTickLabels {
+            let y = frac * size.height
+            let rule = Path { p in
+                p.move(to: CGPoint(x: 20, y: y))
+                p.addLine(to: CGPoint(x: size.width - 20, y: y))
+            }
+            ctx.stroke(rule, with: .color(.white.opacity(lineOpacity)), style: StrokeStyle(lineWidth: 0.7, dash: [3, 9]))
+            ctx.draw(
+                Text(lbl).font(.system(size: 7.5, weight: .medium, design: .monospaced)).foregroundStyle(.white.opacity(0.28)),
+                at: CGPoint(x: 26, y: y - 7), anchor: .leading
+            )
         }
     }
 

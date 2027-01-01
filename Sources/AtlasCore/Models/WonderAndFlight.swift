@@ -553,10 +553,8 @@ public struct GeoPoint: Hashable, Sendable {
 }
 
 public struct ElevationSample: Sendable, Hashable {
-    public let distanceKm: Double
     public let elevationMeters: Double
-    public init(distanceKm: Double, elevationMeters: Double) {
-        self.distanceKm = distanceKm
+    public init(elevationMeters: Double) {
         self.elevationMeters = elevationMeters
     }
 }
@@ -654,10 +652,6 @@ public struct SpaceXMission: Identifiable, Hashable, Sendable {
     public let boosterLandCoord: GeoPoint
     public let orbitalTargetCoord: GeoPoint
     public let isMarsEDL: Bool
-    public let durationSeconds: Int
-    public let peakAltitudeKm: Int
-    public let peakVelocityKmh: Int
-    public let summary: String
     public let linkedRocketID: SpaceXRocketID
 }
 
@@ -934,8 +928,6 @@ public enum SpaceXCatalog {
             boosterLandCoord: GeoPoint(lat: 28.4858, lon: -80.5444),
             orbitalTargetCoord: GeoPoint(lat: 36.5, lon: -58.0),
             isMarsEDL: false,
-            durationSeconds: 510, peakAltitudeKm: 215, peakVelocityKmh: 27_400,
-            summary: "Shared reusable Earth launch architecture across Falcon 9, Falcon Heavy, and Starship: vertical liftoff, stage separation, upper-stage orbital insertion, booster flip, boostback burn, grid-fin aerodynamic guidance, entry burn, and propulsive vertical landing.",
             linkedRocketID: .starship
         ),
         SpaceXMission(
@@ -945,8 +937,6 @@ public enum SpaceXCatalog {
             boosterLandCoord: GeoPoint(lat: 47.0, lon: -172.0),
             orbitalTargetCoord: GeoPoint(lat: 47.0, lon: -172.0),
             isMarsEDL: true,
-            durationSeconds: 420, peakAltitudeKm: 125, peakVelocityKmh: 27_000,
-            summary: "Hyperbolic 7.5 km/s entry into Mars's thin CO₂ atmosphere: orbital refuel, trans-Mars injection, ceramic heat-shield plasma braking, belly-flop glide, supersonic flip maneuver, and Raptor vertical touchdown on ice-rich Arcadia Planitia.",
             linkedRocketID: .starshipMars
         )
     ]

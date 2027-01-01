@@ -240,16 +240,20 @@ public final class AtlasViewModel {
         renderer.resetView()
     }
 
-    public func dismissOverlays() {
-        if showSearch { showSearch = false; return }
-        if showSpaceX { showSpaceX = false; return }
-        if showSolarScrubber { showSolarScrubber = false; return }
+    public func clearSelection() {
         selection = nil
         renderer.selectedCountryID = 0
         renderer.selectedConstellationID = nil
         renderer.selectedSolarBodyID = nil
         renderer.selectedMissionID = nil
         highlightedInteriorLayerIndex = nil
+    }
+
+    public func dismissOverlays() {
+        if showSearch { showSearch = false; return }
+        if showSpaceX { showSpaceX = false; return }
+        if showSolarScrubber { showSolarScrubber = false; return }
+        clearSelection()
     }
 
     // MARK: - Layer Toggles
@@ -266,7 +270,6 @@ public final class AtlasViewModel {
     public func toggleMissions() {
         overlays.missions.toggle()
         if !overlays.missions {
-            renderer.hoveredMissionID = nil
             renderer.selectedMissionID = nil
         }
         syncOverlays()
@@ -865,19 +868,14 @@ public final class AtlasViewModel {
                 let rIdx = Int(Double(idx) / 23.0 * Double(route.geodesicPoints.count - 1))
                 return route.geodesicPoints[rIdx]
             }
-            elevationSamples = pts.enumerated().map { idx, pt in
-                ElevationSample(
-                    distanceKm: route.greatCircleKm * (Double(idx) / 23.0),
-                    elevationMeters: repository.hitTest.elevationMeters(at: pt)
-                )
+            elevationSamples = pts.map { pt in
+                ElevationSample(elevationMeters: repository.hitTest.elevationMeters(at: pt))
             }
             routeElevationTask = Task { [weak self] in
                 guard let self else { return }
                 if let precise = await self.weatherService.fetchPreciseElevations(points: pts),
                    !Task.isCancelled, precise.count == pts.count {
-                    self.elevationSamples = zip(pts.indices, precise).map { idx, elev in
-                        ElevationSample(distanceKm: route.greatCircleKm * (Double(idx) / 23.0), elevationMeters: elev)
-                    }
+                    self.elevationSamples = precise.map { ElevationSample(elevationMeters: $0) }
                 }
             }
         } else {
@@ -1069,10 +1067,10 @@ public final class AtlasViewModel {
             let (precipRes, gridRes) = await (precip, grid)
             guard !Task.isCancelled else { return }
             self.renderer.updateWeatherGrid(gridRes)
-            if let p = precipRes {
-                self.renderer.updateWeatherPrecip(pngData: p.data)
+            if let precipData = precipRes {
+                self.renderer.updateWeatherPrecip(pngData: precipData)
             }
-            if (precipRes?.isLive == true) || gridRes.isLive {
+            if precipRes != nil || gridRes.isLive {
                 self.weatherStatus = .live(.now)
             } else {
                 self.weatherStatus = .offlineFallback("Offline")

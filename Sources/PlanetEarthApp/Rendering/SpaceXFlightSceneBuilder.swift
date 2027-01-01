@@ -528,62 +528,39 @@ enum SpaceXFlightSceneBuilder {
         let (boosterNode, finHinges, legHinges, boosterPlume, plasma, rcs) = makeArticulatedFalconBooster(coreR: coreR, isSideBooster: false, mats: mats)
         scene.rootNode.addChildNode(boosterNode)
 
-        // Upper Stage & MVac
-        let s2Node = SCNNode()
-        let s2Tank = SpaceXRocketSceneBuilder.makeRingedBarrelNode(radius: coreR, height: 1.32, rings: 2, material: mats.falconWhite)
-        s2Tank.position = SCNVector3(0, 0.22, 0)
-        let mvac = SpaceXRocketSceneBuilder.makeEngineBellNode(throatR: 0.06, exitR: 0.20, height: 0.56, outerMat: mats.niobiumVac, innerMat: mats.raptorInner)
-        mvac.position = SCNVector3(0, -0.68, 0)
-        s2Node.addChildNode(s2Tank)
-        s2Node.addChildNode(mvac)
-        let s2Plume = SpaceXFlightFX.makePlumeRig(radius: 0.24, length: 4.8, isMethalox: false)
-        s2Plume.root.position = SCNVector3(0, -0.96, 0)
-        s2Node.addChildNode(s2Plume.root)
-        scene.rootNode.addChildNode(s2Node)
-
-        // Split clamshell fairing halves + satellite payload
-        let leftHalf = SCNNode(geometry: SpaceXRocketSceneBuilder.makeFairingHalfGeometry(coreR: coreR, maxR: fairingR, height: 1.72, startAngle: Float.pi * 0.5, endAngle: Float.pi * 1.5, material: mats.fairingWhite))
-        leftHalf.position = SCNVector3(0, -0.86, 0)
-        let fairL = SCNNode()
-        fairL.addChildNode(leftHalf)
-
-        let rightHalf = SCNNode(geometry: SpaceXRocketSceneBuilder.makeFairingHalfGeometry(coreR: coreR, maxR: fairingR, height: 1.72, startAngle: -Float.pi * 0.5, endAngle: Float.pi * 0.5, material: mats.fairingWhite))
-        rightHalf.position = SCNVector3(0, -0.86, 0)
-        let fairR = SCNNode()
-        fairR.addChildNode(rightHalf)
-
-        let payload = SCNNode()
-        let satBus = SCNNode(geometry: SCNBox(width: 0.24, height: 0.44, length: 0.24, chamferRadius: 0.02))
-        satBus.geometry?.materials = [mats.dockingAccent]
-        payload.addChildNode(satBus)
-        for sx in [-0.28, 0.28] as [Float] {
-            let panel = SCNNode(geometry: SCNBox(width: 0.30, height: 0.18, length: 0.02, chamferRadius: 0.005))
-            panel.geometry?.materials = [mats.solarPanel]
-            panel.position = SCNVector3(sx, 0.04, 0)
-            payload.addChildNode(panel)
-        }
-        scene.rootNode.addChildNode(fairL)
-        scene.rootNode.addChildNode(fairR)
-        scene.rootNode.addChildNode(payload)
-
-        let machCone = makeMachVaporCone(radius: 1.4, height: 1.15)
-        machCone.position = SCNVector3(0, 0.65, 0)
-        s2Node.addChildNode(machCone)
+        let upper = makeFalconUpperStageAndFairings(
+            scene: scene,
+            coreR: coreR,
+            fairingR: fairingR,
+            s2Height: 1.32,
+            mvacThroatR: 0.06,
+            mvacExitR: 0.20,
+            mvacHeight: 0.56,
+            mvacY: -0.68,
+            plumeR: 0.24,
+            plumeY: -0.96,
+            fairingHeight: 1.72,
+            includeSolarPanels: true,
+            machRadius: 1.4,
+            machHeight: 1.15,
+            machY: 0.65,
+            mats: mats
+        )
 
         return BuiltFlightScene(
             vehicle: .falcon9,
             scene: scene,
             boosterNode: boosterNode,
-            upperStageNode: s2Node,
-            fairingLeftNode: fairL,
-            fairingRightNode: fairR,
-            payloadNode: payload,
+            upperStageNode: upper.s2Node,
+            fairingLeftNode: upper.fairL,
+            fairingRightNode: upper.fairR,
+            payloadNode: upper.payload,
             gridFinHinges: finHinges,
             landingLegHinges: legHinges,
             boosterPlume: boosterPlume,
-            upperPlume: s2Plume,
+            upperPlume: upper.s2Plume,
             reentryPlasma: plasma,
-            machConeNode: machCone,
+            machConeNode: upper.machCone,
             padSteamSystem: steamPS,
             rcsSystems: rcs,
             dustSystems: [dustPS],
@@ -655,60 +632,46 @@ enum SpaceXFlightSceneBuilder {
         scene.rootNode.addChildNode(leftNode)
         scene.rootNode.addChildNode(rightNode)
 
-        // Upper Stage & Fairings
-        let s2Node = SCNNode()
-        let s2Tank = SpaceXRocketSceneBuilder.makeRingedBarrelNode(radius: coreR, height: 1.28, rings: 2, material: mats.falconWhite)
-        s2Tank.position = SCNVector3(0, 0.22, 0)
-        let mvac = SpaceXRocketSceneBuilder.makeEngineBellNode(throatR: 0.058, exitR: 0.19, height: 0.54, outerMat: mats.niobiumVac, innerMat: mats.raptorInner)
-        mvac.position = SCNVector3(0, -0.66, 0)
-        s2Node.addChildNode(s2Tank)
-        s2Node.addChildNode(mvac)
-        let s2Plume = SpaceXFlightFX.makePlumeRig(radius: 0.23, length: 4.8, isMethalox: false)
-        s2Plume.root.position = SCNVector3(0, -0.94, 0)
-        s2Node.addChildNode(s2Plume.root)
-        scene.rootNode.addChildNode(s2Node)
-
-        let leftHalf = SCNNode(geometry: SpaceXRocketSceneBuilder.makeFairingHalfGeometry(coreR: coreR, maxR: fairingR, height: 1.66, startAngle: Float.pi * 0.5, endAngle: Float.pi * 1.5, material: mats.fairingWhite))
-        leftHalf.position = SCNVector3(0, -0.83, 0)
-        let fairL = SCNNode()
-        fairL.addChildNode(leftHalf)
-
-        let rightHalf = SCNNode(geometry: SpaceXRocketSceneBuilder.makeFairingHalfGeometry(coreR: coreR, maxR: fairingR, height: 1.66, startAngle: -Float.pi * 0.5, endAngle: Float.pi * 0.5, material: mats.fairingWhite))
-        rightHalf.position = SCNVector3(0, -0.83, 0)
-        let fairR = SCNNode()
-        fairR.addChildNode(rightHalf)
-
-        let payload = SCNNode(geometry: SCNBox(width: 0.22, height: 0.42, length: 0.22, chamferRadius: 0.02))
-        payload.geometry?.materials = [mats.dockingAccent]
-        scene.rootNode.addChildNode(fairL)
-        scene.rootNode.addChildNode(fairR)
-        scene.rootNode.addChildNode(payload)
-
-        let machCone = makeMachVaporCone(radius: 1.85, height: 1.25)
-        machCone.position = SCNVector3(0, 0.72, 0)
-        s2Node.addChildNode(machCone)
+        let upper = makeFalconUpperStageAndFairings(
+            scene: scene,
+            coreR: coreR,
+            fairingR: fairingR,
+            s2Height: 1.28,
+            mvacThroatR: 0.058,
+            mvacExitR: 0.19,
+            mvacHeight: 0.54,
+            mvacY: -0.66,
+            plumeR: 0.23,
+            plumeY: -0.94,
+            fairingHeight: 1.66,
+            includeSolarPanels: false,
+            machRadius: 1.85,
+            machHeight: 1.25,
+            machY: 0.72,
+            mats: mats
+        )
 
         return BuiltFlightScene(
             vehicle: .falconHeavy,
             scene: scene,
             boosterNode: centerNode,
-            upperStageNode: s2Node,
+            upperStageNode: upper.s2Node,
             leftBoosterNode: leftNode,
             rightBoosterNode: rightNode,
-            fairingLeftNode: fairL,
-            fairingRightNode: fairR,
-            payloadNode: payload,
+            fairingLeftNode: upper.fairL,
+            fairingRightNode: upper.fairR,
+            payloadNode: upper.payload,
             gridFinHinges: centerFins + leftFins + rightFins,
             leftSideLegHinges: leftLegs,
             rightSideLegHinges: rightLegs,
             boosterPlume: centerPlume,
-            upperPlume: s2Plume,
+            upperPlume: upper.s2Plume,
             leftBoosterPlume: leftPlume,
             rightBoosterPlume: rightPlume,
             reentryPlasma: centerPlasma,
             leftPlasma: leftPlasma,
             rightPlasma: rightPlasma,
-            machConeNode: machCone,
+            machConeNode: upper.machCone,
             padSteamSystem: steamPS,
             rcsSystems: leftRCS + rightRCS,
             dustSystems: dustSystems,
@@ -740,9 +703,6 @@ enum SpaceXFlightSceneBuilder {
         let dustNode = SCNNode()
         dustNode.position = SCNVector3(9.8, 0.15, 0)
         dustNode.addParticleSystem(dustPS)
-        terrainNode.addChildNode(dustNode)
-        // Put dust node in scene coordinates rather than offset twice
-        dustNode.removeFromParentNode()
         let groundGroup = SCNNode()
         groundGroup.addChildNode(terrainNode)
         groundGroup.addChildNode(dustNode)
@@ -889,7 +849,70 @@ enum SpaceXFlightSceneBuilder {
         )
     }
 
-    // MARK: - Reusable Articulated Falcon Booster
+    // MARK: - Reusable Articulated Falcon Booster & Upper Stage
+
+    private static func makeFalconUpperStageAndFairings(
+        scene: SCNScene,
+        coreR: Float,
+        fairingR: Float,
+        s2Height: Float,
+        mvacThroatR: Float,
+        mvacExitR: Float,
+        mvacHeight: Float,
+        mvacY: Float,
+        plumeR: Float,
+        plumeY: Float,
+        fairingHeight: Float,
+        includeSolarPanels: Bool,
+        machRadius: Float,
+        machHeight: Float,
+        machY: Float,
+        mats: SpaceXMaterialLibrary
+    ) -> (s2Node: SCNNode, s2Plume: PlumeEffectRig, fairL: SCNNode, fairR: SCNNode, payload: SCNNode, machCone: SCNNode) {
+        let s2Node = SCNNode()
+        let s2Tank = SpaceXRocketSceneBuilder.makeRingedBarrelNode(radius: coreR, height: s2Height, rings: 2, material: mats.falconWhite)
+        s2Tank.position = SCNVector3(0, 0.22, 0)
+        let mvac = SpaceXRocketSceneBuilder.makeEngineBellNode(throatR: mvacThroatR, exitR: mvacExitR, height: mvacHeight, outerMat: mats.niobiumVac, innerMat: mats.raptorInner)
+        mvac.position = SCNVector3(0, mvacY, 0)
+        s2Node.addChildNode(s2Tank)
+        s2Node.addChildNode(mvac)
+        let s2Plume = SpaceXFlightFX.makePlumeRig(radius: plumeR, length: 4.8, isMethalox: false)
+        s2Plume.root.position = SCNVector3(0, plumeY, 0)
+        s2Node.addChildNode(s2Plume.root)
+        scene.rootNode.addChildNode(s2Node)
+
+        let halfY = -fairingHeight * 0.5
+        let leftHalf = SCNNode(geometry: SpaceXRocketSceneBuilder.makeFairingHalfGeometry(coreR: coreR, maxR: fairingR, height: fairingHeight, startAngle: Float.pi * 0.5, endAngle: Float.pi * 1.5, material: mats.fairingWhite))
+        leftHalf.position = SCNVector3(0, halfY, 0)
+        let fairL = SCNNode()
+        fairL.addChildNode(leftHalf)
+
+        let rightHalf = SCNNode(geometry: SpaceXRocketSceneBuilder.makeFairingHalfGeometry(coreR: coreR, maxR: fairingR, height: fairingHeight, startAngle: -Float.pi * 0.5, endAngle: Float.pi * 0.5, material: mats.fairingWhite))
+        rightHalf.position = SCNVector3(0, halfY, 0)
+        let fairR = SCNNode()
+        fairR.addChildNode(rightHalf)
+
+        let payload = SCNNode()
+        let satBus = SCNNode(geometry: SCNBox(width: includeSolarPanels ? 0.24 : 0.22, height: includeSolarPanels ? 0.44 : 0.42, length: includeSolarPanels ? 0.24 : 0.22, chamferRadius: 0.02))
+        satBus.geometry?.materials = [mats.dockingAccent]
+        payload.addChildNode(satBus)
+        if includeSolarPanels {
+            for sx in [-0.28, 0.28] as [Float] {
+                let panel = SCNNode(geometry: SCNBox(width: 0.30, height: 0.18, length: 0.02, chamferRadius: 0.005))
+                panel.geometry?.materials = [mats.solarPanel]
+                panel.position = SCNVector3(sx, 0.04, 0)
+                payload.addChildNode(panel)
+            }
+        }
+        scene.rootNode.addChildNode(fairL)
+        scene.rootNode.addChildNode(fairR)
+        scene.rootNode.addChildNode(payload)
+
+        let machCone = makeMachVaporCone(radius: machRadius, height: machHeight)
+        machCone.position = SCNVector3(0, machY, 0)
+        s2Node.addChildNode(machCone)
+        return (s2Node, s2Plume, fairL, fairR, payload, machCone)
+    }
 
     private static func makeArticulatedFalconBooster(
         coreR: Float,

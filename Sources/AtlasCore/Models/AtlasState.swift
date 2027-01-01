@@ -119,14 +119,12 @@ public enum WeatherDataSourceStatus: Equatable, Sendable {
 
 public struct CapitalWeather: Equatable, Sendable {
     public let temperatureC: Double
-    public let humidityPercent: Int
     public let windSpeedKmh: Double
     public let weatherCode: Int
     public let fetchedAt: Date
 
-    public init(temperatureC: Double, humidityPercent: Int, windSpeedKmh: Double, weatherCode: Int, fetchedAt: Date = .now) {
+    public init(temperatureC: Double, windSpeedKmh: Double, weatherCode: Int, fetchedAt: Date = .now) {
         self.temperatureC = temperatureC
-        self.humidityPercent = humidityPercent
         self.windSpeedKmh = windSpeedKmh
         self.weatherCode = weatherCode
         self.fetchedAt = fetchedAt

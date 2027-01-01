@@ -62,7 +62,7 @@ struct RepositoryAndStoreTests {
         }
         #expect(!missionIDs.contains("parker-earth-ref"))
         #expect(SpaceMissionCatalog.allMissions.allSatisfy {
-            !$0.instruments.isEmpty && !$0.lightTimeLabel.isEmpty && !$0.keyInstruments.isEmpty
+            !$0.instruments.isEmpty && !$0.lightTimeLabel.isEmpty
         })
         let hiddenVisible = Set(SpaceMissionCatalog.visibleMissions(plutoUnlocked: false, halleyUnlocked: false).map(\.id))
         #expect(!hiddenVisible.contains("new-horizons") && !hiddenVisible.contains("giotto"))

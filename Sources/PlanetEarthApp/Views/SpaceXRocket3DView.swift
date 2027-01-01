@@ -184,10 +184,6 @@ final class InteractiveRocketSCNView: SCNView {
         setupView()
     }
 
-    deinit {
-        // Timer invalidated in viewDidMoveToWindow when removed
-    }
-
     private func setupView() {
         wantsLayer = true
         backgroundColor = .clear
