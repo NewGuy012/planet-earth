@@ -234,6 +234,8 @@ public struct SpaceXFlightState: Sendable {
     public let boosterThrottle: Float
     public let boosterEngineRingMode: SpaceXEngineRingMode
     public let upperStageThrottle: Float
+    public let upperStagePlumeScale: Float
+    public let hotStageVent: Float
     public let sideBoosterThrottle: Float
     public let rcsIntensity: Float
     public let reentryPlasma: Float
@@ -268,12 +270,12 @@ public struct SpaceXFlightState: Sendable {
 // MARK: - Deterministic Flight Choreography Evaluator
 
 public enum SpaceXFlightSimulator {
-    /// Starbase Pad A (true RTLS tower catch!) and Cape Canaveral pads
+    /// Starbase Pad A (true RTLS tower catch!) and Cape Canaveral coastal RTLS pads
     public static let starshipPadAX: Float = -7.0
     public static let earthLaunchX: Float = -11.0
-    public static let earthCatchX: Float = 8.0
-    public static let falconHeavyLZ1 = SIMD3<Float>(6.4, 0, -1.2)
-    public static let falconHeavyLZ2 = SIMD3<Float>(10.6, 0, 1.2)
+    public static let earthCatchX: Float = -3.0
+    public static let falconHeavyLZ1 = SIMD3<Float>(-4.0, 0, -2.4)
+    public static let falconHeavyLZ2 = SIMD3<Float>(-1.6, 0, 2.4)
 
     /// Vertical offsets from each stage's CoM pivot to its contact point
     public static let starshipMountBaseY: Float = 1.65
@@ -309,10 +311,10 @@ public enum SpaceXFlightSimulator {
         let mecoT: Float = 0.36
         let sepT: Float = 0.39
         let sepPos = SIMD3<Float>(starshipPadAX + 16.5, launchY + 26.5, 0)
-        let flipPeak = SIMD3<Float>(starshipPadAX + 20.5, launchY + 34.0, 0)
-        let boostEnd = SIMD3<Float>(starshipPadAX + 6.2, launchY + 31.2, 0)
-        let entryPos = SIMD3<Float>(starshipPadAX + 1.5, 16.8, 0)
-        let hoverPos = SIMD3<Float>(starshipPadAX, catchY + 1.8, 0)
+        let flipPeak = SIMD3<Float>(starshipPadAX + 18.0, launchY + 28.4, 0)
+        let boostEnd = SIMD3<Float>(starshipPadAX + 5.6, launchY + 29.2, 0)
+        let burnStart = SIMD3<Float>(starshipPadAX + 0.55, 15.0, 0)
+        let hoverPos = SIMD3<Float>(starshipPadAX, catchY + 1.6, 0)
         let catchPos = SIMD3<Float>(starshipPadAX, catchY, 0)
 
         let bPos: SIMD3<Float>
@@ -357,25 +359,25 @@ public enum SpaceXFlightSimulator {
             steam = 0
             mach = 0
 
-            if f < 0.43 {
-                // Immediate flip toward Pad A right after hot-stage separation
-                let u = smootherstep(remap(f, sepT, 0.43))
-                bPos = quadBezier(sepPos, SIMD3(sepPos.x + 2.8, sepPos.y + 4.8, 0), flipPeak, u)
-                bPitchZ = lerp(-0.82, 0.50, u)
-                let ramp = smootherstep(remap(f, 0.405, 0.43))
+            if f < 0.435 {
+                // Immediate controlled flip behind accelerating Starship (C1 continuous, slower than Ship)
+                let u = remap(f, sepT, 0.435)
+                bPos = cubicHermite(sepPos, SIMD3(1.8, 1.7, 0), flipPeak, SIMD3(-2.5, 1.0, 0), u)
+                bPitchZ = lerp(-0.82, 0.55, smootherstep(u))
+                let ramp = smootherstep(remap(f, 0.41, 0.435))
                 bThrottle = lerp(0.28, 0.86, ramp)
                 ringMode = ramp > 0.35 ? .innerMid : .center
                 activeEngines = ramp > 0.35 ? 13 : 3
-                rcs = bell(f, center: 0.40, width: 0.03) * 0.9
+                rcs = bell(f, center: 0.405, width: 0.028) * 0.9
                 plasma = 0
                 shake = 0.14 + 0.16 * ramp
                 chopsticks = 0
-            } else if f < 0.55 {
-                // 13-Raptor Boostback Burn back toward Starbase Pad A
-                let u = smootherstep(remap(f, 0.43, 0.55))
-                bPos = quadBezier(flipPeak, SIMD3(flipPeak.x - 4.5, flipPeak.y + 3.0, 0), boostEnd, u)
-                bPitchZ = lerp(0.50, 0.60, u)
-                bThrottle = smoothGate(f, inStart: 0.425, inEnd: 0.44, outStart: 0.52, outEnd: 0.55) * 0.88
+            } else if f < 0.56 {
+                // 13-Raptor westward boostback burn back toward Starbase Pad A
+                let u = remap(f, 0.435, 0.56)
+                bPos = cubicHermite(flipPeak, SIMD3(-7.0, 2.8, 0), boostEnd, SIMD3(-8.5, -3.6, 0), u)
+                bPitchZ = lerp(0.55, 0.62, smootherstep(u))
+                bThrottle = smoothGate(f, inStart: 0.43, inEnd: 0.445, outStart: 0.525, outEnd: 0.555) * 0.88
                 ringMode = bThrottle > 0.08 ? .innerMid : .off
                 activeEngines = bThrottle > 0.08 ? 13 : 0
                 rcs = 0.22 * (1.0 - bThrottle)
@@ -383,54 +385,55 @@ public enum SpaceXFlightSimulator {
                 shake = 0.24 * bThrottle
                 chopsticks = 0
             } else if f < 0.87 {
-                // Engine-off coast & aerodynamic grid-fin descent (real Super Heavy skips entry burn!)
-                let u = smootherstep(remap(f, 0.55, 0.87))
-                bPos = quadBezier(boostEnd, SIMD3(starshipPadAX + 3.0, 21.0, 0), SIMD3(starshipPadAX + 0.5, 11.4, 0), u)
-                bPitchZ = lerp(0.60, 0.06, smootherstep(remap(f, 0.55, 0.84)))
+                // Engine-off coast & high-altitude aerodynamic grid-fin descent (plasma finishes well above tower!)
+                let u = remap(f, 0.56, 0.87)
+                bPos = cubicHermite(boostEnd, SIMD3(-8.2, -6.4, 0), burnStart, SIMD3(-1.1, -14.2, 0), u)
+                bPitchZ = lerp(0.62, 0.06, smootherstep(remap(f, 0.56, 0.84)))
                 bThrottle = 0.0
                 ringMode = .off
                 activeEngines = 0
                 rcs = 0.28 * bell(f, center: 0.59, width: 0.05)
-                // Subtle natural aero plasma glow on aft skirt (no retropropulsion)
-                plasma = smoothGate(f, inStart: 0.67, inEnd: 0.72, outStart: 0.79, outEnd: 0.84) * 0.48
+                // High-altitude aero plasma glow on aft skirt (turns off completely at f=0.78 while y > 20, tower faded out)
+                plasma = smoothGate(f, inStart: 0.62, inEnd: 0.67, outStart: 0.73, outEnd: 0.78) * 0.54
                 shake = 0.22 * plasma
-                chopsticks = remap(f, 0.79, 0.87) * 0.14
-            } else if f < 0.942 {
-                // Precision 13 → 3 Raptor landing burn
-                let u = smootherstep(remap(f, 0.87, 0.942))
-                bPos = lerp(SIMD3(starshipPadAX + 0.5, 11.4, 0), hoverPos, u)
+                chopsticks = remap(f, 0.82, 0.87) * 0.14
+            } else if f < 0.945 {
+                // Precision 13 → 3 Raptor landing burn from well above tower down to hover
+                let u = smootherstep(remap(f, 0.87, 0.945))
+                bPos = lerp(burnStart, hoverPos, u)
                 bPitchZ = lerp(0.06, 0.0, smootherstep(remap(f, 0.87, 0.925)))
                 let landingGate = smoothGate(f, inStart: 0.865, inEnd: 0.882, outStart: 0.96, outEnd: 0.975)
                 let useMid = f < 0.922
                 bThrottle = landingGate * (useMid ? 0.92 : 0.54)
                 ringMode = useMid ? .innerMid : .center
                 activeEngines = useMid ? 13 : 3
-                rcs = 0.16 * (1.0 - remap(f, 0.91, 0.942))
+                rcs = 0.16 * (1.0 - remap(f, 0.91, 0.945))
                 plasma = 0
-                dust = landingGate * remap(f, 0.89, 0.942) * 0.48
+                dust = landingGate * remap(f, 0.89, 0.945) * 0.48
                 shake = 0.26 * bThrottle
-                chopsticks = lerp(0.14, 0.38, remap(f, 0.89, 0.942))
+                chopsticks = lerp(0.14, 0.36, remap(f, 0.89, 0.945))
             } else {
-                // Final hover slide & chopstick catch on the SAME Pad A tower!
-                let u = smootherstep(remap(f, 0.942, 0.975))
+                // Final hover settle & chopstick catch on Pad A tower catch pins
+                let u = smootherstep(remap(f, 0.945, 0.975))
                 bPos = lerp(hoverPos, catchPos, u)
                 bPitchZ = 0
-                bThrottle = max(0, 1.0 - remap(f, 0.942, 0.966)) * 0.38
+                bThrottle = max(0, 1.0 - remap(f, 0.945, 0.966)) * 0.38
                 ringMode = bThrottle > 0.04 ? .center : .off
                 activeEngines = bThrottle > 0.04 ? 3 : 0
                 rcs = 0
                 plasma = 0
                 dust = max(0, 1.0 - remap(f, 0.945, 0.992)) * 0.35
                 shake = bell(f, center: 0.966, width: 0.015) * 0.22
-                chopsticks = lerp(0.38, 1.0, smootherstep(remap(f, 0.954, 0.985)))
+                chopsticks = lerp(0.36, 1.0, smootherstep(remap(f, 0.948, 0.978)))
             }
         }
-        _ = entryPos
 
-        // Starship Upper Stage rides atop booster, then hot-stages into orbital ascent
+        // Starship Upper Stage rides atop booster, vents radially during hot-stage, then accelerates continuously ahead
         let bUp = SIMD3<Float>(-sin(bPitchZ), cos(bPitchZ), 0)
+        let hotVent = smoothGate(f, inStart: 0.374, inEnd: 0.386, outStart: 0.394, outEnd: 0.408)
         let shipTransform: SpaceXStageTransform
         let shipThrottle: Float
+        let shipPlumeScale: Float
         let upperEngines: Int
         if f < sepT {
             shipTransform = SpaceXStageTransform(
@@ -438,18 +441,21 @@ public enum SpaceXFlightSimulator {
                 euler: SIMD3(0, 0, bPitchZ),
                 visible: true
             )
-            // Hot-staging ignites 6 Raptors slightly before physical separation
-            let hotStart = smoothGate(f, inStart: 0.376, inEnd: 0.388, outStart: 1.0, outEnd: 1.1)
+            // Hot-staging ignites 6 Raptors slightly before physical separation; exhaust vents radially through truss ring
+            let hotStart = smoothGate(f, inStart: 0.374, inEnd: 0.386, outStart: 1.0, outEnd: 1.1)
             shipThrottle = hotStart
+            shipPlumeScale = 0.06
             upperEngines = hotStart > 0.15 ? 6 : 0
         } else {
             let su = remap(f, sepT, 0.80)
+            let s = su * 0.72 + su * su * 0.28 // non-zero initial velocity so Ship pulls cleanly ahead immediately
             let sepShipStart = sepPos + bUpAtStarshipSep * starshipStackOffsetY
-            let shipEnd = SIMD3<Float>(46.0, 52.0, -2.5)
-            let sp = quadBezier(sepShipStart, SIMD3(sepShipStart.x + 15.0, sepShipStart.y + 11.0, -0.6), shipEnd, smootherstep(su))
+            let shipEnd = SIMD3<Float>(58.0, 62.0, -2.2)
+            let sp = quadBezier(sepShipStart, sepShipStart + SIMD3(26.0, 22.0, -0.5), shipEnd, s)
             let spPitch = lerp(-0.82, -1.36, smootherstep(su))
             shipTransform = SpaceXStageTransform(position: sp, euler: SIMD3(0, 0, spPitch), visible: f < 0.80)
             shipThrottle = 1.0
+            shipPlumeScale = lerp(0.08, 1.15, smootherstep(remap(f, sepT, 0.422)))
             upperEngines = 6
         }
 
@@ -535,16 +541,18 @@ public enum SpaceXFlightSimulator {
             boosterThrottle: bThrottle,
             boosterEngineRingMode: ringMode,
             upperStageThrottle: shipThrottle,
+            upperStagePlumeScale: shipPlumeScale,
+            hotStageVent: hotVent,
             sideBoosterThrottle: 0.0,
             rcsIntensity: rcs,
             reentryPlasma: plasma,
-            heatShieldGlow: 0.0,
+            heatShieldGlow: plasma * 0.45,
             padSteam: steam,
             landingDust: dust,
             machCone: mach,
             cameraShake: shake,
-            planetHorizonReveal: smootherstep(remap(atmo, 0.25, 0.85)),
-            groundPadOpacity: 1.0 - smootherstep(remap(atmo, 0.22, 0.65)) * 0.85,
+            planetHorizonReveal: smootherstep(remap(atmo, 0.22, 0.78)),
+            groundPadOpacity: 1.0 - smootherstep(remap(atmo, 0.08, 0.34)),
             directorTarget: dirTarget,
             directorEyeOffset: dirOffset,
             directorFOV: dirFOV,
@@ -558,50 +566,42 @@ public enum SpaceXFlightSimulator {
     private static let bUpAtStarshipSep = SIMD3<Float>(-sin(-0.82), cos(-0.82), 0)
 
     private static func starshipDirectorCamera(f: Float, bPos: SIMD3<Float>, shipPos: SIMD3<Float>) -> (SIMD3<Float>, SIMD3<Float>, Float) {
-        if f < 0.10 {
-            let u = smootherstep(remap(f, 0.0, 0.10))
-            return (
-                lerp(SIMD3(starshipPadAX, 3.8, 0), bPos + SIMD3(0, 0.4, 0), u),
-                lerp(SIMD3(7.6, 2.0, 19.5), SIMD3(4.8, 1.4, 19.5), u),
-                40
-            )
-        } else if f < 0.32 {
-            let u = smootherstep(remap(f, 0.10, 0.32))
-            return (
-                bPos + SIMD3(0.4, 1.8, 0),
-                lerp(SIMD3(4.5, 1.4, 17.5), SIMD3(0.6, 0.6, 19.2), u),
-                38
-            )
+        let hotStageBlend = smoothGate(f, inStart: 0.365, inEnd: 0.39, outStart: 0.405, outEnd: 0.445) * 0.30
+        let liftBlend = smootherstep(remap(f, 0.0, 0.12))
+        let catchBlend = smootherstep(remap(f, 0.86, 0.968))
+
+        let baseTarget = lerp(SIMD3(starshipPadAX, 3.8, 0), bPos + SIMD3(0.2, 0.8, 0), liftBlend)
+        let stagedTarget = lerp(baseTarget, shipPos, hotStageBlend)
+        let target = lerp(stagedTarget, SIMD3(starshipPadAX, 4.1, 0), catchBlend * 0.84)
+
+        let offset: SIMD3<Float>
+        let fov: Float
+        if f < 0.12 {
+            let u = smootherstep(remap(f, 0.0, 0.12))
+            offset = lerp(SIMD3(7.6, 2.0, 19.5), SIMD3(4.6, 1.4, 18.2), u)
+            fov = lerp(40, 38, u)
+        } else if f < 0.34 {
+            let u = smootherstep(remap(f, 0.12, 0.34))
+            offset = lerp(SIMD3(4.6, 1.4, 18.2), SIMD3(0.8, 0.6, 19.2), u)
+            fov = lerp(38, 36, u)
         } else if f < 0.48 {
-            let mid = f < 0.415 ? lerp(bPos, shipPos, 0.30) : bPos + SIMD3(0, 0.6, 0)
-            let u = smootherstep(remap(f, 0.32, 0.48))
-            return (
-                mid,
-                lerp(SIMD3(0.6, 0.6, 19.2), SIMD3(-3.8, 1.8, 16.5), u),
-                36
-            )
+            let u = smootherstep(remap(f, 0.34, 0.48))
+            offset = lerp(SIMD3(0.8, 0.6, 19.2), SIMD3(-3.8, 1.8, 16.5), u)
+            fov = lerp(36, 37, u)
         } else if f < 0.72 {
             let u = smootherstep(remap(f, 0.48, 0.72))
-            return (
-                bPos + SIMD3(0, 0.2, 0),
-                lerp(SIMD3(-3.8, 1.8, 16.5), SIMD3(-4.8, 2.2, 15.8), u),
-                38
-            )
+            offset = lerp(SIMD3(-3.8, 1.8, 16.5), SIMD3(-4.6, 2.0, 15.8), u)
+            fov = lerp(37, 38, u)
         } else if f < 0.86 {
             let u = smootherstep(remap(f, 0.72, 0.86))
-            return (
-                bPos + SIMD3(0, -0.4, 0),
-                lerp(SIMD3(-4.8, 2.2, 15.8), SIMD3(6.8, -0.8, 16.2), u),
-                40
-            )
+            offset = lerp(SIMD3(-4.6, 2.0, 15.8), SIMD3(6.6, -0.6, 16.6), u)
+            fov = lerp(38, 39, u)
         } else {
-            let u = smootherstep(remap(f, 0.86, 0.965))
-            return (
-                lerp(bPos, SIMD3(starshipPadAX, 3.9, 0), u * 0.84),
-                lerp(SIMD3(6.8, -0.8, 16.2), SIMD3(8.6, 0.9, 18.2), u),
-                38
-            )
+            let u = smootherstep(remap(f, 0.86, 0.968))
+            offset = lerp(SIMD3(6.6, -0.6, 16.6), SIMD3(8.6, 0.9, 18.2), u)
+            fov = lerp(39, 38, u)
         }
+        return (target, offset, fov)
     }
 
     // MARK: - 2. Falcon 9 Block 5 (Boostback BEFORE Fairing Sep + LZ-1)
@@ -628,9 +628,9 @@ public enum SpaceXFlightSimulator {
 
         if f <= sepT {
             let u = f / sepT
-            bPos = SIMD3(earthLaunchX + 13.0 * pow(u, 1.85), launchY + 25.5 * pow(u, 1.65), 0)
+            bPos = SIMD3(earthLaunchX + 16.5 * pow(u, 1.80), launchY + 25.5 * pow(u, 1.60), 0)
             bPitchZ = -0.78 * smootherstep(remap(u, 0.14, 0.96))
-            bThrottle = f < 0.28 ? 1.0 : 0.0
+            bThrottle = f < 0.285 ? 1.0 : 0.0
             ringMode = bThrottle > 0.05 ? .all : .off
             activeEngines = bThrottle > 0.05 ? 9 : 0
             rcs = 0
@@ -642,10 +642,11 @@ public enum SpaceXFlightSimulator {
             finsDeploy = 0
             legsDeploy = 0
         } else {
-            let sepPos = SIMD3<Float>(earthLaunchX + 13.0, launchY + 25.5, 0)
-            let flipPeak = SIMD3<Float>(earthLaunchX + 16.5, launchY + 31.8, 0)
-            let boostEnd = SIMD3<Float>(earthCatchX + 5.8, launchY + 30.8, 0)
-            let entryPos = SIMD3<Float>(earthCatchX + 1.0, 12.2, 0)
+            let sepPos = SIMD3<Float>(earthLaunchX + 16.5, launchY + 25.5, 0)
+            let flipPeak = SIMD3<Float>(sepPos.x + 1.6, sepPos.y + 2.4, 0)
+            let boostEnd = SIMD3<Float>(earthCatchX + 2.8, launchY + 28.8, 0)
+            let entryStart = SIMD3<Float>(earthCatchX + 1.1, 20.6, 0)
+            let entryEnd = SIMD3<Float>(earthCatchX + 0.35, 11.4, 0)
             let landPos = SIMD3<Float>(earthCatchX, landY, 0)
             steam = 0
             mach = 0
@@ -653,9 +654,9 @@ public enum SpaceXFlightSimulator {
             legsDeploy = smootherstep(remap(f, 0.875, 0.95))
 
             if f < 0.355 {
-                let u = smootherstep(remap(f, sepT, 0.355))
-                bPos = quadBezier(sepPos, SIMD3(sepPos.x + 2.4, sepPos.y + 4.2, 0), flipPeak, u)
-                bPitchZ = lerp(-0.78, 0.46, u)
+                let u = remap(f, sepT, 0.355)
+                bPos = cubicHermite(sepPos, SIMD3(2.2, 2.2, 0), flipPeak, SIMD3(-1.6, 0.9, 0), u)
+                bPitchZ = lerp(-0.78, 0.54, smootherstep(u))
                 bThrottle = 0
                 ringMode = .off
                 activeEngines = 0
@@ -664,11 +665,11 @@ public enum SpaceXFlightSimulator {
                 dust = 0
                 shake = 0.03
             } else if f < 0.455 {
-                // Boostback burn happens BEFORE fairing separation!
-                let u = smootherstep(remap(f, 0.355, 0.455))
-                bPos = quadBezier(flipPeak, SIMD3(flipPeak.x - 3.6, flipPeak.y + 3.0, 0), boostEnd, u)
-                bPitchZ = lerp(0.46, 0.58, u)
-                bThrottle = smoothGate(f, inStart: 0.34, inEnd: 0.365, outStart: 0.425, outEnd: 0.455) * 0.88
+                // True westward RTLS boostback burn (happens BEFORE fairing separation!)
+                let u = remap(f, 0.355, 0.455)
+                bPos = cubicHermite(flipPeak, SIMD3(-2.9, 1.6, 0), boostEnd, SIMD3(-5.2, -3.5, 0), u)
+                bPitchZ = lerp(0.54, 0.64, smootherstep(u))
+                bThrottle = smoothGate(f, inStart: 0.345, inEnd: 0.365, outStart: 0.425, outEnd: 0.455) * 0.88
                 ringMode = bThrottle > 0.08 ? .innerMid : .off
                 activeEngines = bThrottle > 0.08 ? 3 : 0
                 rcs = 0.22 * (1.0 - bThrottle)
@@ -676,9 +677,9 @@ public enum SpaceXFlightSimulator {
                 dust = 0
                 shake = 0.20 * bThrottle
             } else if f < 0.685 {
-                let u = smootherstep(remap(f, 0.455, 0.685))
-                bPos = lerp(boostEnd, entryPos + SIMD3(1.6, 5.8, 0), u)
-                bPitchZ = lerp(0.58, 0.14, u)
+                let u = remap(f, 0.455, 0.685)
+                bPos = cubicHermite(boostEnd, SIMD3(-4.2, -5.0, 0), entryStart, SIMD3(-1.4, -12.8, 0), u)
+                bPitchZ = lerp(0.64, 0.14, smootherstep(u))
                 bThrottle = 0
                 ringMode = .off
                 activeEngines = 0
@@ -688,18 +689,18 @@ public enum SpaceXFlightSimulator {
                 shake = 0.08 * plasma
             } else if f < 0.81 {
                 let u = smootherstep(remap(f, 0.685, 0.81))
-                bPos = lerp(entryPos + SIMD3(1.6, 5.8, 0), SIMD3(earthCatchX + 0.4, 9.8, 0), u)
+                bPos = lerp(entryStart, entryEnd, u)
                 bPitchZ = lerp(0.14, 0.05, u)
                 bThrottle = smoothGate(f, inStart: 0.695, inEnd: 0.715, outStart: 0.765, outEnd: 0.80) * 0.74
                 ringMode = bThrottle > 0.08 ? .innerMid : .off
                 activeEngines = bThrottle > 0.08 ? 3 : 0
                 rcs = 0.12
-                plasma = smoothGate(f, inStart: 0.66, inEnd: 0.70, outStart: 0.76, outEnd: 0.81) * 0.80
+                plasma = smoothGate(f, inStart: 0.66, inEnd: 0.70, outStart: 0.76, outEnd: 0.805) * 0.78
                 dust = 0
                 shake = 0.26 * max(bThrottle, plasma * 0.7)
             } else {
                 let u = smootherstep(remap(f, 0.81, 0.965))
-                bPos = lerp(SIMD3(earthCatchX + 0.4, 9.8, 0), landPos, u)
+                bPos = lerp(entryEnd, landPos, u)
                 bPitchZ = lerp(0.05, 0.0, smootherstep(remap(f, 0.81, 0.93)))
                 bThrottle = f < 0.965 ? smoothGate(f, inStart: 0.855, inEnd: 0.875, outStart: 0.948, outEnd: 0.967) * 0.82 : 0.0
                 ringMode = bThrottle > 0.05 ? .center : .off
@@ -711,45 +712,49 @@ public enum SpaceXFlightSimulator {
             }
         }
 
-        // Upper stage + clamshell fairing separation (after boostback begins!)
+        // Upper stage accelerates immediately downrange + clamshell fairing separation
         let bUp = SIMD3<Float>(-sin(bPitchZ), cos(bPitchZ), 0)
         let sepShipUp = SIMD3<Float>(-sin(-0.78), cos(-0.78), 0)
-        let sepStage2Pos = SIMD3<Float>(earthLaunchX + 13.0, launchY + 25.5, 0) + sepShipUp * falconStackOffsetY
+        let sepStage2Pos = SIMD3<Float>(earthLaunchX + 16.5, launchY + 25.5, 0) + sepShipUp * falconStackOffsetY
         let s2Pos: SIMD3<Float>
         let s2Pitch: Float
         let s2Visible: Bool
         let s2Throttle: Float
-        let fairingSplit = smootherstep(remap(f, 0.44, 0.55))
+        let s2PlumeScale: Float
+        let fairingSplit = smootherstep(remap(f, 0.44, 0.56))
 
         if f < sepT {
             s2Pos = bPos + bUp * falconStackOffsetY
             s2Pitch = bPitchZ
             s2Visible = true
             s2Throttle = 0
+            s2PlumeScale = 0
         } else {
             let su = remap(f, sepT, 0.78)
-            s2Pos = quadBezier(sepStage2Pos, SIMD3(sepStage2Pos.x + 13.0, sepStage2Pos.y + 10.5, -0.5), SIMD3(40.0, 49.0, -2.0), smootherstep(su))
+            let s = su * 0.68 + su * su * 0.32 // continuous initial velocity so Stage 2 pulls cleanly ahead
+            s2Pos = quadBezier(sepStage2Pos, sepStage2Pos + SIMD3(22.0, 19.0, -0.5), SIMD3(54.0, 56.0, -2.0), s)
             s2Pitch = lerp(-0.78, -1.30, smootherstep(su))
             s2Visible = f < 0.78
-            s2Throttle = f > 0.315 ? 1.0 : 0.0
+            s2Throttle = f > 0.318 ? smoothGate(f, inStart: 0.318, inEnd: 0.332, outStart: 1.0, outEnd: 1.1) : 0.0
+            s2PlumeScale = lerp(0.18, 1.15, smootherstep(remap(f, 0.318, 0.36)))
         }
 
         let s2Up = SIMD3<Float>(-sin(s2Pitch), cos(s2Pitch), 0)
         let s2Right = SIMD3<Float>(cos(s2Pitch), sin(s2Pitch), 0)
         let fairingBase = s2Pos + s2Up * 1.72
         let fairingL = SpaceXStageTransform(
-            position: fairingBase - s2Right * (fairingSplit * 1.65) + s2Up * (fairingSplit * 0.35),
-            euler: SIMD3(0, 0, s2Pitch + fairingSplit * 0.55),
+            position: fairingBase - s2Right * (fairingSplit * 1.95) - s2Up * (fairingSplit * 0.55),
+            euler: SIMD3(0, 0, s2Pitch + fairingSplit * 0.65),
             visible: s2Visible && fairingSplit < 0.99
         )
         let fairingR = SpaceXStageTransform(
-            position: fairingBase + s2Right * (fairingSplit * 1.65) + s2Up * (fairingSplit * 0.35),
-            euler: SIMD3(0, 0, s2Pitch - fairingSplit * 0.55),
+            position: fairingBase + s2Right * (fairingSplit * 1.95) - s2Up * (fairingSplit * 0.55),
+            euler: SIMD3(0, 0, s2Pitch - fairingSplit * 0.65),
             visible: s2Visible && fairingSplit < 0.99
         )
         let payloadT = SpaceXStageTransform(
-            position: fairingBase - s2Up * 0.14 + s2Up * (fairingSplit * 0.25),
-            euler: SIMD3(0, fairingSplit * 0.6, s2Pitch),
+            position: s2Pos + s2Up * 1.20,
+            euler: SIMD3(0, 0, s2Pitch),
             visible: s2Visible && fairingSplit > 0.02
         )
 
@@ -822,23 +827,25 @@ public enum SpaceXFlightSimulator {
             boosterThrottle: bThrottle,
             boosterEngineRingMode: ringMode,
             upperStageThrottle: s2Throttle,
+            upperStagePlumeScale: s2PlumeScale,
+            hotStageVent: 0,
             sideBoosterThrottle: 0,
             rcsIntensity: rcs,
             reentryPlasma: plasma,
-            heatShieldGlow: 0,
+            heatShieldGlow: plasma * 0.45,
             padSteam: steam,
             landingDust: dust,
             machCone: mach,
             cameraShake: shake,
-            planetHorizonReveal: smootherstep(remap(atmo, 0.25, 0.85)),
-            groundPadOpacity: 1.0 - smootherstep(remap(atmo, 0.22, 0.65)) * 0.85,
+            planetHorizonReveal: smootherstep(remap(atmo, 0.22, 0.78)),
+            groundPadOpacity: 1.0 - smootherstep(remap(atmo, 0.08, 0.34)),
             directorTarget: dirTarget,
             directorEyeOffset: dirOffset,
             directorFOV: dirFOV,
             chaseTarget: bPos,
             chaseEyeOffset: SIMD3(-5.0, 2.4, 11.4),
-            wideArcTarget: SIMD3(-1.5, 13.0, 0),
-            wideArcEyeOffset: SIMD3(0, 2.8, 54.0)
+            wideArcTarget: SIMD3(-2.0, 15.5, 0),
+            wideArcEyeOffset: SIMD3(0, 3.0, 56.0)
         )
     }
 
@@ -852,8 +859,8 @@ public enum SpaceXFlightSimulator {
         let becoT: Float = 0.28
         let mecoT: Float = 0.42
 
-        let becoPos = SIMD3<Float>(earthLaunchX + 12.2, launchY + 24.0, 0)
-        let mecoPos = SIMD3<Float>(earthLaunchX + 24.5, launchY + 34.0, 0)
+        let becoPos = SIMD3<Float>(earthLaunchX + 15.8, launchY + 24.0, 0)
+        let mecoPos = SIMD3<Float>(19.5, 39.0, 0)
         let cPos: SIMD3<Float>
         let cPitchZ: Float
         let cThrottle: Float
@@ -863,23 +870,25 @@ public enum SpaceXFlightSimulator {
 
         if f <= becoT {
             let u = f / becoT
-            cPos = SIMD3(earthLaunchX + 12.2 * pow(u, 1.85), launchY + 24.0 * pow(u, 1.65), 0)
+            cPos = SIMD3(earthLaunchX + 15.8 * pow(u, 1.80), launchY + 24.0 * pow(u, 1.60), 0)
             cPitchZ = -0.76 * smootherstep(remap(u, 0.15, 0.96))
             cThrottle = 0.72 // Center core throttles down to save propellant
         } else if f <= mecoT {
-            let u = smootherstep(remap(f, becoT, mecoT))
-            cPos = quadBezier(becoPos, SIMD3(becoPos.x + 6.0, becoPos.y + 6.2, 0), mecoPos, u)
-            cPitchZ = lerp(-0.76, -1.04, u)
+            // Center core throttles UP to 100% and surges continuously ahead of separating side boosters
+            let u = remap(f, becoT, mecoT)
+            let s = u * 0.72 + u * u * 0.28
+            cPos = quadBezier(becoPos, becoPos + SIMD3(8.0, 7.6, 0), mecoPos, s)
+            cPitchZ = lerp(-0.76, -1.04, smootherstep(u))
             cThrottle = 1.0
         } else {
-            // Expended center core coasts slowly downrange after MECO
+            // Expended center core coasts slower downrange after MECO so Stage 2 pulls cleanly ahead
             let u = remap(f, mecoT, 0.78)
-            cPos = SIMD3(mecoPos.x + u * 8.0, mecoPos.y + u * 2.5 - u * u * 5.0, -u * 0.5)
+            cPos = SIMD3(mecoPos.x + u * 6.0, mecoPos.y + u * 1.4 - u * u * 6.5, -u * 0.8)
             cPitchZ = lerp(-1.04, -1.55, u)
             cThrottle = 0.0
         }
 
-        // Twin side boosters separate at BECO, flip, boostback, enter, and land simultaneously at LZ-1 & LZ-2
+        // Twin side boosters separate laterally at BECO, flip behind center core, boost westward to LZ-1 & LZ-2
         let leftT: SpaceXStageTransform
         let rightT: SpaceXStageTransform
         let sideThrottle: Float
@@ -907,10 +916,10 @@ public enum SpaceXFlightSimulator {
             let bRightSep = SIMD3<Float>(cos(-0.76), sin(-0.76), 0)
             let sepL = becoPos - bRightSep * sideOffsetX
             let sepR = becoPos + bRightSep * sideOffsetX
-            let peakL = SIMD3<Float>(earthLaunchX + 16.0, launchY + 30.8, -2.0)
-            let peakR = SIMD3<Float>(earthLaunchX + 16.0, launchY + 30.8, 2.0)
-            let boostEndL = SIMD3<Float>(falconHeavyLZ1.x + 5.0, launchY + 29.6, falconHeavyLZ1.z)
-            let boostEndR = SIMD3<Float>(falconHeavyLZ2.x + 5.0, launchY + 29.6, falconHeavyLZ2.z)
+            let peakL = SIMD3<Float>(becoPos.x + 1.6, becoPos.y + 2.4, falconHeavyLZ1.z)
+            let peakR = SIMD3<Float>(becoPos.x + 1.6, becoPos.y + 2.4, falconHeavyLZ2.z)
+            let boostEndL = SIMD3<Float>(falconHeavyLZ1.x + 2.8, launchY + 28.2, falconHeavyLZ1.z)
+            let boostEndR = SIMD3<Float>(falconHeavyLZ2.x + 2.8, launchY + 28.2, falconHeavyLZ2.z)
             let landL = SIMD3<Float>(falconHeavyLZ1.x, landY, falconHeavyLZ1.z)
             let landR = SIMD3<Float>(falconHeavyLZ2.x, landY, falconHeavyLZ2.z)
 
@@ -918,28 +927,28 @@ public enum SpaceXFlightSimulator {
             legsDeploy = smootherstep(remap(f, 0.875, 0.95))
 
             func sidePath(sep: SIMD3<Float>, peak: SIMD3<Float>, boostEnd: SIMD3<Float>, land: SIMD3<Float>, sideSign: Float) -> (SIMD3<Float>, SIMD3<Float>) {
+                let entryStart = SIMD3<Float>(land.x + 1.1, 20.4, land.z)
+                let entryEnd = SIMD3<Float>(land.x + 0.35, 11.2, land.z)
                 if f < 0.35 {
-                    let u = smootherstep(remap(f, becoT, 0.35))
-                    let p = quadBezier(sep, SIMD3(sep.x + 2.4, sep.y + 4.0, sideSign * 1.3), peak, u)
+                    let u = remap(f, becoT, 0.35)
+                    let p = cubicHermite(sep, SIMD3(2.4, 2.4, sideSign * 2.8), peak, SIMD3(-2.0, 1.1, 0), u)
                     let roll = sideSign * bell(f, center: 0.315, width: 0.03) * 0.24
-                    return (p, SIMD3(roll, 0, lerp(-0.76, 0.46, u)))
+                    return (p, SIMD3(roll, 0, lerp(-0.76, 0.54, smootherstep(u))))
                 } else if f < 0.46 {
-                    let u = smootherstep(remap(f, 0.35, 0.46))
-                    let p = quadBezier(peak, SIMD3(peak.x - 3.6, peak.y + 2.8, (peak.z + boostEnd.z) * 0.5), boostEnd, u)
-                    return (p, SIMD3(0, 0, lerp(0.46, 0.58, u)))
+                    // True westward RTLS dual boostback burn
+                    let u = remap(f, 0.35, 0.46)
+                    let p = cubicHermite(peak, SIMD3(-3.1, 1.7, 0), boostEnd, SIMD3(-4.8, -3.2, 0), u)
+                    return (p, SIMD3(0, 0, lerp(0.54, 0.64, smootherstep(u))))
                 } else if f < 0.69 {
-                    let u = smootherstep(remap(f, 0.46, 0.69))
-                    let entry = SIMD3<Float>(land.x + 1.1, 15.8, land.z)
-                    return (lerp(boostEnd, entry, u), SIMD3(0, 0, lerp(0.58, 0.14, u)))
+                    let u = remap(f, 0.46, 0.69)
+                    let p = cubicHermite(boostEnd, SIMD3(-4.0, -4.8, 0), entryStart, SIMD3(-1.3, -12.6, 0), u)
+                    return (p, SIMD3(0, 0, lerp(0.64, 0.14, smootherstep(u))))
                 } else if f < 0.81 {
                     let u = smootherstep(remap(f, 0.69, 0.81))
-                    let start = SIMD3<Float>(land.x + 1.1, 15.8, land.z)
-                    let end = SIMD3<Float>(land.x + 0.35, 9.6, land.z)
-                    return (lerp(start, end, u), SIMD3(0, 0, lerp(0.14, 0.05, u)))
+                    return (lerp(entryStart, entryEnd, u), SIMD3(0, 0, lerp(0.14, 0.05, u)))
                 } else {
                     let u = smootherstep(remap(f, 0.81, 0.965))
-                    let start = SIMD3<Float>(land.x + 0.35, 9.6, land.z)
-                    return (lerp(start, land, u), SIMD3(0, 0, lerp(0.05, 0.0, smootherstep(remap(f, 0.81, 0.92)))))
+                    return (lerp(entryEnd, land, u), SIMD3(0, 0, lerp(0.05, 0.0, smootherstep(remap(f, 0.81, 0.92)))))
                 }
             }
 
@@ -960,39 +969,43 @@ public enum SpaceXFlightSimulator {
                 activeEngines = 0
             }
             rcs = f < 0.35 ? bell(f, center: 0.315, width: 0.03) : (f < 0.69 ? 0.24 * bell(f, center: 0.58, width: 0.05) : 0.14 * (1.0 - remap(f, 0.90, 0.965)))
-            plasma = smoothGate(f, inStart: 0.66, inEnd: 0.70, outStart: 0.76, outEnd: 0.81) * 0.82
+            plasma = smoothGate(f, inStart: 0.66, inEnd: 0.70, outStart: 0.76, outEnd: 0.805) * 0.80
             dust = smoothGate(f, inStart: 0.89, inEnd: 0.945, outStart: 0.965, outEnd: 1.0) * 0.68
             shake = 0.24 * max(sideThrottle, plasma * 0.7) + bell(f, center: 0.966, width: 0.015) * 0.18
         }
 
-        // Upper stage separates cleanly from Center Core after MECO!
+        // Upper stage separates continuously forward from Center Core after MECO
         let cUp = SIMD3<Float>(-sin(cPitchZ), cos(cPitchZ), 0)
         let s2Pos: SIMD3<Float>
         let s2Pitch: Float
         let s2Visible: Bool
         let s2Throttle: Float
+        let s2PlumeScale: Float
         if f < mecoT {
             s2Pos = cPos + cUp * falconStackOffsetY
             s2Pitch = cPitchZ
             s2Visible = true
             s2Throttle = 0
+            s2PlumeScale = 0
         } else {
             let mecoUp = SIMD3<Float>(-sin(-1.04), cos(-1.04), 0)
             let s2Start = mecoPos + mecoUp * falconStackOffsetY
-            let su = smootherstep(remap(f, mecoT, 0.82))
-            s2Pos = quadBezier(s2Start, SIMD3(s2Start.x + 14.0, s2Start.y + 12.0, 0.3), SIMD3(48.0, 54.0, 1.0), su)
-            s2Pitch = lerp(-1.04, -1.36, su)
+            let su = remap(f, mecoT, 0.82)
+            let s = su * 0.70 + su * su * 0.30
+            s2Pos = quadBezier(s2Start, s2Start + SIMD3(20.0, 14.0, 0.4), SIMD3(58.0, 60.0, 1.2), s)
+            s2Pitch = lerp(-1.04, -1.36, smootherstep(su))
             s2Visible = f < 0.82
-            s2Throttle = f > 0.435 ? 1.0 : 0.0
+            s2Throttle = f > 0.435 ? smoothGate(f, inStart: 0.435, inEnd: 0.448, outStart: 1.0, outEnd: 1.1) : 0.0
+            s2PlumeScale = lerp(0.18, 1.15, smootherstep(remap(f, 0.435, 0.47)))
         }
 
         let s2Up = SIMD3<Float>(-sin(s2Pitch), cos(s2Pitch), 0)
         let s2Right = SIMD3<Float>(cos(s2Pitch), sin(s2Pitch), 0)
-        let fairingSplit = smootherstep(remap(f, 0.48, 0.58))
+        let fairingSplit = smootherstep(remap(f, 0.48, 0.59))
         let fairBase = s2Pos + s2Up * 1.68
 
         let pairMid = (leftT.position + rightT.position) * 0.5
-        let heroTarget: SIMD3<Float> = f <= becoT ? cPos : pairMid
+        let heroTarget = lerp(cPos, pairMid, smootherstep(remap(f, becoT, 0.32)))
         let altKm: Double = {
             if f <= becoT { return 64.0 * pow(Double(f / becoT), 1.65) }
             if f <= 0.46 { return 64.0 + 48.0 * sin(Double(remap(f, becoT, 0.46)) * .pi * 0.5) }
@@ -1023,13 +1036,7 @@ public enum SpaceXFlightSimulator {
         }()
         let milestone = activeMilestone(for: .falconHeavy, t: t)
 
-        let dirOffset: SIMD3<Float> = {
-            if f < 0.12 { return SIMD3(7.0, 1.8, 19.8) }
-            if f < 0.40 { return SIMD3(1.0, 1.5, 20.5) }
-            if f < 0.80 { return SIMD3(-4.2, 2.2, 18.8) }
-            return SIMD3(6.2, 1.4, 21.0)
-        }()
-        let dirTarget = f > 0.88 ? lerp(pairMid, SIMD3((falconHeavyLZ1.x + falconHeavyLZ2.x) * 0.5, 2.6, 0), smootherstep(remap(f, 0.88, 0.965))) : heroTarget
+        let (dirTarget, dirOffset, dirFOV) = falconHeavyDirectorCamera(f: f, heroTarget: heroTarget, s2Pos: s2Pos)
 
         return SpaceXFlightState(
             vehicle: .falconHeavy,
@@ -1057,9 +1064,9 @@ public enum SpaceXFlightSimulator {
             upperStage: SpaceXStageTransform(position: s2Pos, euler: SIMD3(0, 0, s2Pitch), visible: s2Visible),
             leftBooster: leftT,
             rightBooster: rightT,
-            fairingLeft: SpaceXStageTransform(position: fairBase - s2Right * (fairingSplit * 1.5), euler: SIMD3(0, 0, s2Pitch + fairingSplit * 0.5), visible: s2Visible && fairingSplit < 0.99),
-            fairingRight: SpaceXStageTransform(position: fairBase + s2Right * (fairingSplit * 1.5), euler: SIMD3(0, 0, s2Pitch - fairingSplit * 0.5), visible: s2Visible && fairingSplit < 0.99),
-            payload: SpaceXStageTransform(position: fairBase - s2Up * 0.14, euler: SIMD3(0, 0.4, s2Pitch), visible: s2Visible && fairingSplit > 0.02),
+            fairingLeft: SpaceXStageTransform(position: fairBase - s2Right * (fairingSplit * 1.85) - s2Up * (fairingSplit * 0.50), euler: SIMD3(0, 0, s2Pitch + fairingSplit * 0.62), visible: s2Visible && fairingSplit < 0.99),
+            fairingRight: SpaceXStageTransform(position: fairBase + s2Right * (fairingSplit * 1.85) - s2Up * (fairingSplit * 0.50), euler: SIMD3(0, 0, s2Pitch - fairingSplit * 0.62), visible: s2Visible && fairingSplit < 0.99),
+            payload: SpaceXStageTransform(position: s2Pos + s2Up * 1.16, euler: SIMD3(0, 0, s2Pitch), visible: s2Visible && fairingSplit > 0.02),
             gridFinDeploy: finsDeploy,
             landingLegDeploy: legsDeploy,
             fairingSplit: fairingSplit,
@@ -1067,25 +1074,27 @@ public enum SpaceXFlightSimulator {
             fwdFlapDeflect: 0,
             aftFlapDeflect: 0,
             boosterThrottle: cThrottle,
-            boosterEngineRingMode: f < becoT ? .all : (cThrottle > 0.1 ? .innerMid : .off),
+            boosterEngineRingMode: cThrottle > 0.1 ? .all : .off,
             upperStageThrottle: s2Throttle,
+            upperStagePlumeScale: s2PlumeScale,
+            hotStageVent: 0,
             sideBoosterThrottle: sideThrottle,
             rcsIntensity: rcs,
             reentryPlasma: plasma,
-            heatShieldGlow: 0,
+            heatShieldGlow: plasma * 0.45,
             padSteam: steam,
             landingDust: dust,
             machCone: mach,
             cameraShake: shake,
-            planetHorizonReveal: smootherstep(remap(atmo, 0.25, 0.85)),
-            groundPadOpacity: 1.0 - smootherstep(remap(atmo, 0.22, 0.65)) * 0.85,
+            planetHorizonReveal: smootherstep(remap(atmo, 0.22, 0.78)),
+            groundPadOpacity: 1.0 - smootherstep(remap(atmo, 0.08, 0.34)),
             directorTarget: dirTarget,
             directorEyeOffset: dirOffset,
-            directorFOV: f > 0.80 ? 40 : 38,
+            directorFOV: dirFOV,
             chaseTarget: heroTarget,
             chaseEyeOffset: SIMD3(-5.8, 2.8, 13.8),
-            wideArcTarget: SIMD3(-1.5, 13.0, 0),
-            wideArcEyeOffset: SIMD3(0, 3.0, 56.0)
+            wideArcTarget: SIMD3(-1.5, 15.5, 0),
+            wideArcEyeOffset: SIMD3(0, 3.2, 58.0)
         )
     }
 
@@ -1225,14 +1234,13 @@ public enum SpaceXFlightSimulator {
         let milestone = activeMilestone(for: .starshipMars, t: t)
 
         let (dirTarget, dirOffset, dirFOV): (SIMD3<Float>, SIMD3<Float>, Float) = {
-            if f < 0.48 {
-                return (sPos + SIMD3(0, -0.35, 0), SIMD3(4.2, -1.4, 12.2), 38)
-            } else if f < 0.86 {
-                return (sPos, SIMD3(4.6, 0.5, 12.4), 38)
-            } else {
-                let u = smootherstep(remap(f, 0.86, 0.965))
-                return (lerp(sPos, SIMD3(padX, 2.0, 0), u * 0.72), lerp(SIMD3(4.6, 0.5, 12.4), SIMD3(7.2, 0.8, 15.2), u), 38)
-            }
+            let midBlend = smootherstep(remap(f, 0.42, 0.54))
+            let landBlend = smootherstep(remap(f, 0.84, 0.965))
+            let t0 = sPos + SIMD3(0, -0.35 * (1.0 - midBlend), 0)
+            let target = lerp(t0, SIMD3(padX, 2.0, 0), landBlend * 0.72)
+            let offMid = lerp(SIMD3(4.2, -1.4, 12.2), SIMD3(4.6, 0.5, 12.4), midBlend)
+            let offset = lerp(offMid, SIMD3(7.2, 0.8, 15.2), landBlend)
+            return (target, offset, 38)
         }()
 
         return SpaceXFlightState(
@@ -1273,6 +1281,8 @@ public enum SpaceXFlightSimulator {
             boosterThrottle: throttle,
             boosterEngineRingMode: ringMode,
             upperStageThrottle: 0,
+            upperStagePlumeScale: 0,
+            hotStageVent: 0,
             sideBoosterThrottle: 0,
             rcsIntensity: rcs,
             reentryPlasma: plasma,
@@ -1294,19 +1304,79 @@ public enum SpaceXFlightSimulator {
     }
 
     private static func falconDirectorCamera(f: Float, bPos: SIMD3<Float>, s2Pos: SIMD3<Float>, showFairingWindow: (Float, Float)) -> (SIMD3<Float>, SIMD3<Float>, Float) {
-        if f < 0.09 {
-            let u = smootherstep(remap(f, 0.0, 0.09))
-            return (lerp(SIMD3(earthLaunchX, 3.2, 0), bPos, u), lerp(SIMD3(6.2, 1.8, 17.5), SIMD3(4.4, 1.2, 17.5), u), 38)
-        } else if f < showFairingWindow.0 {
-            return (bPos + SIMD3(0.4, 1.2, 0), SIMD3(0.8, 1.0, 17.5), 36)
-        } else if f <= showFairingWindow.1 {
-            return (s2Pos + SIMD3(0, 0.8, 0), SIMD3(-2.8, 1.4, 10.5), 34)
+        let liftBlend = smootherstep(remap(f, 0.0, 0.11))
+        let fairFocus = smoothGate(f, inStart: showFairingWindow.0 - 0.015, inEnd: showFairingWindow.0 + 0.025, outStart: showFairingWindow.1 - 0.02, outEnd: showFairingWindow.1 + 0.025)
+        let landBlend = smootherstep(remap(f, 0.82, 0.965))
+
+        let boosterTarget = lerp(SIMD3(earthLaunchX, 3.2, 0), bPos + SIMD3(0.25, 0.65 * (1.0 - smootherstep(remap(f, 0.36, 0.62))), 0), liftBlend)
+        let stageTarget = lerp(boosterTarget, s2Pos + SIMD3(0, 0.8, 0), fairFocus)
+        let target = lerp(stageTarget, SIMD3(earthCatchX, 2.6, 0), landBlend * 0.78)
+
+        let baseOffset: SIMD3<Float>
+        let baseFOV: Float
+        if f < 0.11 {
+            let u = smootherstep(remap(f, 0.0, 0.11))
+            baseOffset = lerp(SIMD3(6.2, 1.8, 17.5), SIMD3(3.8, 1.2, 17.5), u)
+            baseFOV = lerp(38, 37, u)
+        } else if f < 0.36 {
+            let u = smootherstep(remap(f, 0.11, 0.36))
+            baseOffset = lerp(SIMD3(3.8, 1.2, 17.5), SIMD3(0.8, 1.0, 17.5), u)
+            baseFOV = lerp(37, 36, u)
+        } else if f < 0.60 {
+            let u = smootherstep(remap(f, 0.36, 0.60))
+            baseOffset = lerp(SIMD3(0.8, 1.0, 17.5), SIMD3(-4.6, 1.8, 15.2), u)
+            baseFOV = lerp(36, 38, u)
         } else if f < 0.82 {
-            return (bPos, SIMD3(-4.6, 1.8, 15.2), 38)
+            baseOffset = SIMD3(-4.6, 1.8, 15.2)
+            baseFOV = 38
         } else {
             let u = smootherstep(remap(f, 0.82, 0.965))
-            return (lerp(bPos, SIMD3(earthCatchX, 2.6, 0), u * 0.78), lerp(SIMD3(-4.6, 1.8, 15.2), SIMD3(7.2, 0.9, 17.0), u), 38)
+            baseOffset = lerp(SIMD3(-4.6, 1.8, 15.2), SIMD3(7.0, 1.0, 17.2), u)
+            baseFOV = 38
         }
+
+        let offset = lerp(baseOffset, SIMD3(-2.6, 1.3, 10.6), fairFocus)
+        let fov = lerp(baseFOV, 34, fairFocus)
+        return (target, offset, fov)
+    }
+
+    private static func falconHeavyDirectorCamera(f: Float, heroTarget: SIMD3<Float>, s2Pos: SIMD3<Float>) -> (SIMD3<Float>, SIMD3<Float>, Float) {
+        let liftBlend = smootherstep(remap(f, 0.0, 0.12))
+        let fairFocus = smoothGate(f, inStart: 0.465, inEnd: 0.495, outStart: 0.55, outEnd: 0.585)
+        let landBlend = smootherstep(remap(f, 0.86, 0.965))
+
+        let lzMid = SIMD3<Float>((falconHeavyLZ1.x + falconHeavyLZ2.x) * 0.5, 2.6, 0)
+        let baseTarget = lerp(SIMD3(earthLaunchX, 3.2, 0), heroTarget, liftBlend)
+        let stagedTarget = lerp(baseTarget, s2Pos + SIMD3(0, 0.8, 0), fairFocus)
+        let target = lerp(stagedTarget, lzMid, landBlend * 0.78)
+
+        let baseOffset: SIMD3<Float>
+        let baseFOV: Float
+        if f < 0.14 {
+            let u = smootherstep(remap(f, 0.0, 0.14))
+            baseOffset = lerp(SIMD3(7.0, 1.8, 19.8), SIMD3(3.4, 1.6, 20.2), u)
+            baseFOV = 38
+        } else if f < 0.36 {
+            let u = smootherstep(remap(f, 0.14, 0.36))
+            baseOffset = lerp(SIMD3(3.4, 1.6, 20.2), SIMD3(0.4, 1.6, 20.5), u)
+            baseFOV = 38
+        } else if f < 0.66 {
+            let u = smootherstep(remap(f, 0.36, 0.66))
+            baseOffset = lerp(SIMD3(0.4, 1.6, 20.5), SIMD3(-4.4, 2.2, 18.8), u)
+            baseFOV = 38
+        } else if f < 0.82 {
+            let u = smootherstep(remap(f, 0.66, 0.82))
+            baseOffset = lerp(SIMD3(-4.4, 2.2, 18.8), SIMD3(2.4, 1.8, 20.2), u)
+            baseFOV = lerp(38, 39.5, u)
+        } else {
+            let u = smootherstep(remap(f, 0.82, 0.965))
+            baseOffset = lerp(SIMD3(2.4, 1.8, 20.2), SIMD3(6.6, 1.5, 21.2), u)
+            baseFOV = lerp(39.5, 40, u)
+        }
+
+        let offset = lerp(baseOffset, SIMD3(-2.6, 1.3, 10.8), fairFocus)
+        let fov = lerp(baseFOV, 34, fairFocus)
+        return (target, offset, fov)
     }
 
     // MARK: - Helpers
@@ -1370,5 +1440,14 @@ public enum SpaceXFlightSimulator {
     private static func quadBezier(_ p0: SIMD3<Float>, _ p1: SIMD3<Float>, _ p2: SIMD3<Float>, _ t: Float) -> SIMD3<Float> {
         let inv = 1.0 - t
         return p0 * (inv * inv) + p1 * (2.0 * inv * t) + p2 * (t * t)
+    }
+
+    private static func cubicHermite(_ p0: SIMD3<Float>, _ v0: SIMD3<Float>, _ p1: SIMD3<Float>, _ v1: SIMD3<Float>, _ t: Float) -> SIMD3<Float> {
+        let t2 = t * t
+        let t3 = t2 * t
+        return p0 * (2 * t3 - 3 * t2 + 1)
+            + v0 * (t3 - 2 * t2 + t)
+            + p1 * (-2 * t3 + 3 * t2)
+            + v1 * (t3 - t2)
     }
 }
