@@ -40,7 +40,7 @@ struct ProjectedPartLabel: Identifiable, Equatable {
 final class RocketViewportController {
     var projectedLabels: [ProjectedPartLabel] = []
     var hoveredPartID: String?
-    var isAutoSpinning: Bool = false
+    var isAutoSpinning: Bool = true
     var isFocusedOnPart: Bool = false
 
     fileprivate weak var activeView: InteractiveRocketSCNView?
@@ -85,6 +85,7 @@ struct SpaceXRocket3DView: NSViewRepresentable {
         view.onToggleIsolate = onToggleIsolate
         view.onClearIsolation = onClearIsolation
         view.onSelectFleetRocket = onSelectFleetRocket
+        view.setAutoSpin(controller.isAutoSpinning)
         view.configure(
             rocket: rocket,
             scaleCompareMode: scaleCompareMode,
@@ -166,7 +167,7 @@ final class InteractiveRocketSCNView: SCNView {
     private var activeIsolatedTrackID: String?
     private var currentIsolate: Float = 0.0
     private var targetIsolate: Float = 0.0
-    private var autoSpin: Bool = false
+    private var autoSpin: Bool = true
 
     // Mouse interaction state
     private var isDragging = false

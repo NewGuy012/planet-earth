@@ -14,7 +14,7 @@ struct SpaceXProfileView: View {
     @State private var isolatedPartID: String?
     @State private var explodeAmount: Double = 0.0
     @State private var scaleCompareMode: Bool = false
-    @State private var showAssembledLabels: Bool = false
+    @State private var showAssembledLabels: Bool = true
     @State private var showInspector: Bool = true
     @State private var inspectorTab: ComponentInspectorTab = .overview
     @State private var viewportController = RocketViewportController()
