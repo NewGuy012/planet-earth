@@ -553,68 +553,73 @@ struct InspectorCardView: View {
 
             if isInteriorExpanded {
                 ForEach(Array(layers.enumerated()), id: \.element.id) { idx, layer in
-                let isPinned = vm.highlightedInteriorLayerIndex == idx
-                let isHovered = hoveredInteriorLayerIndex == idx
-                Button {
-                    vm.highlightedInteriorLayerIndex = isPinned ? nil : idx
-                    syncInteriorHighlight()
-                } label: {
-                    VStack(alignment: .leading, spacing: 3) {
-                        HStack(spacing: 7) {
-                            RoundedRectangle(cornerRadius: 3)
-                                .fill(Color(rgb: layer.color))
-                                .frame(width: 10, height: 10)
-                            Text(layer.name)
-                                .font(.system(size: 11, weight: .semibold))
-                            Spacer()
-                            Text(layer.tempLabel)
-                                .font(.system(size: 9.5, weight: .medium, design: .monospaced))
-                                .foregroundStyle(.cyan.opacity(0.9))
-                        }
-                        HStack(spacing: 5) {
-                            Text(layer.stateLabel)
-                                .foregroundStyle(.secondary)
-                            Text("·")
-                                .foregroundStyle(.secondary)
-                            Text(layer.depthLabel)
-                                .foregroundStyle(.secondary)
-                        }
-                        .font(.system(size: 9.5))
-                        if isPinned {
-                            Text(layer.composition)
-                                .font(.system(size: 10.5))
-                                .foregroundStyle(.white.opacity(0.9))
-                                .fixedSize(horizontal: false, vertical: true)
-                                .padding(.top, 2)
-                        }
-                    }
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 6)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(
-                        isPinned ? Color.cyan.opacity(0.18) : (isHovered ? Color.white.opacity(0.10) : Color.white.opacity(0.05)),
-                        in: RoundedRectangle(cornerRadius: 9)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 9)
-                            .strokeBorder(isPinned ? Color.cyan.opacity(0.6) : (isHovered ? Color.cyan.opacity(0.32) : .clear), lineWidth: 0.7)
-                    )
-                }
-                .buttonStyle(.plain)
-                .onHover { hovering in
-                    if hovering {
-                        hoveredInteriorLayerIndex = idx
-                    } else if hoveredInteriorLayerIndex == idx {
-                        hoveredInteriorLayerIndex = nil
-                    }
-                    syncInteriorHighlight()
-                }
+                    interiorLayerRow(idx: idx, layer: layer)
                 }
             }
         }
         .padding(10)
         .background(.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.orange.opacity(0.22), lineWidth: 0.6))
+    }
+
+    private func interiorLayerRow(idx: Int, layer: PlanetaryLayer) -> some View {
+        let isPinned = vm.highlightedInteriorLayerIndex == idx
+        let isHovered = hoveredInteriorLayerIndex == idx
+        let fillColor: Color = isPinned
+            ? Color.cyan.opacity(0.18)
+            : (isHovered ? Color.white.opacity(0.10) : Color.white.opacity(0.05))
+        let borderColor: Color = isPinned
+            ? Color.cyan.opacity(0.6)
+            : (isHovered ? Color.cyan.opacity(0.32) : .clear)
+
+        return Button {
+            vm.highlightedInteriorLayerIndex = isPinned ? nil : idx
+            syncInteriorHighlight()
+        } label: {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 7) {
+                    RoundedRectangle(cornerRadius: 3)
+                        .fill(Color(rgb: layer.color))
+                        .frame(width: 10, height: 10)
+                    Text(layer.name)
+                        .font(.system(size: 11, weight: .semibold))
+                    Spacer()
+                    Text(layer.tempLabel)
+                        .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                        .foregroundStyle(.cyan.opacity(0.9))
+                }
+                HStack(spacing: 5) {
+                    Text(layer.stateLabel)
+                        .foregroundStyle(.secondary)
+                    Text("·")
+                        .foregroundStyle(.secondary)
+                    Text(layer.depthLabel)
+                        .foregroundStyle(.secondary)
+                }
+                .font(.system(size: 9.5))
+                if isPinned {
+                    Text(layer.composition)
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.white.opacity(0.9))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 2)
+                }
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(fillColor, in: RoundedRectangle(cornerRadius: 9))
+            .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(borderColor, lineWidth: 0.7))
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering in
+            if hovering {
+                hoveredInteriorLayerIndex = idx
+            } else if hoveredInteriorLayerIndex == idx {
+                hoveredInteriorLayerIndex = nil
+            }
+            syncInteriorHighlight()
+        }
     }
 
     private func syncInteriorHighlight() {
