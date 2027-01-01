@@ -270,4 +270,76 @@ struct SphereMathAndProjectionTests {
         let expectedR = halley.semiMajorAxis * (1.0 - halley.eccentricity * cos(0.220266))
         #expect(abs(r - expectedR) < 1e-2)
     }
+
+    @Test("Planet Parade aligns all planets collinearly at phase 0 and eclipse geometry clears Earth and Venus")
+    func planetParadeAndEclipseGeometry() {
+        let planets = SolarSystemCatalog.orrerySpecs.filter { $0.orbitRadius > 0 }
+        for spec in planets {
+            let aligned = SphereMath.planetParadePosition(spec, phase: 0.0)
+            #expect(abs(aligned.x - spec.orbitRadius) < 1e-4)
+            #expect(abs(aligned.y) < 1e-5)
+            #expect(abs(aligned.z) < 1e-5)
+        }
+
+        // Faster inner planet (Mercury) separates further in angle than Neptune when phase != 0
+        let mercOff = SphereMath.planetParadePosition(SolarSystemCatalog.orrerySpecByID["mercury"]!, phase: 0.5)
+        let nepOff = SphereMath.planetParadePosition(SolarSystemCatalog.orrerySpecByID["neptune"]!, phase: 0.5)
+        let mercAngle = abs(atan2(mercOff.z, mercOff.x))
+        let nepAngle = abs(atan2(nepOff.z, nepOff.x))
+        #expect(mercAngle > nepAngle * 4.0)
+
+        // Solar & Lunar Eclipse Moon placement relative to Earth and Venus clearance
+        let earthSpec = SolarSystemCatalog.orrerySpecByID["earth"]!
+        let venusSpec = SolarSystemCatalog.orrerySpecByID["venus"]!
+        let earthPos = SphereMath.solarEventBodyPosition(earthSpec, preset: .solarEclipse, phase: 0.0)
+        let solarMoon = SphereMath.orreryEclipseMoonPosition(earthPos: earthPos, preset: .solarEclipse, phase: 0.0)
+        let lunarMoon = SphereMath.orreryEclipseMoonPosition(earthPos: earthPos, preset: .lunarEclipse, phase: 0.0)
+
+        let toSun = simd_normalize(-earthPos)
+        #expect(simd_dot(simd_normalize(solarMoon - earthPos), toSun) > 0.999)
+        #expect(simd_dot(simd_normalize(lunarMoon - earthPos), -toSun) > 0.999)
+
+        let moonToEarthDist = simd_distance(solarMoon, earthPos)
+        #expect(moonToEarthDist > earthSpec.visualRadius + SphereMath.eclipseMoonVisualRadius)
+        let moonInnerEdge = simd_length(solarMoon) - SphereMath.eclipseMoonVisualRadius
+        let venusOuterEdge = venusSpec.orbitRadius + venusSpec.visualRadius
+        #expect(moonInnerEdge > venusOuterEdge)
+    }
+
+    @Test("True Size Lineup preserves exact 1:1 diameter ratios, ring clearance, and ordered focus distances")
+    func trueSizeLineupInvariants() {
+        let entries = SphereMath.trueSizeLineup(includePluto: true)
+        #expect(entries.count == 10) // Sun + 8 planets + Pluto
+
+        let byID = Dictionary(uniqueKeysWithValues: entries.map { ($0.bodyID, $0) })
+        let sun = byID["sun"]!
+        let jupiter = byID["jupiter"]!
+        let earth = byID["earth"]!
+        let mercury = byID["mercury"]!
+
+        // Exact meanRadiusKm ratio preserved across 285:1 span
+        let expectedSunToEarth = Float(SolarSystemCatalog.body(id: "sun").meanRadiusKm / SolarSystemCatalog.earth.meanRadiusKm)
+        let expectedJupToMerc = Float(SolarSystemCatalog.body(id: "jupiter").meanRadiusKm / SolarSystemCatalog.body(id: "mercury").meanRadiusKm)
+        #expect(abs((sun.visualRadius / earth.visualRadius) - expectedSunToEarth) < 0.05)
+        #expect(abs((jupiter.visualRadius / mercury.visualRadius) - expectedJupToMerc) < 0.05)
+        #expect(abs((sun.position.x + sun.visualRadius) - (-1.60)) < 1e-3)
+
+        // Adjacent worlds never overlap, including Saturn & Uranus rings
+        for i in 1..<entries.count {
+            let prev = entries[i - 1]
+            let curr = entries[i]
+            let prevBody = SolarSystemCatalog.body(id: prev.bodyID)
+            let currBody = SolarSystemCatalog.body(id: curr.bodyID)
+            let prevRight = prev.position.x + prev.visualRadius * (prevBody.hasRings ? prevBody.ringOuterRadius : 1.0)
+            let currLeft = curr.position.x - curr.visualRadius * (currBody.hasRings ? currBody.ringOuterRadius : 1.0)
+            #expect(currLeft > prevRight, "\(curr.bodyID) (\(currLeft)) overlaps \(prev.bodyID) (\(prevRight))")
+        }
+
+        // Focus presets zoom strictly closer from All+Sun -> Planets -> Rocky Worlds
+        let fSun = SphereMath.sizeLineupCameraFrame(entries: entries, focus: .allWithSun)
+        let fPlanets = SphereMath.sizeLineupCameraFrame(entries: entries, focus: .planets)
+        let fRocky = SphereMath.sizeLineupCameraFrame(entries: entries, focus: .rockyWorlds)
+        #expect(fRocky.distance > 0 && fRocky.distance < fPlanets.distance && fPlanets.distance < fSun.distance)
+        #expect(SizeLineupEntry.comparisonSubtitle(for: SolarSystemCatalog.body(id: "jupiter")).contains("11.0×"))
+    }
 }

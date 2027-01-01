@@ -448,6 +448,182 @@ public enum SphereMath {
         }
     }
 
+    // MARK: - Cosmic Alignments, Eclipses & True Size Lineup
+
+    public static let eclipseMoonOrbitRadius: Float = 0.66
+    public static let eclipseMoonVisualRadius: Float = 0.09
+    public static let sizeLineupJupiterRadius: Float = 1.40
+
+    /// Positions a planet in Grand Alignment ("Planet Parade"); phase == 0 places every world collinearly along +X.
+    public static func planetParadePosition(_ spec: SolarSystemOrbitSpec, phase: Double) -> SIMD3<Float> {
+        guard spec.orbitRadius > 0 else { return .zero }
+        let p = phase.isFinite ? max(-1.0, min(1.0, phase)) : 0.0
+        let angle = Float(p) * spec.angularSpeed * 4.2
+        let inc = spec.inclinationDeg * Float(degToRad) * Float(abs(p))
+        let r = spec.orbitRadius
+        let x = r * cos(angle)
+        let z0 = r * sin(angle)
+        return SIMD3<Float>(x, z0 * sin(inc), z0 * cos(inc))
+    }
+
+    /// Positions unlocked Pluto along the same heliocentric syzygy ray during Planet Parade.
+    public static func planetParadePlutoPosition(phase: Double) -> SIMD3<Float> {
+        let spec = SolarSystemPhenomenaCatalog.plutoOrbit
+        let p = phase.isFinite ? max(-1.0, min(1.0, phase)) : 0.0
+        let r: Float = 16.8
+        let angle = Float(p) * spec.angularSpeed * 4.2
+        let inc = spec.inclinationDeg * Float(degToRad) * Float(abs(p))
+        let x = r * cos(angle)
+        let z0 = r * sin(angle)
+        return SIMD3<Float>(x, z0 * sin(inc), z0 * cos(inc))
+    }
+
+    /// Positions primary bodies for any SolarSystemEventPreset while keeping non-Earth planets clear of Earth–Moon eclipses.
+    public static func solarEventBodyPosition(
+        _ spec: SolarSystemOrbitSpec,
+        preset: SolarSystemEventPreset,
+        phase: Double
+    ) -> SIMD3<Float> {
+        guard spec.orbitRadius > 0 else { return .zero }
+        switch preset {
+        case .planetParade:
+            return planetParadePosition(spec, phase: phase)
+        case .solarEclipse, .lunarEclipse:
+            if spec.bodyID == "earth" {
+                return SIMD3<Float>(spec.orbitRadius, 0, 0)
+            }
+            // Scenic offset keeps every inner/outer planet at least ~38° off the Sun–Earth eclipse axis
+            let angle = spec.initialPhaseRad + 1.85
+            let inc = spec.inclinationDeg * Float(degToRad)
+            let r = spec.orbitRadius
+            let x = r * cos(angle)
+            let z0 = r * sin(angle)
+            return SIMD3<Float>(x, z0 * sin(inc), z0 * cos(inc))
+        }
+    }
+
+    /// Positions Earth's Moon in the Solar System orrery during Solar/Lunar Eclipse sweeps.
+    public static func orreryEclipseMoonPosition(
+        earthPos: SIMD3<Float>,
+        preset: SolarSystemEventPreset,
+        phase: Double
+    ) -> SIMD3<Float> {
+        let p = Float(phase.isFinite ? max(-1.0, min(1.0, phase)) : 0.0)
+        let len = simd_length(earthPos)
+        let antiSun = len > 1e-5 ? (earthPos / len) : SIMD3<Float>(1, 0, 0)
+        let toSun = -antiSun
+        let tangent = SIMD3<Float>(-antiSun.z, 0, antiSun.x)
+        let r = eclipseMoonOrbitRadius
+
+        switch preset {
+        case .solarEclipse:
+            let sweep = p * 0.62
+            let dir = toSun * cos(sweep) + tangent * sin(sweep)
+            return earthPos + dir * r + SIMD3<Float>(0, sin(sweep) * 0.04, 0)
+        case .lunarEclipse:
+            let sweep = p * 0.68
+            let dir = antiSun * cos(sweep) + tangent * sin(sweep)
+            return earthPos + dir * r + SIMD3<Float>(0, sin(sweep) * 0.03, 0)
+        case .planetParade:
+            return earthPos + (tangent * 0.85 + antiSun * 0.52) * r
+        }
+    }
+
+    /// Exact 1:1 relative diameter horizontal lineup with Sun's right limb curving at x = -1.60.
+    public static func trueSizeLineup(includePluto: Bool) -> [SizeLineupEntry] {
+        let jupiterR = SolarSystemCatalog.body(id: "jupiter").meanRadiusKm
+        let earthR = SolarSystemCatalog.earth.meanRadiusKm
+        let scale = Double(sizeLineupJupiterRadius) / jupiterR
+
+        var bodies = SolarSystemCatalog.primaryBodies
+        if includePluto {
+            bodies.append(SolarSystemCatalog.pluto)
+        }
+
+        var entries: [SizeLineupEntry] = []
+        entries.reserveCapacity(bodies.count)
+
+        var cursorX: Float = 0.0
+        var prevExtent: Float = 0.0
+        var hasPlacedPlanet = false
+
+        for body in bodies {
+            let r = Float(body.meanRadiusKm * scale)
+            let dRatio = body.meanRadiusKm / earthR
+            let vRatio = dRatio * dRatio * dRatio
+
+            if body.isStar {
+                entries.append(SizeLineupEntry(
+                    bodyID: body.id,
+                    position: SIMD3<Float>(-1.60 - r, 0, 0),
+                    visualRadius: r,
+                    earthDiameterRatio: dRatio,
+                    earthVolumeRatio: vRatio
+                ))
+                continue
+            }
+
+            let extent = r * (body.hasRings ? body.ringOuterRadius : 1.0)
+            let centerX: Float
+            if !hasPlacedPlanet {
+                centerX = extent
+                hasPlacedPlanet = true
+            } else {
+                let gap = max(0.22, max(prevExtent, extent) * 0.18 + 0.16)
+                centerX = cursorX + prevExtent + gap + extent
+            }
+            cursorX = centerX
+            prevExtent = extent
+
+            entries.append(SizeLineupEntry(
+                bodyID: body.id,
+                position: SIMD3<Float>(centerX, 0, 0),
+                visualRadius: r,
+                earthDiameterRatio: dRatio,
+                earthVolumeRatio: vRatio
+            ))
+        }
+        return entries
+    }
+
+    /// Computes clean framing target and camera distance for each True Size Lineup focus preset.
+    public static func sizeLineupCameraFrame(
+        entries: [SizeLineupEntry],
+        focus: SizeLineupFocus
+    ) -> (target: SIMD3<Float>, distance: Float) {
+        let planets = entries.filter { $0.bodyID != "sun" }
+        guard let firstPlanet = planets.first, let lastPlanet = planets.last else {
+            return (.zero, 20.0)
+        }
+
+        func outerExtent(_ entry: SizeLineupEntry) -> Float {
+            let body = SolarSystemCatalog.body(id: entry.bodyID)
+            return entry.visualRadius * (body.hasRings ? body.ringOuterRadius : 1.0)
+        }
+
+        switch focus {
+        case .allWithSun:
+            let minX: Float = -4.2
+            let maxX = lastPlanet.position.x + outerExtent(lastPlanet) + 0.8
+            let span = max(4.0, maxX - minX)
+            return (SIMD3<Float>((minX + maxX) * 0.5, 0, 0), span * 1.18)
+        case .planets:
+            let minX = firstPlanet.position.x - outerExtent(firstPlanet) - 0.3
+            let maxX = lastPlanet.position.x + outerExtent(lastPlanet) + 0.4
+            let span = max(4.0, maxX - minX)
+            return (SIMD3<Float>((minX + maxX) * 0.5, 0, 0), span * 1.06)
+        case .rockyWorlds:
+            let rockyIDs: Set<String> = ["mercury", "venus", "earth", "mars"]
+            let rocky = planets.filter { rockyIDs.contains($0.bodyID) }
+            let rFirst = rocky.first ?? firstPlanet
+            let rLast = rocky.last ?? lastPlanet
+            let minX = rFirst.position.x - rFirst.visualRadius - 0.12
+            let maxX = rLast.position.x + rLast.visualRadius + 0.12
+            let span = max(1.0, maxX - minX)
+            return (SIMD3<Float>((minX + maxX) * 0.5, 0, 0), max(2.15, span * 1.48))
+        }
+    }
+
     /// Right-handed perspective projection mapping view-space [-near, -far] to Metal clip Z [0, 1].
     public static func perspective(fovyRadians: Float, aspect: Float, near: Float, far: Float) -> simd_float4x4 {
         let yScale = 1.0 / tan(fovyRadians * 0.5)

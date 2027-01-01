@@ -80,6 +80,154 @@ public struct MarsTransferState: Equatable, Sendable {
     public init() {}
 }
 
+public enum SolarSystemEventPreset: String, CaseIterable, Identifiable, Sendable {
+    case planetParade = "parade"
+    case solarEclipse = "solar-eclipse"
+    case lunarEclipse = "lunar-eclipse"
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .planetParade: "Planet Parade"
+        case .solarEclipse: "Solar Eclipse"
+        case .lunarEclipse: "Lunar Eclipse"
+        }
+    }
+
+    public var shortTitle: String {
+        switch self {
+        case .planetParade: "Parade"
+        case .solarEclipse: "Solar Eclipse"
+        case .lunarEclipse: "Lunar Eclipse"
+        }
+    }
+
+    public var icon: String {
+        switch self {
+        case .planetParade: "sparkles"
+        case .solarEclipse: "circle.circle.fill"
+        case .lunarEclipse: "moon.fill"
+        }
+    }
+
+    public var badgeLabel: String {
+        switch self {
+        case .planetParade: "GRAND SYZYGY"
+        case .solarEclipse: "TOTAL SOLAR ECLIPSE"
+        case .lunarEclipse: "TOTAL LUNAR ECLIPSE"
+        }
+    }
+
+    public var scienceFact: String {
+        switch self {
+        case .planetParade:
+            "All planets align along one heliocentric ray—a rare planetary parade echoing NASA's 1977 Voyager Grand Tour."
+        case .solarEclipse:
+            "The Moon is ~400× smaller than the Sun and ~400× closer, matching its ~0.5° sky width to cast a dark umbra on Earth."
+        case .lunarEclipse:
+            "Earth blocks direct sunlight while its atmosphere refracts long red wavelengths into the umbra, turning the Moon copper-red."
+        }
+    }
+}
+
+public struct SolarEventState: Equatable, Sendable {
+    public var preset: SolarSystemEventPreset
+    /// -1.0 (approaching) ... 0.0 (peak syzygy / totality) ... +1.0 (departing)
+    public var phase: Double
+    public var isSweeping: Bool
+
+    public init(preset: SolarSystemEventPreset = .planetParade, phase: Double = 0.0, isSweeping: Bool = false) {
+        self.preset = preset
+        self.phase = phase
+        self.isSweeping = isSweeping
+    }
+
+    public var phaseStatusLabel: String {
+        let absP = abs(phase)
+        switch preset {
+        case .planetParade:
+            if absP < 0.06 { return "Exact Syzygy" }
+            if absP < 0.35 { return "Tight Alignment" }
+            return phase < 0 ? "Converging" : "Drifting Apart"
+        case .solarEclipse:
+            if absP < 0.09 { return "Peak Totality" }
+            if absP < 0.42 { return "Partial Eclipse" }
+            return phase < 0 ? "Approaching" : "Departing"
+        case .lunarEclipse:
+            if absP < 0.16 { return "Blood Moon Totality" }
+            if absP < 0.48 { return "Partial Umbra" }
+            return phase < 0 ? "Entering Shadow" : "Exiting Shadow"
+        }
+    }
+}
+
+public enum SizeLineupFocus: String, CaseIterable, Identifiable, Sendable {
+    case allWithSun = "sun"
+    case planets = "planets"
+    case rockyWorlds = "rocky"
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .allWithSun: "All + Sun"
+        case .planets: "Planets"
+        case .rockyWorlds: "Rocky Worlds"
+        }
+    }
+
+    public var icon: String {
+        switch self {
+        case .allWithSun: "sun.max.fill"
+        case .planets: "globe.americas.fill"
+        case .rockyWorlds: "circle.grid.2x2.fill"
+        }
+    }
+}
+
+public struct SizeLineupEntry: Equatable, Sendable {
+    public let bodyID: String
+    public let position: SIMD3<Float>
+    public let visualRadius: Float
+    public let earthDiameterRatio: Double
+    public let earthVolumeRatio: Double
+
+    public init(
+        bodyID: String,
+        position: SIMD3<Float>,
+        visualRadius: Float,
+        earthDiameterRatio: Double,
+        earthVolumeRatio: Double
+    ) {
+        self.bodyID = bodyID
+        self.position = position
+        self.visualRadius = visualRadius
+        self.earthDiameterRatio = earthDiameterRatio
+        self.earthVolumeRatio = earthVolumeRatio
+    }
+
+    public static func comparisonSubtitle(for body: PlanetaryBody) -> String {
+        let earthR = SolarSystemCatalog.earth.meanRadiusKm
+        let dRatio = body.meanRadiusKm / earthR
+        let vRatio = dRatio * dRatio * dRatio
+        if body.id == "earth" {
+            return "1.00× Reference · \(Int(body.diameterKm.rounded()).formatted()) km diameter"
+        }
+        let dStr = dRatio >= 10.0 ? String(format: "%.1f×", dRatio) : String(format: "%.2f×", dRatio)
+        let vStr: String
+        if vRatio >= 2.0 {
+            vStr = "\(Int(vRatio.rounded()).formatted()) Earths by volume"
+        } else if vRatio >= 0.85 {
+            vStr = "≈ Earth's twin by volume"
+        } else {
+            let inv = Int((1.0 / max(1e-6, vRatio)).rounded())
+            vStr = "\(inv.formatted())× smaller by volume"
+        }
+        return "\(dStr) Earth width · \(vStr)"
+    }
+}
+
 public enum SolarSystemPhenomenaCatalog {
     /// Pluto crosses inside Neptune's orrery radius (14.90) at perihelion (13.24) while tilted 17.16°.
     public static let plutoOrbit = EccentricOrbitSpec(
