@@ -16,6 +16,7 @@ struct SpaceXProfileView: View {
     @State private var isolatedPartID: String?
     @State private var explodeAmount: Double = 0.0
     @State private var scaleCompareMode: Bool = false
+    @State private var showAssembledLabels: Bool = true
     @State private var inspectorTab: ComponentInspectorTab = .overview
     @State private var viewportController = RocketViewportController()
 
@@ -80,7 +81,7 @@ struct SpaceXProfileView: View {
         .padding(20)
         .onAppear {
             if selectedPartID == nil {
-                selectedPartID = vm.activeSpaceXRocket.hotspots.last?.id ?? vm.activeSpaceXRocket.hotspots.first?.id
+                selectedPartID = vm.activeSpaceXRocket.hotspots.first?.id
             }
             flightController.currentState = SpaceXFlightSimulator.evaluate(vehicle: vm.activeSpaceXFlightVehicle, progress: 0.0)
             flightController.scrub(to: 0.0)
@@ -91,7 +92,7 @@ struct SpaceXProfileView: View {
         }
         .onChange(of: vm.activeSpaceXRocket.id) { _, _ in
             isolatedPartID = nil
-            selectedPartID = vm.activeSpaceXRocket.hotspots.last?.id ?? vm.activeSpaceXRocket.hotspots.first?.id
+            selectedPartID = vm.activeSpaceXRocket.hotspots.first?.id
         }
         .onChange(of: vm.activeSpaceXFlightVehicle) { _, newVehicle in
             flightController.currentState = SpaceXFlightSimulator.evaluate(vehicle: newVehicle, progress: 0.0)
@@ -131,6 +132,10 @@ struct SpaceXProfileView: View {
         .onKeyPress(.escape) {
             if isolatedPartID != nil {
                 isolatedPartID = nil
+                return .handled
+            }
+            if viewportController.isFocusedOnPart {
+                viewportController.clearFocus()
                 return .handled
             }
             return .ignored
@@ -473,7 +478,7 @@ struct SpaceXProfileView: View {
 
     private var rocketFleetTab: some View {
         let rocket = vm.activeSpaceXRocket
-        let activePart = rocket.hotspots.first { $0.id == selectedPartID } ?? rocket.hotspots.last ?? rocket.hotspots.first
+        let activePart = rocket.hotspots.first { $0.id == selectedPartID } ?? rocket.hotspots.first
 
         return VStack(spacing: 12) {
             // Rocket selector strip + True-to-Scale 3D Lineup toggle
@@ -539,16 +544,16 @@ struct SpaceXProfileView: View {
             HStack(spacing: 14) {
                 // Interactive 3D SceneKit Stage
                 ZStack {
-                    // Radial graphite studio backdrop (high contrast for both stainless steel & dark ceramic tiles)
+                    // Calibrated mid-dark graphite studio cyclorama (clear silhouette contrast for both white hulls & black tiles)
                     RadialGradient(
                         colors: [
-                            Color(red: 0.135, green: 0.155, blue: 0.205),
-                            Color(red: 0.068, green: 0.078, blue: 0.105),
-                            Color(red: 0.032, green: 0.038, blue: 0.052)
+                            Color(red: 0.18, green: 0.205, blue: 0.255),
+                            Color(red: 0.085, green: 0.098, blue: 0.128),
+                            Color(red: 0.045, green: 0.052, blue: 0.070)
                         ],
                         center: .center,
-                        startRadius: 24,
-                        endRadius: 430
+                        startRadius: 28,
+                        endRadius: 480
                     )
 
                     // Live interactive 3D PBR rocket viewport
@@ -558,6 +563,7 @@ struct SpaceXProfileView: View {
                         explodeAmount: explodeAmount,
                         selectedPartID: activePart?.id,
                         isolatedPartID: isolatedPartID,
+                        showAssembledLabels: showAssembledLabels,
                         controller: viewportController,
                         onSelectPart: { pid in
                             withAnimation(.easeOut(duration: 0.18)) {
@@ -581,6 +587,38 @@ struct SpaceXProfileView: View {
                         }
                     )
 
+                    // Technical leader lines beneath assembled-view callout pills
+                    if !scaleCompareMode {
+                        Canvas { ctx, size in
+                            for lbl in viewportController.projectedLabels where lbl.isAssembledCallout {
+                                guard let anchor = lbl.anchorPoint else { continue }
+                                let isSel = (lbl.id == activePart?.id)
+                                let isHov = (lbl.id == viewportController.hoveredPartID)
+                                let edgeX = lbl.point.x + (lbl.side < 0 ? 52 : -52)
+                                let clampedEnd = CGPoint(
+                                    x: max(20, min(size.width - 20, edgeX)),
+                                    y: max(36, min(size.height - 62, lbl.point.y))
+                                )
+                                let elbowX = lbl.side < 0 ? max(anchor.x - 18, clampedEnd.x + 14) : min(anchor.x + 18, clampedEnd.x - 14)
+                                let lineColor: Color = isSel
+                                    ? Color(red: 0.42, green: 0.72, blue: 1.0, opacity: 0.92)
+                                    : Color.white.opacity(isHov ? 0.78 : 0.28)
+                                let path = Path { p in
+                                    p.move(to: anchor)
+                                    p.addLine(to: CGPoint(x: elbowX, y: clampedEnd.y))
+                                    p.addLine(to: clampedEnd)
+                                }
+                                ctx.stroke(path, with: .color(lineColor), lineWidth: isSel ? 1.2 : 0.8)
+                                let dotR: CGFloat = isSel ? 3.2 : 2.1
+                                ctx.fill(
+                                    Path(ellipseIn: CGRect(x: anchor.x - dotR, y: anchor.y - dotR, width: dotR * 2, height: dotR * 2)),
+                                    with: .color(isSel ? Color(red: 0.48, green: 0.78, blue: 1.0) : Color.white.opacity(isHov ? 0.92 : 0.55))
+                                )
+                            }
+                        }
+                        .allowsHitTesting(false)
+                    }
+
                     // Projected 3D->2D component / fleet labels
                     GeometryReader { geo in
                         ForEach(viewportController.projectedLabels) { lbl in
@@ -598,28 +636,29 @@ struct SpaceXProfileView: View {
                             } label: {
                                 VStack(spacing: 1) {
                                     Text(lbl.text)
-                                        .font(.system(size: 10.5, weight: isSel ? .semibold : .medium, design: .rounded))
-                                        .foregroundStyle(isSel ? Color(red: 0.66, green: 0.84, blue: 1.0) : .white.opacity(isHov ? 0.96 : 0.78))
+                                        .font(.system(size: lbl.isAssembledCallout ? 10 : 10.5, weight: isSel ? .semibold : .medium, design: .rounded))
+                                        .foregroundStyle(isSel ? Color(red: 0.70, green: 0.87, blue: 1.0) : .white.opacity(isHov ? 0.96 : 0.80))
+                                        .lineLimit(1)
                                     if let sub = lbl.subtext {
                                         Text(sub)
                                             .font(.system(size: 9, weight: .bold, design: .monospaced))
                                             .foregroundStyle(.white.opacity(0.55))
                                     }
                                 }
-                                .padding(.horizontal, isSel ? 9 : 6)
+                                .padding(.horizontal, isSel ? 9 : 7)
                                 .padding(.vertical, 3)
                                 .background(
                                     Capsule()
-                                        .fill(isSel ? accentBlue.opacity(0.24) : Color.black.opacity(isHov ? 0.55 : 0.34))
+                                        .fill(isSel ? accentBlue.opacity(0.24) : Color.black.opacity(isHov ? 0.62 : 0.42))
                                 )
                                 .overlay(
                                     Capsule()
-                                        .strokeBorder(isSel ? accentBlue.opacity(0.75) : .white.opacity(isHov ? 0.25 : 0.08), lineWidth: isSel ? 1.0 : 0.5)
+                                        .strokeBorder(isSel ? accentBlue.opacity(0.80) : .white.opacity(isHov ? 0.30 : 0.12), lineWidth: isSel ? 1.0 : 0.5)
                                 )
                             }
                             .buttonStyle(.plain)
                             .position(
-                                x: max(54, min(geo.size.width - 54, lbl.point.x)),
+                                x: max(68, min(geo.size.width - 68, lbl.point.x)),
                                 y: max(36, min(geo.size.height - 62, lbl.point.y))
                             )
                         }
@@ -667,7 +706,7 @@ struct SpaceXProfileView: View {
                         Spacer()
 
                         // Bottom Floating Exploded-View & Camera Control Pill
-                        bottomViewportControlPill
+                        bottomViewportControlPill(activePartID: activePart?.id)
                             .padding(.bottom, 12)
                             .padding(.horizontal, 14)
                     }
@@ -688,7 +727,7 @@ struct SpaceXProfileView: View {
         }
     }
 
-    private var bottomViewportControlPill: some View {
+    private func bottomViewportControlPill(activePartID: String?) -> some View {
         HStack(spacing: 10) {
             if !scaleCompareMode {
                 let isExploded = explodeAmount >= 0.5
@@ -740,8 +779,31 @@ struct SpaceXProfileView: View {
                 Divider().frame(height: 20).background(.white.opacity(0.18))
             }
 
-            // Camera Zoom, Rotate, Turntable & Reset buttons
+            // Labels toggle, Focus component & Camera controls
             HStack(spacing: 4) {
+                if !scaleCompareMode {
+                    cameraIconButton(
+                        showAssembledLabels ? "tag.fill" : "tag",
+                        active: showAssembledLabels,
+                        help: showAssembledLabels ? "Hide component callouts" : "Show component callouts"
+                    ) {
+                        showAssembledLabels.toggle()
+                    }
+                    if explodeAmount < 0.08 && isolatedPartID == nil {
+                        cameraIconButton(
+                            "scope",
+                            active: viewportController.isFocusedOnPart,
+                            help: viewportController.isFocusedOnPart ? "Unfocus component" : "Focus selected component"
+                        ) {
+                            if viewportController.isFocusedOnPart {
+                                viewportController.clearFocus()
+                            } else {
+                                viewportController.focusPart(id: activePartID)
+                            }
+                        }
+                    }
+                    Divider().frame(height: 16).background(.white.opacity(0.14)).padding(.horizontal, 2)
+                }
                 cameraIconButton("minus", help: "Zoom out") { viewportController.zoomOut() }
                 cameraIconButton("plus", help: "Zoom in") { viewportController.zoomIn() }
                 cameraIconButton("rotate.right", help: "Rotate 45°") { viewportController.rotateRight() }
@@ -790,7 +852,7 @@ struct SpaceXProfileView: View {
 
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 6) {
                     monoStat("HEIGHT", String(format: "%.1f m", rocket.heightMeters))
-                    monoStat("DIAMETER", String(format: "%.1f m", rocket.diameterMeters))
+                    monoStat(rocket.widthLabel, String(format: "%.1f m", rocket.diameterMeters))
                     monoStat("THRUST", rocket.thrustKN)
                     monoStat("PAYLOAD", rocket.payloadLEO)
                 }
@@ -891,31 +953,58 @@ struct SpaceXProfileView: View {
                         }
                     }
 
-                    // Isolate Component Toggle Button
-                    Button {
-                        withAnimation(.spring(response: 0.32, dampingFraction: 0.84)) {
-                            isolatedPartID = isIsolated ? nil : part.id
+                    // Focus + Isolate Component Action Row
+                    HStack(spacing: 8) {
+                        if explodeAmount < 0.08 && isolatedPartID == nil {
+                            Button {
+                                if viewportController.isFocusedOnPart {
+                                    viewportController.clearFocus()
+                                } else {
+                                    viewportController.focusPart(id: part.id)
+                                }
+                            } label: {
+                                Image(systemName: "scope")
+                                    .font(.system(size: 12.5, weight: .semibold))
+                                    .frame(width: 34, height: 32)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                            .fill(viewportController.isFocusedOnPart ? accentBlue.opacity(0.28) : Color.white.opacity(0.08))
+                                    )
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                            .strokeBorder(viewportController.isFocusedOnPart ? accentBlue.opacity(0.80) : .white.opacity(0.16), lineWidth: 0.8)
+                                    )
+                                    .foregroundStyle(.white)
+                            }
+                            .buttonStyle(.plain)
+                            .help(viewportController.isFocusedOnPart ? "Unfocus component" : "Focus component in assembled view")
                         }
-                    } label: {
-                        HStack(spacing: 7) {
-                            Image(systemName: isIsolated ? "square.grid.2x2" : "cube")
-                                .font(.system(size: 12, weight: .semibold))
-                            Text(isIsolated ? "Show all components" : "Isolate component")
-                                .font(.system(size: 11.5, weight: .semibold))
+
+                        Button {
+                            withAnimation(.spring(response: 0.32, dampingFraction: 0.84)) {
+                                isolatedPartID = isIsolated ? nil : part.id
+                            }
+                        } label: {
+                            HStack(spacing: 7) {
+                                Image(systemName: isIsolated ? "square.grid.2x2" : "cube")
+                                    .font(.system(size: 12, weight: .semibold))
+                                Text(isIsolated ? "Show all components" : "Isolate component")
+                                    .font(.system(size: 11.5, weight: .semibold))
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 8)
+                            .background(
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .fill(isIsolated ? accentBlue.opacity(0.28) : Color.white.opacity(0.08))
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .strokeBorder(isIsolated ? accentBlue.opacity(0.80) : .white.opacity(0.16), lineWidth: 0.8)
+                            )
+                            .foregroundStyle(.white)
                         }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 8)
-                        .background(
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .fill(isIsolated ? accentBlue.opacity(0.28) : Color.white.opacity(0.08))
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .strokeBorder(isIsolated ? accentBlue.opacity(0.80) : .white.opacity(0.16), lineWidth: 0.8)
-                        )
-                        .foregroundStyle(.white)
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
                 }
                 .padding(14)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
