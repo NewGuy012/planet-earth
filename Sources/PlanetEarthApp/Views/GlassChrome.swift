@@ -15,6 +15,7 @@ extension WonderEra {
         case .modern: "diamond.fill"
         case .natural: "mountain.2.fill"
         case .landmark: "building.columns.fill"
+        case .building: "building.2.fill"
         case .planetary: "mappin.circle.fill"
         }
     }
@@ -25,7 +26,19 @@ extension WonderEra {
         case .modern: .mint
         case .natural: .green
         case .landmark: .cyan
+        case .building: Color(red: 0.72, green: 0.58, blue: 1.0)
         case .planetary: .orange
+        }
+    }
+
+    var shortLabel: String {
+        switch self {
+        case .ancient: "Ancient"
+        case .modern: "New 7"
+        case .natural: "Natural"
+        case .landmark: "Landmark"
+        case .building: "Building"
+        case .planetary: "Planetary"
         }
     }
 }

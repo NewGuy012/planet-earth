@@ -5,6 +5,7 @@ struct SearchSheetView: View {
     @Bindable var vm: AtlasViewModel
     @State private var query: String = ""
     @State private var filter: SearchFilter = .all
+    @State private var wonderEraFilter: WonderEra? = nil
     @FocusState private var focused: Bool
 
     private enum SearchFilter: String, CaseIterable, Identifiable {
@@ -73,9 +74,13 @@ struct SearchSheetView: View {
                     SolarSystemCatalog.dwarfPlanets.forEach { appendUnique(.body($0)) }
                 }
             case .wonders:
-                LandmarkCatalog.allLandmarks.prefix(14).forEach { appendUnique(.landmark($0)) }
+                LandmarkCatalog.allLandmarks.filter { lm in
+                    if !vm.progress.plutoUnlocked && lm.bodyID == "pluto" { return false }
+                    if let era = wonderEraFilter, lm.era != era { return false }
+                    return true
+                }.forEach { appendUnique(.landmark($0)) }
             }
-            return Array(items.prefix(18))
+            return filter == .wonders ? items : Array(items.prefix(18))
         }
 
         // Hidden Easter Egg triggers in Search (respecting active filter & deduplicating unlocked entries)
@@ -127,10 +132,12 @@ struct SearchSheetView: View {
             }.prefix(8).forEach { appendUnique(.country($0)) }
         }
         if filter == .all || filter == .wonders {
-            LandmarkCatalog.allLandmarks.filter {
-                if !vm.progress.plutoUnlocked && $0.bodyID == "pluto" { return false }
-                return $0.name.lowercased().contains(q) || $0.locationName.lowercased().contains(q)
-            }.prefix(6).forEach { appendUnique(.landmark($0)) }
+            let matching = LandmarkCatalog.allLandmarks.filter { lm in
+                if !vm.progress.plutoUnlocked && lm.bodyID == "pluto" { return false }
+                if filter == .wonders, let era = wonderEraFilter, lm.era != era { return false }
+                return lm.name.lowercased().contains(q) || lm.locationName.lowercased().contains(q) || lm.era.rawValue.lowercased().contains(q)
+            }
+            (filter == .wonders ? matching : Array(matching.prefix(6))).forEach { appendUnique(.landmark($0)) }
         }
         if filter == .all || filter == .missions {
             visibleMissions.filter { m in
@@ -149,7 +156,7 @@ struct SearchSheetView: View {
                 $0.name.lowercased().contains(q) || $0.englishName.lowercased().contains(q)
             }.prefix(5).forEach { appendUnique(.constellation($0)) }
         }
-        return Array(items.prefix(16))
+        return filter == .wonders ? items : Array(items.prefix(16))
     }
 
     var body: some View {
@@ -197,7 +204,20 @@ struct SearchSheetView: View {
                 Spacer()
             }
             .padding(.horizontal, 14)
-            .padding(.bottom, 10)
+            .padding(.bottom, filter == .wonders ? 8 : 10)
+
+            if filter == .wonders {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 5) {
+                        wonderChip(title: "All", era: nil)
+                        ForEach(WonderEra.allCases, id: \.self) { era in
+                            wonderChip(title: era.shortLabel, era: era)
+                        }
+                    }
+                    .padding(.horizontal, 14)
+                }
+                .padding(.bottom, 10)
+            }
 
             Divider().background(.white.opacity(0.14))
 
@@ -221,6 +241,28 @@ struct SearchSheetView: View {
         .atlasGlassCard(cornerRadius: 22)
         .foregroundStyle(.white)
         .onAppear { focused = true }
+    }
+
+    private func wonderChip(title: String, era: WonderEra?) -> some View {
+        let active = wonderEraFilter == era
+        let tint: Color = era?.markerColor ?? .cyan
+        return Button {
+            wonderEraFilter = era
+        } label: {
+            HStack(spacing: 4) {
+                if let era {
+                    Image(systemName: era.markerIcon)
+                        .font(.system(size: 8.5))
+                }
+                Text(title)
+                    .font(.system(size: 10, weight: active ? .semibold : .medium))
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3.5)
+            .background(active ? tint.opacity(0.24) : Color.white.opacity(0.06), in: Capsule())
+            .foregroundStyle(active ? tint : .white.opacity(0.75))
+        }
+        .buttonStyle(.plain)
     }
 
     @ViewBuilder

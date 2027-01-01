@@ -185,6 +185,13 @@ struct ContentView: View {
                     .transition(.scale(scale: 0.96).combined(with: .opacity))
             }
 
+            // Enlarged Landmark Photo Lightbox
+            if let lightboxLandmark = vm.lightboxLandmark, !vm.showSpaceX {
+                LandmarkLightboxView(vm: vm, landmark: lightboxLandmark)
+                    .zIndex(40)
+                    .transition(.opacity.combined(with: .scale(scale: 0.97)))
+            }
+
             // SpaceX Full-Window Flight Webcast & Interactive 3D Rocket Studio (⌥⇧X)
             if vm.showSpaceX {
                 SpaceXProfileView(vm: vm)
@@ -197,6 +204,7 @@ struct ContentView: View {
         .onGeometryChange(for: CGSize.self) { $0.size } action: { containerSize = $0 }
         .animation(.spring(response: 0.32, dampingFraction: 0.86), value: vm.selection != nil)
         .animation(.spring(response: 0.28, dampingFraction: 0.88), value: vm.showSearch)
+        .animation(.spring(response: 0.24, dampingFraction: 0.88), value: vm.lightboxLandmark != nil)
         .animation(.spring(response: 0.30, dampingFraction: 0.86), value: vm.showSpaceX)
         .animation(.spring(response: 0.30, dampingFraction: 0.86), value: vm.unlockToast)
         .animation(.spring(response: 0.28, dampingFraction: 0.86), value: vm.overlays.marsLaunchWindow)

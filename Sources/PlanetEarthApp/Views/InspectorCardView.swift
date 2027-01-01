@@ -461,6 +461,10 @@ struct InspectorCardView: View {
 
     @ViewBuilder
     private func landmarkContent(_ lm: PlanetaryLandmark) -> some View {
+        LandmarkHeroPhotoView(landmark: lm, repository: vm.repository) {
+            vm.lightboxLandmark = lm
+        }
+
         HStack(spacing: 6) {
             pill(lm.status.rawValue, color: lm.status == .lost ? .orange : (lm.status == .standing ? .green : .cyan))
             pill(lm.yearBuilt, color: .white.opacity(0.75))

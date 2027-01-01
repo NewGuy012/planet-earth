@@ -55,6 +55,7 @@ public final class AtlasViewModel {
     }
 
     public var showSearch: Bool = false
+    public var lightboxLandmark: PlanetaryLandmark? = nil
     public var showSolarScrubber: Bool = false
     public var showSpaceX: Bool = false
     public var spaceXTab: SpaceXPanelTab = .flightProfile
@@ -258,6 +259,7 @@ public final class AtlasViewModel {
     }
 
     public func clearSelection() {
+        lightboxLandmark = nil
         selection = nil
         renderer.selectedCountryID = 0
         renderer.selectedConstellationID = nil
@@ -267,6 +269,7 @@ public final class AtlasViewModel {
     }
 
     public func dismissOverlays() {
+        if lightboxLandmark != nil { lightboxLandmark = nil; return }
         if showSearch { showSearch = false; return }
         if showSpaceX { showSpaceX = false; return }
         if showSolarScrubber { showSolarScrubber = false; return }

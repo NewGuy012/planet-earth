@@ -37,7 +37,7 @@
 - 🌍 **4K Interactive Earth** — Orbit, pan, and zoom a NASA Blue Marble globe with real-time day/night lighting, city lights, atmosphere, and 195 UN countries.
 - 🪐 **Solar System Explorer** — View the interactive 3D Solar System orrery (`⌘0`) with Habitable Zone, Frost Line, Asteroid & Kuiper Belts, and a live Mars Hohmann launch window simulator, or explore 25 worlds: the Sun, 8 planets (including Saturn's and Uranus's rings), 15 moons, unlockable Pluto & Charon, and Halley's Comet.
 - 🌋 **Planetary Interiors & 3D Missions** — Slice open any planet, moon, or the Sun with interactive 3D cutaway shells (`⌘9`) and inspect orbiting/interstellar spacecraft (`⌘8`) with scientific instrument breakdowns.
-- 🌦️ **Live & Scientific Overlays** — Toggle borders, terrain, live weather, time zones, 40 Earth wonders & planetary sites, orbiting moons, constellations, and a 24-hour sun scrubber.
+- 🌦️ **Live & Scientific Overlays** — Toggle borders, terrain, live weather, time zones, 68 Earth wonders, landmarks & buildings + 11 planetary sites (each with offline photography), orbiting moons, constellations, and a 24-hour sun scrubber.
 - 🗺️ **6 Map Projections** — Smoothly morph between 3D Globe, Mercator, Robinson, Mollweide, Equirectangular, and Azimuthal Equidistant.
 - 📏 **Distance & Measurement** — Compare geodesic vs. rhumb-line routes, flight times, elevation profiles, and spherical area on any planet.
 - 🧠 **Geography Quizzes** — Practice finding countries, naming highlighted regions, or solving progressive clues across world, continent, and wonder filters.
@@ -89,4 +89,5 @@ make verify    # Verify asset checksums, tests, signature, and entitlements
 - **Elevation Data:** AWS Terrain Tiles / Mapzen Terrarium (Public Domain)
 - **Borders & Time Zones:** Natural Earth (Public Domain)
 - **Country Metadata:** `mledoze/countries` (ODbL / MIT)
+- **Landmark & Planetary Photography:** [Wikimedia Commons](https://commons.wikimedia.org/) (Public Domain / CC0 / CC BY / CC BY-SA; individual credits shown on each card) & NASA Planetary Imagery (Public Domain)
 - **Stars & Constellations:** `d3-celestial` (BSD 3-Clause)
