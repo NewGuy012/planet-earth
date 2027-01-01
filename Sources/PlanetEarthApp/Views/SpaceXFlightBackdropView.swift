@@ -10,7 +10,7 @@ struct SpaceXFlightBackdropView: View {
     var body: some View {
         let atmo = Double(state.atmosphereFraction) // 0 = ground, 1 = vacuum
         let skyMix = 1.0 - atmo
-        let plasmaHeat = Double(state.reentryPlasma)
+        let plasmaHeat = Double(max(state.reentryPlasma, state.upperReentryPlasma))
 
         ZStack {
             // Deep space base
