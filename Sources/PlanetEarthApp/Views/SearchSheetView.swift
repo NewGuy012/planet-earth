@@ -52,70 +52,88 @@ struct SearchSheetView: View {
             halleyUnlocked: vm.progress.halleyUnlocked
         )
         var items: [SearchResult] = []
+        var seenIDs = Set<String>()
+        func appendUnique(_ result: SearchResult) {
+            if seenIDs.insert(result.id).inserted {
+                items.append(result)
+            }
+        }
+
         if q.isEmpty {
             switch filter {
             case .all:
-                items.append(contentsOf: SolarSystemCatalog.primaryBodies.prefix(5).map { .body($0) })
-                items.append(contentsOf: LandmarkCatalog.earthWonders.prefix(4).map { .landmark($0) })
-                items.append(contentsOf: visibleMissions.prefix(5).map { .mission($0) })
+                SolarSystemCatalog.primaryBodies.prefix(5).forEach { appendUnique(.body($0)) }
+                LandmarkCatalog.earthWonders.prefix(4).forEach { appendUnique(.landmark($0)) }
+                visibleMissions.prefix(5).forEach { appendUnique(.mission($0)) }
             case .missions:
-                items.append(contentsOf: visibleMissions.map { .mission($0) })
+                visibleMissions.forEach { appendUnique(.mission($0)) }
             case .worlds:
-                items.append(contentsOf: SolarSystemCatalog.primaryBodies.map { .body($0) })
+                SolarSystemCatalog.primaryBodies.forEach { appendUnique(.body($0)) }
                 if vm.progress.plutoUnlocked {
-                    items.append(contentsOf: SolarSystemCatalog.dwarfPlanets.map { .body($0) })
+                    SolarSystemCatalog.dwarfPlanets.forEach { appendUnique(.body($0)) }
                 }
             case .wonders:
-                items.append(contentsOf: LandmarkCatalog.allLandmarks.prefix(14).map { .landmark($0) })
+                LandmarkCatalog.allLandmarks.prefix(14).forEach { appendUnique(.landmark($0)) }
             }
             return Array(items.prefix(18))
         }
 
-        // Hidden Easter Egg triggers in Search
-        if q.contains("spacex") || q.contains("starship") || q.contains("falcon") || q.contains("dragon") || q.contains("boca") || q.contains("mechazilla") || q.contains("mars landing") {
-            items.append(contentsOf: SpaceXCatalog.missions.map { .spaceX($0) })
-            items.append(contentsOf: SpaceXCatalog.rockets.map { .rocket($0) })
+        // Hidden Easter Egg triggers in Search (respecting active filter & deduplicating unlocked entries)
+        if filter == .all,
+           q.contains("spacex") || q.contains("starship") || q.contains("falcon") || q.contains("dragon") || q.contains("boca") || q.contains("mechazilla") || q.contains("mars landing") {
+            SpaceXCatalog.missions.forEach { appendUnique(.spaceX($0)) }
+            SpaceXCatalog.rockets.forEach { appendUnique(.rocket($0)) }
         }
-        if q.contains("pluto") || q.contains("9th planet") || q.contains("ninth planet") || q.contains("dwarf planet") || q.contains("charon") || q.contains("tombaugh") || q.contains("new horizons") {
-            items.append(.plutoEasterEgg)
-            if let nh = SpaceMissionCatalog.mission(id: "new-horizons") {
-                items.append(.mission(nh))
+        let matchesPlutoEgg = q.contains("pluto") || q.contains("9th planet") || q.contains("ninth planet") || q.contains("dwarf planet") || q.contains("charon") || q.contains("tombaugh") || q.contains("new horizons")
+        if matchesPlutoEgg {
+            if filter == .all || filter == .worlds {
+                if vm.progress.plutoUnlocked {
+                    appendUnique(.body(SolarSystemCatalog.pluto))
+                } else {
+                    appendUnique(.plutoEasterEgg)
+                }
+            }
+            if (filter == .all || filter == .missions), let nh = SpaceMissionCatalog.mission(id: "new-horizons") {
+                appendUnique(.mission(nh))
             }
         }
-        if q.contains("halley") || q.contains("comet") || q.contains("1p/halley") || q.contains("2061") || q.contains("1986") || q.contains("giotto") || q.contains("orionids") || q.contains("aquariids") {
-            items.append(.halleyEasterEgg)
-            if let giotto = SpaceMissionCatalog.mission(id: "giotto") {
-                items.append(.mission(giotto))
+        let matchesHalleyEgg = q.contains("halley") || q.contains("comet") || q.contains("1p/halley") || q.contains("2061") || q.contains("1986") || q.contains("giotto") || q.contains("orionids") || q.contains("aquariids")
+        if matchesHalleyEgg {
+            if filter == .all || filter == .worlds {
+                appendUnique(.halleyEasterEgg)
             }
-        }
-        if q.contains("hohmann") || q.contains("mars window") || q.contains("launch window") {
-            items.append(.marsWindow)
-        }
-        let zoneMatches = SolarSystemPhenomenaCatalog.zones.filter {
-            $0.name.lowercased().contains(q) || $0.subtitle.lowercased().contains(q) || (q.contains("goldilocks") && $0.id == "habitable-zone")
-        }
-        items.append(contentsOf: zoneMatches.map { .solarZone($0) })
-
-        if filter == .all || filter == .worlds {
-            let worldPool = SolarSystemCatalog.allBodies.filter { b in
-                if !vm.progress.plutoUnlocked && (b.id == "pluto" || b.id == "charon") { return false }
-                return b.name.lowercased().contains(q)
+            if (filter == .all || filter == .missions), let giotto = SpaceMissionCatalog.mission(id: "giotto") {
+                appendUnique(.mission(giotto))
             }
-            items.append(contentsOf: worldPool.map { .body($0) })
         }
         if filter == .all {
-            items.append(contentsOf: vm.repository.countries.filter {
+            if q.contains("hohmann") || q.contains("mars window") || q.contains("launch window") {
+                appendUnique(.marsWindow)
+            }
+            SolarSystemPhenomenaCatalog.zones.filter {
+                $0.name.lowercased().contains(q) || $0.subtitle.lowercased().contains(q) || (q.contains("goldilocks") && $0.id == "habitable-zone")
+            }.forEach { appendUnique(.solarZone($0)) }
+        }
+
+        if filter == .all || filter == .worlds {
+            SolarSystemCatalog.allBodies.filter { b in
+                if !vm.progress.plutoUnlocked && (b.id == "pluto" || b.id == "charon") { return false }
+                return b.name.lowercased().contains(q)
+            }.forEach { appendUnique(.body($0)) }
+        }
+        if filter == .all {
+            vm.repository.countries.filter {
                 $0.name.lowercased().contains(q) || $0.capital.lowercased().contains(q) || $0.acceptedAliases.contains { $0.lowercased() == q }
-            }.prefix(8).map { .country($0) })
+            }.prefix(8).forEach { appendUnique(.country($0)) }
         }
         if filter == .all || filter == .wonders {
-            items.append(contentsOf: LandmarkCatalog.allLandmarks.filter {
+            LandmarkCatalog.allLandmarks.filter {
                 if !vm.progress.plutoUnlocked && $0.bodyID == "pluto" { return false }
                 return $0.name.lowercased().contains(q) || $0.locationName.lowercased().contains(q)
-            }.prefix(6).map { .landmark($0) })
+            }.prefix(6).forEach { appendUnique(.landmark($0)) }
         }
         if filter == .all || filter == .missions {
-            items.append(contentsOf: visibleMissions.filter { m in
+            visibleMissions.filter { m in
                 m.name.lowercased().contains(q) ||
                 m.shortLabel.lowercased().contains(q) ||
                 m.agency.lowercased().contains(q) ||
@@ -124,15 +142,18 @@ struct SearchSheetView: View {
                     $0.category.lowercased().contains(q) ||
                     $0.role.lowercased().contains(q)
                 }
-            }.prefix(10).map { .mission($0) })
+            }.prefix(10).forEach { appendUnique(.mission($0)) }
         }
         if filter == .all {
-            items.append(contentsOf: vm.repository.constellations.filter { $0.name.lowercased().contains(q) || $0.englishName.lowercased().contains(q) }.prefix(5).map { .constellation($0) })
+            vm.repository.constellations.filter {
+                $0.name.lowercased().contains(q) || $0.englishName.lowercased().contains(q)
+            }.prefix(5).forEach { appendUnique(.constellation($0)) }
         }
         return Array(items.prefix(16))
     }
 
     var body: some View {
+        let currentResults = results
         VStack(spacing: 0) {
             HStack(spacing: 10) {
                 Image(systemName: "magnifyingglass")
@@ -143,7 +164,7 @@ struct SearchSheetView: View {
                     .font(.system(size: 15))
                     .focused($focused)
                     .onSubmit {
-                        if let first = results.first { activate(first) }
+                        if let first = currentResults.first { activate(first) }
                     }
                 Button {
                     vm.showSearch = false
@@ -182,7 +203,7 @@ struct SearchSheetView: View {
 
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
-                    ForEach(results) { res in
+                    ForEach(currentResults) { res in
                         Button { activate(res) } label: {
                             resultRow(res)
                                 .padding(.horizontal, 12)

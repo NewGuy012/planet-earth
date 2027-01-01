@@ -105,8 +105,7 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
     private var spaceXArcVertexCount: Int = 0
     private var frostLineBuffer: MTLBuffer?
     private var frostLineVertexCount: Int = 0
-    private var marsTransferBuffer: MTLBuffer?
-    private var halleyTailBuffer: MTLBuffer?
+    private var marsTransferBuffers: [MTLBuffer?] = [nil, nil, nil]
     private var routeGeodesicBuffer: MTLBuffer?
     private var routeGeodesicCount: Int = 0
     private var routeRhumbBuffer: MTLBuffer?
@@ -641,6 +640,14 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
                 return nil
             }
             let localHit = SphereMath.rotateY(hit, radians: -bodySpinRad)
+            if !isSolarSystemView && cutawayProgress > 0.005 {
+                let eased = cutawayProgress * cutawayProgress * (3.0 - 2.0 * cutawayProgress)
+                let cutAngle = eased * (Float.pi * 0.5)
+                if localHit.y > 0.0 && localHit.z > -0.001 && localHit.x > -0.001 {
+                    let phi = atan2(max(0.0, localHit.x), max(0.0, localHit.z))
+                    if phi < cutAngle { return nil }
+                }
+            }
             return SphereMath.unitXYZToLatLon(localHit)
         } else {
             // Intersect z = 0 plane
@@ -1124,23 +1131,19 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
             enc.setFragmentBytes(&hu, length: MemoryLayout<GlobeUniforms>.stride, index: 1)
             enc.drawIndexedPrimitives(type: .triangle, indexCount: bodyIndexCount, indexType: .uint32, indexBuffer: bodyIndexBuffer, indexBufferOffset: 0)
 
-            // Dynamic anti-solar blue ion tail + curved golden dust tail
+            // Dynamic anti-solar blue ion tail + curved golden dust tail (72 verts = 2304 B < 4 KB inline limit)
             enc.setDepthStencilState(depthReadOnlyState)
             let tailVerts = Self.makeHalleyTailVertices(cometPos: hPos, velocityDir: hVel)
             if !tailVerts.isEmpty {
                 let needed = tailVerts.count * MemoryLayout<WorldLineVert>.stride
-                if halleyTailBuffer == nil || halleyTailBuffer!.length < needed {
-                    halleyTailBuffer = device.makeBuffer(length: max(needed, 4096), options: .storageModeShared)
-                }
-                if let buf = halleyTailBuffer {
-                    _ = tailVerts.withUnsafeBytes { raw in
-                        memcpy(buf.contents(), raw.baseAddress!, raw.count)
+                enc.setRenderPipelineState(cometTailPipeline)
+                enc.setVertexBytes(&lineBaseU, length: MemoryLayout<GlobeUniforms>.stride, index: 1)
+                tailVerts.withUnsafeBytes { raw in
+                    if let base = raw.baseAddress {
+                        enc.setVertexBytes(base, length: needed, index: 0)
                     }
-                    enc.setRenderPipelineState(cometTailPipeline)
-                    enc.setVertexBytes(&lineBaseU, length: MemoryLayout<GlobeUniforms>.stride, index: 1)
-                    enc.setVertexBuffer(buf, offset: 0, index: 0)
-                    enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: tailVerts.count)
                 }
+                enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: tailVerts.count)
             }
         }
 
@@ -1189,15 +1192,16 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
             enc.drawPrimitives(type: .point, vertexStart: 0, vertexCount: kuiperBeltCount)
         }
 
-        // 2d. Interactive Mars Hohmann Transfer Arc & Phase Wedge
+        // 2d. Interactive Mars Hohmann Transfer Arc & Phase Wedge (triple-buffered to avoid CPU/GPU race)
         if overlays.marsLaunchWindow {
             let marsVerts = makeMarsTransferLineVertices()
             if !marsVerts.isEmpty {
                 let needed = marsVerts.count * MemoryLayout<WorldLineVert>.stride
-                if marsTransferBuffer == nil || marsTransferBuffer!.length < needed {
-                    marsTransferBuffer = device.makeBuffer(length: max(needed, 8192), options: .storageModeShared)
+                let slot = frameCounter % marsTransferBuffers.count
+                if marsTransferBuffers[slot] == nil || marsTransferBuffers[slot]!.length < needed {
+                    marsTransferBuffers[slot] = device.makeBuffer(length: max(needed, 8192), options: .storageModeShared)
                 }
-                if let mBuf = marsTransferBuffer {
+                if let mBuf = marsTransferBuffers[slot] {
                     _ = marsVerts.withUnsafeBytes { raw in
                         memcpy(mBuf.contents(), raw.baseAddress!, raw.count)
                     }

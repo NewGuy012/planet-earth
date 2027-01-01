@@ -85,6 +85,8 @@ public struct QuizEngine: Sendable {
     public private(set) var isQuestionResolved: Bool = false
 
     private let pool: [QuizTarget]
+    private let shuffled: Bool
+    private static let posixLocale = Locale(identifier: "en_US_POSIX")
 
     public init(
         mode: QuizMode,
@@ -96,6 +98,7 @@ public struct QuizEngine: Sendable {
     ) {
         self.mode = mode
         self.region = region
+        self.shuffled = shuffled
         let filteredPool: [QuizTarget]
         if region == .wonders {
             filteredPool = wonders.map { .wonder($0) }
@@ -174,7 +177,7 @@ public struct QuizEngine: Sendable {
         revealedClueCount = 1
         lastFeedback = nil
         isQuestionResolved = false
-        buildChoices(shuffled: true)
+        buildChoices(shuffled: shuffled)
     }
 
     public var summary: QuizRoundSummary {
@@ -231,7 +234,7 @@ public struct QuizEngine: Sendable {
     // MARK: - Normalized Fuzzy / Alias Answer Matching
 
     public static func normalize(_ s: String) -> String {
-        let folded = s.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+        let folded = s.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: posixLocale)
         let cleaned = folded.unicodeScalars.map { scalar -> Character in
             CharacterSet.alphanumerics.contains(scalar) ? Character(scalar) : " "
         }

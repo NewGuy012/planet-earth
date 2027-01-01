@@ -34,6 +34,7 @@ public final class AtlasViewModel {
     public var lastClickedElevation: (point: GeoPoint, meters: Double)?
 
     // Measure State
+    public static let maxAreaWaypoints = 64
     public var measureWaypoints: [GeoPoint] = []
     public var activeRoute: RouteComparison?
     public var areaKm2: Double = 0
@@ -209,6 +210,7 @@ public final class AtlasViewModel {
     public func setMode(_ newMode: AppMode) {
         mode = newMode
         selection = nil
+        renderer.selectedCountryID = 0
         renderer.quizCorrectCountryID = 0
         renderer.quizWrongCountryID = 0
         switch newMode {
@@ -217,6 +219,7 @@ public final class AtlasViewModel {
         case .measure:
             quizEngine = nil
         case .quiz(let qm):
+            clearMeasurements()
             if isSolarSystemView || !activeBody.isEarth { switchBody(SolarSystemCatalog.earth) }
             quizMode = qm
             startQuiz()
@@ -304,7 +307,11 @@ public final class AtlasViewModel {
         renderer.resetMarsTransferProbe()
     }
     public func toggleConstellations() { overlays.constellations.toggle(); syncOverlays() }
-    public func toggleDayNight() { overlays.dayNight.toggle(); syncOverlays() }
+    public func toggleDayNight() {
+        overlays.dayNight.toggle()
+        if !overlays.dayNight { stopSolarPlayback() }
+        syncOverlays()
+    }
     public func toggleAutoRotate() {
         overlays.autoRotate.toggle()
         syncOverlays()
@@ -801,6 +808,7 @@ public final class AtlasViewModel {
                 recomputeRoute()
             }
         case .area:
+            guard measureWaypoints.count < Self.maxAreaWaypoints else { return }
             measureWaypoints.append(point)
             renderer.measureWaypoints = measureWaypoints
             renderer.areaPoints = measureWaypoints
@@ -989,6 +997,7 @@ public final class AtlasViewModel {
     // MARK: - SpaceX Easter Egg
 
     public func openSpaceX(missionID: String? = nil, rocketID: SpaceXRocketID? = nil, tab: SpaceXPanelTab = .flightProfile) {
+        stopSolarPlayback()
         if !progress.spaceXUnlocked {
             progress.spaceXUnlocked = true
         }

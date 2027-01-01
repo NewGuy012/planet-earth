@@ -607,12 +607,22 @@ struct SolarScrubberPopover: View {
         .padding(14)
         .frame(width: 260)
         .onAppear {
-            if let override = vm.overlays.solarTimeOverride {
-                let hours = override.timeIntervalSinceNow / 3600.0
-                offsetHours = min(12, max(-12, (hours * 4).rounded() / 4))
-            } else {
-                offsetHours = 0
+            syncOffsetFromOverride(vm.overlays.solarTimeOverride)
+        }
+        .onChange(of: vm.overlays.solarTimeOverride) { _, newOverride in
+            syncOffsetFromOverride(newOverride)
+        }
+    }
+
+    private func syncOffsetFromOverride(_ override: Date?) {
+        if let override {
+            let hours = override.timeIntervalSinceNow / 3600.0
+            let snapped = min(12, max(-12, (hours * 4).rounded() / 4))
+            if abs(snapped - offsetHours) >= 0.25 {
+                offsetHours = snapped
             }
+        } else {
+            offsetHours = 0
         }
     }
 }

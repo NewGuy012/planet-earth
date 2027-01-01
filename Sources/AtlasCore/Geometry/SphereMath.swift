@@ -307,7 +307,7 @@ public enum SphereMath {
 
     // MARK: - Keplerian Eccentric Orbits (Pluto & Halley's Comet)
 
-    /// Solves Kepler's equation M = E - e sin(E) using 5 Newton-Raphson iterations and maps to 3D heliocentric space.
+    /// Solves Kepler's equation M = E - e sin(E) via Newton-Raphson and maps to 3D heliocentric space.
     public static func eccentricOrbitPosition(_ spec: EccentricOrbitSpec, timeSec: Double) -> SIMD3<Float> {
         let m = Double(spec.initialMeanAnomalyRad) + timeSec * Double(spec.angularSpeed)
         return eccentricOrbitPosition(spec, meanAnomalyRad: m)
@@ -315,14 +315,16 @@ public enum SphereMath {
 
     public static func eccentricOrbitPosition(_ spec: EccentricOrbitSpec, meanAnomalyRad: Double) -> SIMD3<Float> {
         let e = Double(max(0.0, min(0.95, spec.eccentricity)))
-        var m = meanAnomalyRad.truncatingRemainder(dividingBy: 2.0 * .pi)
+        var m = meanAnomalyRad.isFinite ? meanAnomalyRad.truncatingRemainder(dividingBy: 2.0 * .pi) : 0.0
         if m < 0 { m += 2.0 * .pi }
-        var E = e > 0.6 ? .pi : m
-        for _ in 0..<6 {
+        var E = e > 0.4 ? (m < .pi ? m + 0.85 * e : m - 0.85 * e) : m
+        for _ in 0..<8 {
             let f = E - e * sin(E) - m
             let fp = 1.0 - e * cos(E)
             if abs(fp) < 1e-9 { break }
-            E -= f / fp
+            let delta = f / fp
+            E -= delta
+            if abs(delta) < 1e-9 { break }
         }
         let a = Double(spec.semiMajorAxis)
         let xOrb = a * (cos(E) - e)
@@ -407,14 +409,14 @@ public enum SphereMath {
 
     /// Computes the next orrery time >= currentTime where Mars sits at targetPhaseDeg ahead of Earth.
     public static func nextMarsOptimalWindowTime(from currentTime: Double, targetPhaseDeg: Double = MarsTransferState.optimalPhaseDeg) -> Double {
-        guard let earth = SolarSystemCatalog.orrerySpecByID["earth"],
+        guard currentTime.isFinite, targetPhaseDeg.isFinite,
+              let earth = SolarSystemCatalog.orrerySpecByID["earth"],
               let mars = SolarSystemCatalog.orrerySpecByID["mars"] else { return currentTime }
         let synodicRate = Double(earth.angularSpeed - mars.angularSpeed) // positive: Earth catches up to Mars
         guard abs(synodicRate) > 1e-6 else { return currentTime }
         let currentPhase = marsPhaseAngleDeg(timeSec: currentTime)
-        var deltaDeg = currentPhase - targetPhaseDeg
-        while deltaDeg < 0 { deltaDeg += 360.0 }
-        while deltaDeg >= 360.0 { deltaDeg -= 360.0 }
+        var deltaDeg = (currentPhase - targetPhaseDeg).truncatingRemainder(dividingBy: 360.0)
+        if deltaDeg < 0 { deltaDeg += 360.0 }
         return currentTime + (deltaDeg * degToRad) / synodicRate
     }
 
@@ -458,8 +460,14 @@ public enum SphereMath {
     }
 
     public static func lookAt(eye: SIMD3<Float>, target: SIMD3<Float> = .zero, up: SIMD3<Float> = SIMD3(0, 1, 0)) -> simd_float4x4 {
-        let z = simd_normalize(eye - target)
-        let x = simd_normalize(simd_cross(up, z))
+        let diff = eye - target
+        let z = simd_length_squared(diff) > 1e-10 ? simd_normalize(diff) : SIMD3<Float>(0, 0, 1)
+        var rawX = simd_cross(up, z)
+        if simd_length_squared(rawX) < 1e-8 {
+            let fallbackUp: SIMD3<Float> = abs(z.z) < 0.9 ? SIMD3(0, 0, 1) : SIMD3(1, 0, 0)
+            rawX = simd_cross(fallbackUp, z)
+        }
+        let x = simd_normalize(rawX)
         let y = simd_cross(z, x)
         return simd_float4x4(
             SIMD4<Float>(x.x, y.x, z.x, 0),

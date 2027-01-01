@@ -15,6 +15,13 @@ public actor WeatherService {
     public static let maxPrecipBytes = 5_000_000
     public static let maxGridBytes = 256_000
     public static let maxSmallJSONBytes = 16_384
+    private static let maxCapitalCacheEntries = 256
+
+    private static let utcCalendar: Calendar = {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(secondsFromGMT: 0)!
+        return cal
+    }()
 
     public static let gibsPrecipURL = URL(string: "https://gibs.earthdata.nasa.gov/wms/epsg4326/best/wms.cgi?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=IMERG_Precipitation_Rate&STYLES=&CRS=EPSG:4326&BBOX=-90,-180,90,180&WIDTH=2048&HEIGHT=1024&FORMAT=image/png&TRANSPARENT=TRUE")!
 
@@ -131,9 +138,7 @@ public actor WeatherService {
     public static func offlineSeasonalWeatherGrid(date: Date = .now) -> GlobalWeatherGrid {
         let cols = 12
         let rows = 6
-        var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = TimeZone(secondsFromGMT: 0)!
-        let day = Double(cal.ordinality(of: .day, in: .year, for: date) ?? 180)
+        let day = Double(utcCalendar.ordinality(of: .day, in: .year, for: date) ?? 180)
         let seasonShift = -20.0 * cos(2.0 * .pi * (day + 10.0) / 365.24)
         var rgba = [UInt8](repeating: 255, count: cols * rows * 4)
         for r in 0..<rows {
@@ -188,17 +193,25 @@ public actor WeatherService {
             let decoded = try JSONDecoder().decode(Resp.self, from: data)
             let c = decoded.current
             guard c.temperature_2m.isFinite, c.temperature_2m >= -100, c.temperature_2m <= 70,
-                  c.relative_humidity_2m.isFinite,
+                  c.relative_humidity_2m.isFinite, c.relative_humidity_2m >= 0, c.relative_humidity_2m <= 100,
                   c.wind_speed_10m.isFinite, c.wind_speed_10m >= 0, c.wind_speed_10m <= 500 else {
                 return nil
             }
             let result = CapitalWeather(
                 temperatureC: c.temperature_2m,
-                humidityPercent: max(0, min(100, Int(c.relative_humidity_2m.rounded()))),
+                humidityPercent: Int(c.relative_humidity_2m.rounded()),
                 windSpeedKmh: c.wind_speed_10m,
                 weatherCode: c.weather_code,
                 fetchedAt: .now
             )
+            if capitalCache.count >= Self.maxCapitalCacheEntries {
+                let now = Date()
+                capitalCache = capitalCache.filter { now.timeIntervalSince($0.value.fetchedAt) < 900 }
+                if capitalCache.count >= Self.maxCapitalCacheEntries,
+                   let oldestKey = capitalCache.min(by: { $0.value.fetchedAt < $1.value.fetchedAt })?.key {
+                    capitalCache.removeValue(forKey: oldestKey)
+                }
+            }
             capitalCache[countryISO] = result
             return result
         } catch {

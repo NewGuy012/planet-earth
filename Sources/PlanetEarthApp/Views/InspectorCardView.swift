@@ -18,6 +18,7 @@ struct InspectorCardView: View {
     @GestureState private var liveTranslation: CGSize? = nil
     @State private var cardSize: CGSize = .zero
     @State private var isPinHovering = false
+    @State private var hoveredInteriorLayerIndex: Int? = nil
 
     private var isDragging: Bool { liveTranslation != nil }
 
@@ -56,6 +57,12 @@ struct InspectorCardView: View {
         }
         .onChange(of: containerSize) { _, _ in
             clampStoredOffset()
+        }
+        .onChange(of: target) { _, _ in
+            hoveredInteriorLayerIndex = nil
+        }
+        .onDisappear {
+            hoveredInteriorLayerIndex = nil
         }
     }
 
@@ -482,7 +489,10 @@ struct InspectorCardView: View {
                     .foregroundStyle(.orange.opacity(0.92))
                 Spacer()
                 if vm.highlightedInteriorLayerIndex != nil {
-                    Button("Clear") { vm.highlightedInteriorLayerIndex = nil }
+                    Button("Clear") {
+                        hoveredInteriorLayerIndex = nil
+                        vm.highlightedInteriorLayerIndex = nil
+                    }
                         .buttonStyle(.plain)
                         .font(.system(size: 9, weight: .semibold))
                         .foregroundStyle(.cyan)
@@ -490,9 +500,11 @@ struct InspectorCardView: View {
             }
 
             ForEach(Array(layers.enumerated()), id: \.element.id) { idx, layer in
-                let isHot = vm.highlightedInteriorLayerIndex == idx
+                let isPinned = vm.highlightedInteriorLayerIndex == idx
+                let isHovered = hoveredInteriorLayerIndex == idx
                 Button {
-                    vm.highlightedInteriorLayerIndex = isHot ? nil : idx
+                    vm.highlightedInteriorLayerIndex = isPinned ? nil : idx
+                    syncInteriorHighlight()
                 } label: {
                     VStack(alignment: .leading, spacing: 3) {
                         HStack(spacing: 7) {
@@ -515,7 +527,7 @@ struct InspectorCardView: View {
                                 .foregroundStyle(.secondary)
                         }
                         .font(.system(size: 9.5))
-                        if isHot {
+                        if isPinned {
                             Text(layer.composition)
                                 .font(.system(size: 10.5))
                                 .foregroundStyle(.white.opacity(0.9))
@@ -526,22 +538,33 @@ struct InspectorCardView: View {
                     .padding(.horizontal, 8)
                     .padding(.vertical, 6)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(isHot ? Color.cyan.opacity(0.18) : Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 9))
-                    .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(isHot ? Color.cyan.opacity(0.6) : .clear, lineWidth: 0.7))
+                    .background(
+                        isPinned ? Color.cyan.opacity(0.18) : (isHovered ? Color.white.opacity(0.10) : Color.white.opacity(0.05)),
+                        in: RoundedRectangle(cornerRadius: 9)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 9)
+                            .strokeBorder(isPinned ? Color.cyan.opacity(0.6) : (isHovered ? Color.cyan.opacity(0.32) : .clear), lineWidth: 0.7)
+                    )
                 }
                 .buttonStyle(.plain)
                 .onHover { hovering in
                     if hovering {
-                        vm.highlightedInteriorLayerIndex = idx
-                    } else if vm.highlightedInteriorLayerIndex == idx {
-                        vm.highlightedInteriorLayerIndex = nil
+                        hoveredInteriorLayerIndex = idx
+                    } else if hoveredInteriorLayerIndex == idx {
+                        hoveredInteriorLayerIndex = nil
                     }
+                    syncInteriorHighlight()
                 }
             }
         }
         .padding(10)
         .background(.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.orange.opacity(0.22), lineWidth: 0.6))
+    }
+
+    private func syncInteriorHighlight() {
+        vm.renderer.highlightedInteriorLayerIndex = Int32(hoveredInteriorLayerIndex ?? vm.highlightedInteriorLayerIndex ?? -1)
     }
 
     // MARK: - NASA Missions & Instruments
