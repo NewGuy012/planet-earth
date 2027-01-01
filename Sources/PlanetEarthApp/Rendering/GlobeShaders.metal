@@ -29,6 +29,8 @@ struct GlobeUniforms {
     float4 accentTint;       // rgb = moon/body tint, w = modelScale
     float4 modelOffset;      // xyz = translation for sub-sphere, w = axial spin deg (or solarSystemTime for belts)
     float4 cutawayParams;    // x = progress (0..1), y = highlightedLayerIdx, z = layerCount, w = innerCoreR
+    float4 shadowCaster;     // xyz = occluder world center, w = effective radius (>0 enables eclipse shadow)
+    float4 shadowStyle;      // x = penumbra softness, y = umbra darkness, z = red blood-moon tint, w = unused
 };
 
 struct InteriorUniforms {
@@ -367,6 +369,29 @@ fragment float4 bodyFragment(
                 float3 H = hVec / hLen;
                 float spec = pow(max(dot(N, H), 0.0), 42.0) * lightFactor * (1.0 - flatFade);
                 lit += float3(0.45, 0.72, 1.0) * spec * 0.24;
+            }
+        }
+    }
+
+    // Analytical Eclipse & Planetary Alignment Shadow Casting (Umbra, Penumbra & Blood-Moon Scattering)
+    if (u.shadowCaster.w > 0.001 && style != 1) {
+        float3 toSun = normalize(-in.worldPos);
+        float3 toCaster = u.shadowCaster.xyz - in.worldPos;
+        float proj = dot(toCaster, toSun);
+        if (proj > 0.0) {
+            float perpDist = length(toCaster - toSun * proj);
+            float r = u.shadowCaster.w;
+            float penumbra = r * max(0.05, u.shadowStyle.x);
+            float umbra = 1.0 - smoothstep(r * 0.58, r + penumbra, perpDist);
+            float core = 1.0 - smoothstep(r * 0.28, r * 0.94, perpDist);
+            float sunFacing = smoothstep(-0.18, 0.22, ndl);
+            lit *= mix(1.0, 1.0 - u.shadowStyle.y, umbra * sunFacing);
+            if (u.shadowStyle.z > 0.01) {
+                float3 bloodCol = albedo * float3(1.22, 0.25, 0.07) * 0.58;
+                lit = mix(lit, bloodCol, core * u.shadowStyle.z * sunFacing);
+            } else if (u.overlayFlags.z > 0.5 && dayNightOn > 0.5) {
+                float3 cityLights = nightTex.sample(linearWrap, in.uv).rgb;
+                lit += cityLights * float3(1.08, 0.90, 0.68) * core * sunFacing * 0.65;
             }
         }
     }

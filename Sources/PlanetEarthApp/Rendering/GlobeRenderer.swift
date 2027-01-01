@@ -21,6 +21,8 @@ struct GlobeUniforms {
     var accentTint: SIMD4<Float> = SIMD4(0.8, 0.8, 0.8, 1.0)
     var modelOffset: SIMD4<Float> = SIMD4(0, 0, 0, 1)
     var cutawayParams: SIMD4<Float> = .zero
+    var shadowCaster: SIMD4<Float> = .zero
+    var shadowStyle: SIMD4<Float> = .zero
 }
 
 struct InteriorUniforms {
@@ -34,6 +36,15 @@ public struct ProjectedMarker: Identifiable, Sendable {
     public let label: String
     public let screenPoint: CGPoint
     public let kind: Kind
+    public let labelOffsetY: CGFloat
+
+    public init(id: String, label: String, screenPoint: CGPoint, kind: Kind, labelOffsetY: CGFloat = 0) {
+        self.id = id
+        self.label = label
+        self.screenPoint = screenPoint
+        self.kind = kind
+        self.labelOffsetY = labelOffsetY
+    }
 
     public enum Kind: Equatable, Sendable {
         case microstate(Country)
@@ -106,6 +117,7 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
     private var frostLineBuffer: MTLBuffer?
     private var frostLineVertexCount: Int = 0
     private var marsTransferBuffers: [MTLBuffer?] = [nil, nil, nil]
+    private var solarEventLineBuffers: [MTLBuffer?] = [nil, nil, nil]
     private var routeGeodesicBuffer: MTLBuffer?
     private var routeGeodesicCount: Int = 0
     private var routeRhumbBuffer: MTLBuffer?
@@ -129,6 +141,8 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
     private var targetYaw: Float?
     private var targetPitch: Float?
     private var targetDistance: Float?
+    private var cameraTarget: SIMD3<Float> = .zero
+    private var targetCameraTarget: SIMD3<Float> = .zero
     private var panX: Float = 0
     private var panY: Float = 0
     private var velocityYaw: Float = 0
@@ -159,6 +173,10 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
     public var hoveredMoonID: String?
     public var isSolarSystemView: Bool = false
     public var isSolarSystemPaused: Bool = false
+    public var isSolarEventActive: Bool = false
+    public var solarEventState: SolarEventState = SolarEventState()
+    public var isSizeLineupActive: Bool = false
+    public var sizeLineupFocus: SizeLineupFocus = .allWithSun
     public var isAutoRotatePaused: Bool = true
     public var isUserDragging: Bool = false
     public var hoveredSolarBodyID: String?
@@ -181,6 +199,16 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
     private var marsLastHUDEmit: Double = -1
     private static let marsTransferDurationSec: Double = 12.802 // Exact synodic intercept from +44.3° at Mars speed 0.185 rad/s
 
+    // Solar Event & True Size Lineup smooth transition state
+    private var modeTransitionT: Float = 1.0
+    private var transitionFromPositions: [SIMD3<Float>] = []
+    private var transitionFromRadii: [Float] = []
+    private var transitionFromPlutoPos: SIMD3<Float>?
+    private var transitionFromPlutoRadius: Float = 0.22
+    private var lineupVisibility: Float = 0.0
+    private var solarEventLastHUDEmit: Double = -1
+    private var lastOrrerySnapshot: OrreryFrameSnapshot?
+
     // Animation Clock & Callbacks
     private var startTime: CFTimeInterval = CACurrentMediaTime()
     private var lastFrameTime: CFTimeInterval = CACurrentMediaTime()
@@ -195,6 +223,7 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
     private var frameCounter: Int = 0
     public var onMarkersUpdated: (@MainActor ([ProjectedMarker]) -> Void)?
     public var onMarsTransferUpdated: (@MainActor (MarsTransferState) -> Void)?
+    public var onSolarEventUpdated: (@MainActor (SolarEventState) -> Void)?
     private var lastConstellationKey: ConstellationBufferKey?
     private var lastOrbitRingsKey: OrbitRingsBufferKey?
     private var lastExtraOrbitsKey: ExtraOrbitsBufferKey?
@@ -236,7 +265,11 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
 
     private struct OrreryFrameSnapshot {
         let bodyPositions: [SIMD3<Float>]
+        let bodyRadii: [Float]
+        let moonPos: SIMD3<Float>?
+        let moonRadius: Float
         let plutoPos: SIMD3<Float>?
+        let plutoRadius: Float
         let halleyPos: SIMD3<Float>?
         let halleyVel: SIMD3<Float>?
     }
@@ -246,6 +279,7 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
     ]
 
     public init(repository: AtlasRepository) throws {
+        precondition(MemoryLayout<GlobeUniforms>.stride == 288, "GlobeUniforms stride must match Metal (288)")
         guard let dev = MTLCreateSystemDefaultDevice(),
               let queue = dev.makeCommandQueue() else {
             throw NSError(domain: "GlobeRenderer", code: 1, userInfo: [NSLocalizedDescriptionKey: "Metal device unavailable"])
@@ -462,11 +496,22 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
         panX = 0; panY = 0
         velocityYaw = 0; velocityPitch = 0
         if isSolarSystemView {
+            if isSizeLineupActive {
+                frameSizeLineup(sizeLineupFocus)
+                return
+            }
+            if isSolarEventActive {
+                frameSolarEvent(solarEventState.preset)
+                return
+            }
+            targetCameraTarget = .zero
             targetYaw = 0.48
             targetPitch = 0.50
             targetDistance = 27.5
             return
         }
+        cameraTarget = .zero
+        targetCameraTarget = .zero
         if projection == .globe3D {
             let sun = SphereMath.solarSubpointDirection(
                 for: overlays.solarTimeOverride ?? .now,
@@ -493,7 +538,56 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
             if let day = body.dayTextureName { preloadTexture(named: day) }
             if let night = body.nightTextureName { preloadTexture(named: night) }
         }
+        preloadTexture(named: "moon_day")
         resetView()
+    }
+
+    public func beginSolarModeTransition() {
+        let snap = lastOrrerySnapshot ?? computeOrreryFrameSnapshot(ignoreTransition: true)
+        transitionFromPositions = snap.bodyPositions
+        transitionFromRadii = snap.bodyRadii
+        transitionFromPlutoPos = snap.plutoPos
+        transitionFromPlutoRadius = snap.plutoRadius
+        modeTransitionT = 0.0
+    }
+
+    public func frameSolarEvent(_ preset: SolarSystemEventPreset) {
+        velocityYaw = 0; velocityPitch = 0
+        switch preset {
+        case .planetParade:
+            targetCameraTarget = SIMD3<Float>(6.8, 0, 0)
+            targetYaw = -0.34
+            targetPitch = 0.24
+            targetDistance = 21.5
+        case .solarEclipse:
+            targetCameraTarget = SIMD3<Float>(4.15, 0, 0)
+            targetYaw = -0.32
+            targetPitch = 0.20
+            targetDistance = 2.10
+        case .lunarEclipse:
+            targetCameraTarget = SIMD3<Float>(4.74, 0, 0)
+            targetYaw = -0.22
+            targetPitch = 0.22
+            targetDistance = 2.20
+        }
+    }
+
+    public func frameSizeLineup(_ focus: SizeLineupFocus) {
+        velocityYaw = 0; velocityPitch = 0
+        let entries = SphereMath.trueSizeLineup(includePluto: plutoUnlocked)
+        let frame = SphereMath.sizeLineupCameraFrame(entries: entries, focus: focus)
+        targetCameraTarget = frame.target
+        targetYaw = 0.0
+        targetPitch = 0.08
+        targetDistance = frame.distance
+    }
+
+    public func returnToOrreryCamera() {
+        velocityYaw = 0; velocityPitch = 0
+        targetCameraTarget = .zero
+        targetYaw = 0.48
+        targetPitch = 0.50
+        targetDistance = 27.5
     }
 
     public func applyDrag(dx: Float, dy: Float) {
@@ -516,7 +610,8 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
     public func applyZoom(delta: Float) {
         targetDistance = nil
         let factor: Float = delta > 0 ? (1.0 - min(0.28, delta * 0.04)) : (1.0 + min(0.28, -delta * 0.04))
-        let minD: Float = isSolarSystemView ? 6.5 : 1.26
+        let allowCloseOrrery = isSolarSystemView && (isSolarEventActive || isSizeLineupActive)
+        let minD: Float = isSolarSystemView ? (allowCloseOrrery ? 1.15 : 6.5) : 1.26
         let maxD: Float = isSolarSystemView ? 48.0 : 6.2
         distance = max(minD, min(maxD, distance * factor))
     }
@@ -592,6 +687,10 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
 
     public func setActiveBody(_ body: PlanetaryBody) {
         isSolarSystemView = false
+        isSolarEventActive = false
+        isSizeLineupActive = false
+        cameraTarget = .zero
+        targetCameraTarget = .zero
         hoveredSolarBodyID = nil
         selectedSolarBodyID = nil
         bodySpinDeg = 0
@@ -625,20 +724,30 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
     public func solarSystemBodyAtViewPoint(_ pt: CGPoint, viewSize: CGSize) -> PlanetaryBody? {
         guard isSolarSystemView else { return nil }
         let ray = rayFromViewPoint(pt, viewSize: viewSize)
+        let snap = lastOrrerySnapshot ?? computeOrreryFrameSnapshot()
         var bestBody: PlanetaryBody?
         var bestDist = Float.greatestFiniteMagnitude
-        for spec in SolarSystemCatalog.orrerySpecs {
-            let pos = SphereMath.solarSystemBodyPosition(spec, timeSec: solarSystemTime)
-            let hitRadius = spec.orbitRadius == 0 ? spec.visualRadius : max(spec.visualRadius * 1.5, 0.44)
+        for (idx, spec) in SolarSystemCatalog.orrerySpecs.enumerated() {
+            let pos = snap.bodyPositions[idx]
+            let r = snap.bodyRadii[idx]
+            let minHit: Float = isSizeLineupActive ? max(r * 1.35, 0.08) : max(r * 1.5, 0.44)
+            let hitRadius = spec.orbitRadius == 0 ? r : minHit
             if let t = SphereMath.raySphereDistance(rayOrigin: ray.origin, rayDirection: ray.dir, center: pos, radius: hitRadius),
                t < bestDist {
                 bestDist = t
                 bestBody = SolarSystemCatalog.body(id: spec.bodyID)
             }
         }
-        if plutoUnlocked {
-            let pPos = SphereMath.eccentricOrbitPosition(SolarSystemPhenomenaCatalog.plutoOrbit, timeSec: solarSystemTime)
-            if let t = SphereMath.raySphereDistance(rayOrigin: ray.origin, rayDirection: ray.dir, center: pPos, radius: 0.56),
+        if let mPos = snap.moonPos {
+            if let t = SphereMath.raySphereDistance(rayOrigin: ray.origin, rayDirection: ray.dir, center: mPos, radius: max(snap.moonRadius * 1.6, 0.14)),
+               t < bestDist {
+                bestDist = t
+                bestBody = SolarSystemCatalog.body(id: "moon")
+            }
+        }
+        if plutoUnlocked, let pPos = snap.plutoPos {
+            let pHit: Float = isSizeLineupActive ? max(snap.plutoRadius * 2.2, 0.08) : 0.56
+            if let t = SphereMath.raySphereDistance(rayOrigin: ray.origin, rayDirection: ray.dir, center: pPos, radius: pHit),
                t < bestDist {
                 bestDist = t
                 bestBody = SolarSystemCatalog.pluto
@@ -648,7 +757,7 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
     }
 
     public func isHalleyCometAtViewPoint(_ pt: CGPoint, viewSize: CGSize) -> Bool {
-        guard isSolarSystemView, halleyUnlocked else { return false }
+        guard isSolarSystemView, halleyUnlocked, !isSizeLineupActive else { return false }
         let ray = rayFromViewPoint(pt, viewSize: viewSize)
         let pos = SphereMath.eccentricOrbitPosition(SolarSystemPhenomenaCatalog.halleyOrbit, timeSec: solarSystemTime)
         return SphereMath.raySphereDistance(rayOrigin: ray.origin, rayDirection: ray.dir, center: pos, radius: 0.65) != nil
@@ -723,8 +832,29 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
         let elapsed = now - startTime
         lastElapsed = elapsed
         if isSolarSystemView {
-            if !isSolarSystemPaused {
+            if !isSolarSystemPaused && !isSolarEventActive && !isSizeLineupActive {
                 solarSystemTime += Double(dt)
+            }
+            if modeTransitionT < 1.0 {
+                modeTransitionT = min(1.0, modeTransitionT + dt / 0.72)
+            }
+            let lineupGoal: Float = isSizeLineupActive ? 1.0 : 0.0
+            if abs(lineupGoal - lineupVisibility) > 0.001 {
+                let step = dt / 0.55
+                lineupVisibility = lineupGoal > lineupVisibility ? min(lineupGoal, lineupVisibility + step) : max(lineupGoal, lineupVisibility - step)
+            } else {
+                lineupVisibility = lineupGoal
+            }
+            if isSolarEventActive && solarEventState.isSweeping {
+                // Slow slightly near 0.0 so peak totality / syzygy lingers dramatically
+                let nearPeak = max(0.32, min(1.0, abs(solarEventState.phase) * 2.2 + 0.32))
+                var nextPhase = solarEventState.phase + Double(dt) * 0.34 * nearPeak
+                if nextPhase > 1.0 { nextPhase = -1.0 }
+                solarEventState.phase = nextPhase
+                if elapsed - solarEventLastHUDEmit >= 0.08 {
+                    solarEventLastHUDEmit = elapsed
+                    onSolarEventUpdated?(solarEventState)
+                }
             }
         } else if projection == .globe3D && morphT >= 0.999 && !isAutoRotatePaused && !isUserDragging && targetYaw == nil && targetPitch == nil {
             bodySpinDeg = (bodySpinDeg + activeBody.visualAutoSpinDegPerSec * dt).truncatingRemainder(dividingBy: 360.0)
@@ -793,12 +923,23 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
             distance += (td - distance) * min(1.0, dt * 6.5)
             if abs(td - distance) < 0.004 { targetDistance = nil }
         }
+        if isSolarSystemView {
+            let diffT = targetCameraTarget - cameraTarget
+            if simd_length_squared(diffT) > 1e-6 {
+                cameraTarget += diffT * min(1.0, dt * 6.5)
+            } else {
+                cameraTarget = targetCameraTarget
+            }
+        } else {
+            cameraTarget = .zero
+            targetCameraTarget = .zero
+        }
 
         let aspect = Float(max(1.0, view.drawableSize.width) / max(1.0, view.drawableSize.height))
         let projM = SphereMath.perspective(
             fovyRadians: 42.0 * Float(SphereMath.degToRad),
             aspect: aspect,
-            near: isSolarSystemView ? 0.25 : 0.1,
+            near: isSolarSystemView ? (distance < 5.0 ? 0.12 : 0.25) : 0.1,
             far: isSolarSystemView ? 160.0 : 100.0
         )
         let flatFade: Float = isSolarSystemView ? 0.0 : {
@@ -807,14 +948,15 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
             return fromFlat + (toFlat - fromFlat) * easedMorph
         }()
 
-        let globeEye = SIMD3<Float>(
+        let orbitOrigin = isSolarSystemView ? cameraTarget : SIMD3<Float>.zero
+        let globeEye = orbitOrigin + SIMD3<Float>(
             distance * cos(pitch) * sin(yaw),
             distance * sin(pitch),
             distance * cos(pitch) * cos(yaw)
         )
         let flatEye = SIMD3<Float>(panX, panY, max(1.3, distance * 1.05))
         let eye = simd_mix(globeEye, flatEye, SIMD3(repeating: flatFade))
-        let target = simd_mix(SIMD3<Float>.zero, SIMD3<Float>(panX, panY, 0), SIMD3(repeating: flatFade))
+        let target = simd_mix(orbitOrigin, SIMD3<Float>(panX, panY, 0), SIMD3(repeating: flatFade))
         let viewM = SphereMath.lookAt(eye: eye, target: target)
         let viewProj = projM * viewM
         lastViewProj = viewProj
@@ -879,6 +1021,7 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
         let orrerySnapshot: OrreryFrameSnapshot?
         if isSolarSystemView {
             let snap = computeOrreryFrameSnapshot()
+            lastOrrerySnapshot = snap
             orrerySnapshot = snap
             encodeSolarSystemPasses(enc: enc, baseUniforms: u, snapshot: snap)
         } else {
@@ -1067,21 +1210,144 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
 
     // MARK: - Full Solar System Orrery Render Passes
 
-    private func computeOrreryFrameSnapshot() -> OrreryFrameSnapshot {
-        let positions = SolarSystemCatalog.orrerySpecs.map {
-            SphereMath.solarSystemBodyPosition($0, timeSec: solarSystemTime)
+    private func computeOrreryFrameSnapshot(ignoreTransition: Bool = false) -> OrreryFrameSnapshot {
+        let specs = SolarSystemCatalog.orrerySpecs
+        var goalPositions: [SIMD3<Float>] = []
+        var goalRadii: [Float] = []
+        goalPositions.reserveCapacity(specs.count)
+        goalRadii.reserveCapacity(specs.count)
+
+        var goalPlutoPos: SIMD3<Float>? = nil
+        var goalPlutoRadius: Float = 0.22
+
+        if isSizeLineupActive {
+            let entries = SphereMath.trueSizeLineup(includePluto: plutoUnlocked)
+            let byID = Dictionary(uniqueKeysWithValues: entries.map { ($0.bodyID, $0) })
+            for spec in specs {
+                if let entry = byID[spec.bodyID] {
+                    goalPositions.append(entry.position)
+                    goalRadii.append(entry.visualRadius)
+                } else {
+                    goalPositions.append(.zero)
+                    goalRadii.append(spec.visualRadius)
+                }
+            }
+            if plutoUnlocked, let pEntry = byID["pluto"] {
+                goalPlutoPos = pEntry.position
+                goalPlutoRadius = pEntry.visualRadius
+            }
+        } else if isSolarEventActive {
+            let preset = solarEventState.preset
+            let phase = solarEventState.phase
+            for spec in specs {
+                goalPositions.append(SphereMath.solarEventBodyPosition(spec, preset: preset, phase: phase))
+                goalRadii.append(spec.visualRadius)
+            }
+            if plutoUnlocked {
+                goalPlutoPos = preset == .planetParade
+                    ? SphereMath.planetParadePlutoPosition(phase: phase)
+                    : SphereMath.eccentricOrbitPosition(SolarSystemPhenomenaCatalog.plutoOrbit, timeSec: solarSystemTime)
+            }
+        } else {
+            for spec in specs {
+                goalPositions.append(SphereMath.solarSystemBodyPosition(spec, timeSec: solarSystemTime))
+                goalRadii.append(spec.visualRadius)
+            }
+            let needPluto = plutoUnlocked || overlays.solarZones || distance > 29.0
+            goalPlutoPos = needPluto ? SphereMath.eccentricOrbitPosition(SolarSystemPhenomenaCatalog.plutoOrbit, timeSec: solarSystemTime) : nil
         }
-        let needPluto = plutoUnlocked || overlays.solarZones || distance > 29.0
-        let plutoPos = needPluto ? SphereMath.eccentricOrbitPosition(SolarSystemPhenomenaCatalog.plutoOrbit, timeSec: solarSystemTime) : nil
-        let needHalley = halleyUnlocked || distance > 29.0
+
+        let t = ignoreTransition ? Float(1.0) : modeTransitionT
+        let eased = t * t * (3.0 - 2.0 * t)
+        let finalPositions: [SIMD3<Float>]
+        let finalRadii: [Float]
+        let finalPlutoPos: SIMD3<Float>?
+        let finalPlutoRadius: Float
+
+        if eased < 0.999 && transitionFromPositions.count == specs.count && transitionFromRadii.count == specs.count {
+            finalPositions = (0..<specs.count).map { i in
+                simd_mix(transitionFromPositions[i], goalPositions[i], SIMD3(repeating: eased))
+            }
+            finalRadii = (0..<specs.count).map { i in
+                transitionFromRadii[i] + (goalRadii[i] - transitionFromRadii[i]) * eased
+            }
+            if let gP = goalPlutoPos, let fP = transitionFromPlutoPos {
+                finalPlutoPos = simd_mix(fP, gP, SIMD3(repeating: eased))
+                finalPlutoRadius = transitionFromPlutoRadius + (goalPlutoRadius - transitionFromPlutoRadius) * eased
+            } else {
+                finalPlutoPos = goalPlutoPos
+                finalPlutoRadius = goalPlutoRadius
+            }
+        } else {
+            finalPositions = goalPositions
+            finalRadii = goalRadii
+            finalPlutoPos = goalPlutoPos
+            finalPlutoRadius = goalPlutoRadius
+        }
+
+        var moonPos: SIMD3<Float>? = nil
+        let showMoon = isSolarEventActive && (solarEventState.preset == .solarEclipse || solarEventState.preset == .lunarEclipse)
+        if showMoon, let earthIdx = specs.firstIndex(where: { $0.bodyID == "earth" }) {
+            moonPos = SphereMath.orreryEclipseMoonPosition(
+                earthPos: finalPositions[earthIdx],
+                preset: solarEventState.preset,
+                phase: solarEventState.phase
+            )
+        }
+
+        let hideComet = isSizeLineupActive || (isSolarEventActive && solarEventState.preset != .planetParade)
+        let needHalley = !hideComet && (halleyUnlocked || distance > 29.0)
         let halleyPos = needHalley ? SphereMath.eccentricOrbitPosition(SolarSystemPhenomenaCatalog.halleyOrbit, timeSec: solarSystemTime) : nil
-        let halleyVel = halleyUnlocked ? SphereMath.eccentricOrbitVelocityDir(SolarSystemPhenomenaCatalog.halleyOrbit, timeSec: solarSystemTime) : nil
-        return OrreryFrameSnapshot(bodyPositions: positions, plutoPos: plutoPos, halleyPos: halleyPos, halleyVel: halleyVel)
+        let halleyVel = (!hideComet && halleyUnlocked) ? SphereMath.eccentricOrbitVelocityDir(SolarSystemPhenomenaCatalog.halleyOrbit, timeSec: solarSystemTime) : nil
+        return OrreryFrameSnapshot(
+            bodyPositions: finalPositions,
+            bodyRadii: finalRadii,
+            moonPos: moonPos,
+            moonRadius: SphereMath.eclipseMoonVisualRadius,
+            plutoPos: finalPlutoPos,
+            plutoRadius: finalPlutoRadius,
+            halleyPos: halleyPos,
+            halleyVel: halleyVel
+        )
+    }
+
+    private func bestPlanetaryShadowCaster(
+        for targetPos: SIMD3<Float>,
+        targetIndex: Int,
+        snapshot: OrreryFrameSnapshot
+    ) -> SIMD4<Float> {
+        let targetDist = simd_length(targetPos)
+        guard targetDist > 1e-4 else { return .zero }
+        let toSun = -targetPos / targetDist
+        var bestCaster = SIMD4<Float>.zero
+        var bestScore: Float = 0.0
+
+        for i in 1..<snapshot.bodyPositions.count where i != targetIndex {
+            let cPos = snapshot.bodyPositions[i]
+            let cDist = simd_length(cPos)
+            guard cDist > 0.1 && cDist < targetDist - 0.1 else { continue }
+            let toCaster = cPos - targetPos
+            let proj = simd_dot(toCaster, toSun)
+            guard proj > 0 else { continue }
+            let perp = simd_length(toCaster - toSun * proj)
+            let effR = snapshot.bodyRadii[i] * 0.72
+            guard perp < effR * 2.2 else { continue }
+            let score = effR / max(0.05, perp)
+            if score > bestScore {
+                bestScore = score
+                bestCaster = SIMD4(cPos.x, cPos.y, cPos.z, effR)
+            }
+        }
+        return bestCaster
     }
 
     private func encodeSolarSystemPasses(enc: MTLRenderCommandEncoder, baseUniforms u: GlobeUniforms, snapshot: OrreryFrameSnapshot) {
         var lineBaseU = u
-        // 1. Sun + All 8 Planets (opaque depth-writing spheres with heliocentric lighting & axial spin)
+        let showOrbitsAndZones = lineupVisibility < 0.18
+        let lineupSunDir = simd_normalize(SIMD3<Float>(-0.76, 0.22, 0.61))
+        let spinClock = (isSolarEventActive || isSizeLineupActive) ? lastElapsed : solarSystemTime
+
+        // 1. Sun + All 8 Planets (opaque depth-writing spheres with heliocentric lighting, eclipse shadows & axial spin)
         enc.setDepthStencilState(depthWriteState)
         enc.setRenderPipelineState(bodyPipeline)
         enc.setVertexBuffer(bodyVertexBuffer, offset: 0, index: 0)
@@ -1093,8 +1359,13 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
         for (idx, spec) in SolarSystemCatalog.orrerySpecs.enumerated() {
             let body = SolarSystemCatalog.body(id: spec.bodyID)
             let pos = snapshot.bodyPositions[idx]
-            let toSun = spec.orbitRadius > 0 ? simd_normalize(-pos) : SIMD3<Float>(0, 0, 1)
-            let spinDeg = Float((solarSystemTime * Double(spec.spinSpeedDegPerSec)).truncatingRemainder(dividingBy: 360.0))
+            let radius = snapshot.bodyRadii[idx]
+            let heliocentricToSun = simd_length(pos) > 1e-4 ? simd_normalize(-pos) : SIMD3<Float>(0, 0, 1)
+            let toSun = isSizeLineupActive
+                ? lineupSunDir
+                : (spec.orbitRadius > 0 ? heliocentricToSun : SIMD3<Float>(0, 0, 1))
+            let spinRate: Double = (isSolarEventActive || isSizeLineupActive) ? Double(spec.spinSpeedDegPerSec) * 0.45 : Double(spec.spinSpeedDegPerSec)
+            let spinDeg = Float((spinClock * spinRate).truncatingRemainder(dividingBy: 360.0))
 
             var bu = u
             bu.solarDir = SIMD4(toSun.x, toSun.y, toSun.z, (!body.isStar && overlays.dayNight) ? 1.0 : 0.0)
@@ -1102,8 +1373,22 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
             bu.azimuthalOrigin = .zero
             bu.overlayFlags = SIMD4(0, 0, body.nightTextureName != nil ? 1.0 : 0.0, 0)
             bu.shaderStyle = SIMD4(shaderStyleIndex(for: body), -1, 0, 1)
-            bu.accentTint = SIMD4(body.accentTint.x, body.accentTint.y, body.accentTint.z, spec.visualRadius)
+            bu.accentTint = SIMD4(body.accentTint.x, body.accentTint.y, body.accentTint.z, radius)
             bu.modelOffset = SIMD4(pos.x, pos.y, pos.z, spinDeg)
+
+            // Eclipse / Planetary Parade real-time shadow casting
+            if isSolarEventActive && !body.isStar {
+                if solarEventState.preset == .solarEclipse, body.id == "earth", let mPos = snapshot.moonPos {
+                    bu.shadowCaster = SIMD4(mPos.x, mPos.y, mPos.z, snapshot.moonRadius)
+                    bu.shadowStyle = SIMD4(0.65, 0.90, 0.0, 0.0)
+                } else if solarEventState.preset == .planetParade && idx > 1 {
+                    let caster = bestPlanetaryShadowCaster(for: pos, targetIndex: idx, snapshot: snapshot)
+                    if caster.w > 0 {
+                        bu.shadowCaster = caster
+                        bu.shadowStyle = SIMD4(0.55, 0.82, 0.0, 0.0)
+                    }
+                }
+            }
 
             let dayTex = body.dayTextureName.flatMap { texture(named: $0) } ?? whiteFallbackTex
             let nightTex = body.nightTextureName.flatMap { texture(named: $0) } ?? whiteFallbackTex
@@ -1115,11 +1400,42 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
             enc.drawIndexedPrimitives(type: .triangle, indexCount: bodyIndexCount, indexType: .uint32, indexBuffer: bodyIndexBuffer, indexBufferOffset: 0)
         }
 
+        // 1b. Earth's Moon during Solar & Lunar Eclipse modes (with Earth's Blood-Moon umbra shadow)
+        if let mPos = snapshot.moonPos {
+            let moon = SolarSystemCatalog.body(id: "moon")
+            let mToSun = simd_length(mPos) > 1e-4 ? simd_normalize(-mPos) : SIMD3<Float>(-1, 0, 0)
+            var mu = u
+            mu.solarDir = SIMD4(mToSun.x, mToSun.y, mToSun.z, overlays.dayNight ? 1.0 : 0.0)
+            mu.atmosphereColor = .zero
+            mu.azimuthalOrigin = .zero
+            mu.overlayFlags = .zero
+            mu.cutawayParams = .zero
+            mu.shaderStyle = SIMD4(shaderStyleIndex(for: moon), -1, 0, 1)
+            mu.accentTint = SIMD4(moon.accentTint.x, moon.accentTint.y, moon.accentTint.z, snapshot.moonRadius)
+            mu.modelOffset = SIMD4(mPos.x, mPos.y, mPos.z, 25.0)
+            if solarEventState.preset == .lunarEclipse,
+               let eIdx = SolarSystemCatalog.orrerySpecs.firstIndex(where: { $0.bodyID == "earth" }) {
+                let ePos = snapshot.bodyPositions[eIdx]
+                // Converging Earth umbra radius lets the curved shadow slice realistically across the Moon as phase sweeps
+                mu.shadowCaster = SIMD4(ePos.x, ePos.y, ePos.z, 0.24)
+                mu.shadowStyle = SIMD4(0.50, 0.84, 0.94, 0.0)
+            }
+            let moonTex = moon.dayTextureName.flatMap { texture(named: $0) } ?? whiteFallbackTex
+            enc.setVertexBytes(&mu, length: MemoryLayout<GlobeUniforms>.stride, index: 1)
+            enc.setFragmentBytes(&mu, length: MemoryLayout<GlobeUniforms>.stride, index: 1)
+            enc.setFragmentTexture(moonTex, index: 0)
+            enc.setFragmentTexture(whiteFallbackTex, index: 1)
+            enc.setFragmentTexture(moonTex, index: 2)
+            enc.drawIndexedPrimitives(type: .triangle, indexCount: bodyIndexCount, indexType: .uint32, indexBuffer: bodyIndexBuffer, indexBufferOffset: 0)
+        }
+
         // 2. 3D Planetary Orbit Paths + Unlocked Eccentric Orbits (Pluto / Halley) + Voyager Vectors
         enc.setDepthStencilState(depthReadOnlyState)
-        let hasOrbitLines = (orbitRingsBuffer != nil && orbitRingsVertexCount > 0)
-            || (extraOrbitsBuffer != nil && extraOrbitsVertexCount > 0)
-            || (overlays.missions && missionOrbitsBuffer != nil && missionOrbitsVertexCount > 0)
+        let hasOrbitLines = showOrbitsAndZones && (
+            (orbitRingsBuffer != nil && orbitRingsVertexCount > 0)
+                || (extraOrbitsBuffer != nil && extraOrbitsVertexCount > 0)
+                || (overlays.missions && missionOrbitsBuffer != nil && missionOrbitsVertexCount > 0)
+        )
         if hasOrbitLines {
             enc.setRenderPipelineState(worldLinePipeline)
             enc.setVertexBytes(&lineBaseU, length: MemoryLayout<GlobeUniforms>.stride, index: 1)
@@ -1139,7 +1455,7 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
 
         // 2b. Unlocked Dwarf Planet Pluto (+ Charon) & Halley's Comet Nucleus
         if plutoUnlocked, let pPos = snapshot.plutoPos {
-            let pToSun = simd_normalize(-pPos)
+            let pToSun = isSizeLineupActive ? lineupSunDir : simd_normalize(-pPos)
             let pBody = SolarSystemCatalog.pluto
             var pu = u
             pu.solarDir = SIMD4(pToSun.x, pToSun.y, pToSun.z, overlays.dayNight ? 1.0 : 0.0)
@@ -1147,8 +1463,15 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
             pu.overlayFlags = .zero
             pu.cutawayParams = .zero
             pu.shaderStyle = SIMD4(shaderStyleIndex(for: pBody), -1, 0, 1)
-            pu.accentTint = SIMD4(pBody.accentTint.x, pBody.accentTint.y, pBody.accentTint.z, 0.22)
-            pu.modelOffset = SIMD4(pPos.x, pPos.y, pPos.z, Float(solarSystemTime * 14.0))
+            pu.accentTint = SIMD4(pBody.accentTint.x, pBody.accentTint.y, pBody.accentTint.z, snapshot.plutoRadius)
+            pu.modelOffset = SIMD4(pPos.x, pPos.y, pPos.z, Float(spinClock * 14.0))
+            if isSolarEventActive && solarEventState.preset == .planetParade {
+                let caster = bestPlanetaryShadowCaster(for: pPos, targetIndex: -1, snapshot: snapshot)
+                if caster.w > 0 {
+                    pu.shadowCaster = caster
+                    pu.shadowStyle = SIMD4(0.55, 0.80, 0.0, 0.0)
+                }
+            }
             enc.setDepthStencilState(depthWriteState)
             enc.setRenderPipelineState(bodyPipeline)
             enc.setVertexBuffer(bodyVertexBuffer, offset: 0, index: 0)
@@ -1156,19 +1479,22 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
             enc.setFragmentBytes(&pu, length: MemoryLayout<GlobeUniforms>.stride, index: 1)
             enc.drawIndexedPrimitives(type: .triangle, indexCount: bodyIndexCount, indexType: .uint32, indexBuffer: bodyIndexBuffer, indexBufferOffset: 0)
 
-            // Charon binary companion orbiting Pluto
-            let cOffset = SIMD3<Float>(cos(Float(solarSystemTime) * 0.9) * 0.56, sin(Float(solarSystemTime) * 0.9) * 0.08, sin(Float(solarSystemTime) * 0.9) * 0.56)
-            var cu = pu
-            cu.shaderStyle = SIMD4(8, -1, 0, 1)
-            cu.accentTint = SIMD4(0.68, 0.65, 0.63, 0.11)
-            cu.modelOffset = SIMD4(pPos.x + cOffset.x, pPos.y + cOffset.y, pPos.z + cOffset.z, 0)
-            enc.setVertexBytes(&cu, length: MemoryLayout<GlobeUniforms>.stride, index: 1)
-            enc.setFragmentBytes(&cu, length: MemoryLayout<GlobeUniforms>.stride, index: 1)
-            enc.drawIndexedPrimitives(type: .triangle, indexCount: bodyIndexCount, indexType: .uint32, indexBuffer: bodyIndexBuffer, indexBufferOffset: 0)
+            // Charon binary companion orbiting Pluto (hidden during strict 1:1 planet lineup)
+            if showOrbitsAndZones {
+                let cOffset = SIMD3<Float>(cos(Float(solarSystemTime) * 0.9) * 0.56, sin(Float(solarSystemTime) * 0.9) * 0.08, sin(Float(solarSystemTime) * 0.9) * 0.56)
+                var cu = pu
+                cu.shadowCaster = .zero
+                cu.shaderStyle = SIMD4(8, -1, 0, 1)
+                cu.accentTint = SIMD4(0.68, 0.65, 0.63, 0.11)
+                cu.modelOffset = SIMD4(pPos.x + cOffset.x, pPos.y + cOffset.y, pPos.z + cOffset.z, 0)
+                enc.setVertexBytes(&cu, length: MemoryLayout<GlobeUniforms>.stride, index: 1)
+                enc.setFragmentBytes(&cu, length: MemoryLayout<GlobeUniforms>.stride, index: 1)
+                enc.drawIndexedPrimitives(type: .triangle, indexCount: bodyIndexCount, indexType: .uint32, indexBuffer: bodyIndexBuffer, indexBufferOffset: 0)
+            }
             enc.setDepthStencilState(depthReadOnlyState)
         }
 
-        if halleyUnlocked, let hPos = snapshot.halleyPos, let hVel = snapshot.halleyVel {
+        if showOrbitsAndZones, halleyUnlocked, let hPos = snapshot.halleyPos, let hVel = snapshot.halleyVel {
             let hToSun = simd_normalize(-hPos)
             var hu = u
             hu.solarDir = SIMD4(hToSun.x, hToSun.y, hToSun.z, 0.0)
@@ -1201,7 +1527,7 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
         }
 
         // 2c. Scientific Zones (Habitable Zone, Frost Line) & GPU-Animated Asteroid/Kuiper Belts
-        if overlays.solarZones {
+        if showOrbitsAndZones && overlays.solarZones {
             if let hz = SolarSystemPhenomenaCatalog.zone(id: "habitable-zone") {
                 var zu = u
                 zu.ringParams = SIMD4(hz.innerRadius, hz.outerRadius, 1.0, 0.0)
@@ -1246,7 +1572,7 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
         }
 
         // 2d. Interactive Mars Hohmann Transfer Arc & Phase Wedge (triple-buffered to avoid CPU/GPU race)
-        if overlays.marsLaunchWindow {
+        if showOrbitsAndZones && overlays.marsLaunchWindow {
             let marsVerts = makeMarsTransferLineVertices()
             if !marsVerts.isEmpty {
                 let needed = marsVerts.count * MemoryLayout<WorldLineVert>.stride
@@ -1266,6 +1592,27 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
             }
         }
 
+        // 2e. Alignment Syzygy Ray & Eclipse Umbra/Penumbra Shadow Cones (triple-buffered)
+        if isSolarEventActive {
+            let eventVerts = makeSolarEventLineVertices(snapshot: snapshot)
+            if !eventVerts.isEmpty {
+                let needed = eventVerts.count * MemoryLayout<WorldLineVert>.stride
+                let slot = frameCounter % solarEventLineBuffers.count
+                if solarEventLineBuffers[slot] == nil || solarEventLineBuffers[slot]!.length < needed {
+                    solarEventLineBuffers[slot] = device.makeBuffer(length: max(needed, 4096), options: .storageModeShared)
+                }
+                if let eBuf = solarEventLineBuffers[slot] {
+                    _ = eventVerts.withUnsafeBytes { raw in
+                        memcpy(eBuf.contents(), raw.baseAddress!, raw.count)
+                    }
+                    enc.setRenderPipelineState(worldLinePipeline)
+                    enc.setVertexBytes(&lineBaseU, length: MemoryLayout<GlobeUniforms>.stride, index: 1)
+                    enc.setVertexBuffer(eBuf, offset: 0, index: 0)
+                    enc.drawPrimitives(type: .line, vertexStart: 0, vertexCount: eventVerts.count)
+                }
+            }
+        }
+
         // 3. Planetary Rings (Saturn & Uranus) with real solar shadows
         enc.setRenderPipelineState(ringPipeline)
         enc.setVertexBuffer(ringVertexBuffer, offset: 0, index: 0)
@@ -1273,13 +1620,14 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
             let body = SolarSystemCatalog.body(id: spec.bodyID)
             guard body.hasRings else { continue }
             let pos = snapshot.bodyPositions[idx]
-            let toSun = simd_normalize(-pos)
+            let radius = snapshot.bodyRadii[idx]
+            let toSun = isSizeLineupActive ? lineupSunDir : simd_normalize(-pos)
             var ru = u
             ru.solarDir = SIMD4(toSun.x, toSun.y, toSun.z, overlays.dayNight ? 1.0 : 0.0)
             ru.atmosphereColor = SIMD4(body.ringTint.x, body.ringTint.y, body.ringTint.z, 1.0)
             ru.ringParams = SIMD4(body.ringInnerRadius, body.ringOuterRadius, 1.0, Float(body.axialTiltDeg * SphereMath.degToRad))
             ru.shaderStyle = SIMD4(0, -1, 0, 1)
-            ru.accentTint = SIMD4(body.ringTint.x, body.ringTint.y, body.ringTint.z, spec.visualRadius)
+            ru.accentTint = SIMD4(body.ringTint.x, body.ringTint.y, body.ringTint.z, radius)
             ru.modelOffset = SIMD4(pos.x, pos.y, pos.z, 0)
             enc.setVertexBytes(&ru, length: MemoryLayout<GlobeUniforms>.stride, index: 1)
             enc.setFragmentBytes(&ru, length: MemoryLayout<GlobeUniforms>.stride, index: 1)
@@ -1293,18 +1641,21 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
             let body = SolarSystemCatalog.body(id: spec.bodyID)
             guard body.atmosphereIntensity > 0.05 else { continue }
             let pos = snapshot.bodyPositions[idx]
-            let toSun = spec.orbitRadius > 0 ? simd_normalize(-pos) : SIMD3<Float>(0, 0, 1)
+            let radius = snapshot.bodyRadii[idx]
+            let toSun = isSizeLineupActive
+                ? lineupSunDir
+                : (spec.orbitRadius > 0 ? simd_normalize(-pos) : SIMD3<Float>(0, 0, 1))
             var au = u
             au.solarDir = SIMD4(toSun.x, toSun.y, toSun.z, (!body.isStar && overlays.dayNight) ? 1.0 : 0.0)
             au.atmosphereColor = SIMD4(body.atmosphereColor.x, body.atmosphereColor.y, body.atmosphereColor.z, body.atmosphereIntensity)
             au.shaderStyle = SIMD4(shaderStyleIndex(for: body), -1, 0, 1)
-            au.accentTint = SIMD4(body.accentTint.x, body.accentTint.y, body.accentTint.z, spec.visualRadius)
+            au.accentTint = SIMD4(body.accentTint.x, body.accentTint.y, body.accentTint.z, radius)
             au.modelOffset = SIMD4(pos.x, pos.y, pos.z, 0)
             enc.setVertexBytes(&au, length: MemoryLayout<GlobeUniforms>.stride, index: 1)
             enc.setFragmentBytes(&au, length: MemoryLayout<GlobeUniforms>.stride, index: 1)
             enc.drawIndexedPrimitives(type: .triangle, indexCount: bodyIndexCount, indexType: .uint32, indexBuffer: bodyIndexBuffer, indexBufferOffset: 0)
         }
-        if halleyUnlocked, let hPos = snapshot.halleyPos {
+        if showOrbitsAndZones, halleyUnlocked, let hPos = snapshot.halleyPos {
             let r = max(2.2, simd_length(hPos))
             let intensity = min(1.45, max(0.35, 3.6 / r))
             var hu = u
@@ -1326,6 +1677,7 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
         for (x, y) in zip(a, b) {
             if x.id != y.id || x.label != y.label || x.kind != y.kind { return true }
             if abs(x.screenPoint.x - y.screenPoint.x) > 0.25 || abs(x.screenPoint.y - y.screenPoint.y) > 0.25 { return true }
+            if abs(x.labelOffsetY - y.labelOffsetY) > 0.5 { return true }
         }
         return false
     }
@@ -1340,75 +1692,123 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
         var list: [ProjectedMarker] = []
 
         if isSolarSystemView {
-            let sunRadius = SolarSystemCatalog.orrerySpecByID["sun"]?.visualRadius ?? 1.4
             let snap = orrerySnapshot ?? computeOrreryFrameSnapshot()
+            let sunPos = snap.bodyPositions.first ?? .zero
+            let sunRadius = snap.bodyRadii.first ?? 1.4
+            let rockyStaggerOffsets: [String: CGFloat] = [
+                "mercury": -22, "venus": 20, "earth": -22, "mars": 20
+            ]
+
             for (idx, spec) in SolarSystemCatalog.orrerySpecs.enumerated() {
                 let pos = snap.bodyPositions[idx]
-                if spec.orbitRadius > 0 && SphereMath.isOccludedByUnitSphere(point: pos, from: lastEye, sphereRadius: sunRadius) {
+                let radius = snap.bodyRadii[idx]
+                let body = SolarSystemCatalog.body(id: spec.bodyID)
+
+                // In Size Lineup mode, pin the Sun's label onto its visible right limb since its giant center sits off-left
+                let anchorPos: SIMD3<Float> = (isSizeLineupActive && body.isStar)
+                    ? pos + SIMD3<Float>(radius * 0.96, 0, 0)
+                    : pos
+                if !isSizeLineupActive && spec.orbitRadius > 0
+                    && SphereMath.isOccludedByUnitSphere(point: pos - sunPos, from: lastEye - sunPos, sphereRadius: sunRadius) {
                     continue
                 }
-                if let sp = projectToScreen(pos, viewSize: viewSize) {
-                    let body = SolarSystemCatalog.body(id: spec.bodyID)
-                    list.append(ProjectedMarker(id: "ss-\(body.id)", label: body.name, screenPoint: sp, kind: .solarBody(body)))
+                if let sp = projectToScreen(anchorPos, viewSize: viewSize) {
+                    let topPt = projectToScreen(anchorPos + SIMD3<Float>(0, radius, 0), viewSize: viewSize)
+                    let radiusPx = topPt.map { CGFloat(abs($0.y - sp.y)) } ?? 12.0
+                    let offsetY: CGFloat
+                    if isSizeLineupActive {
+                        if body.isStar {
+                            offsetY = 0
+                        } else if sizeLineupFocus != .rockyWorlds, let stagger = rockyStaggerOffsets[body.id] {
+                            offsetY = stagger
+                        } else {
+                            offsetY = min(110, max(18, radiusPx + 14))
+                        }
+                    } else {
+                        offsetY = body.isStar ? 38 : min(44, max(18, radiusPx + 10))
+                    }
+                    list.append(ProjectedMarker(id: "ss-\(body.id)", label: body.name, screenPoint: sp, kind: .solarBody(body), labelOffsetY: offsetY))
                 }
             }
+
+            if let mPos = snap.moonPos, let sp = projectToScreen(mPos, viewSize: viewSize) {
+                let moon = SolarSystemCatalog.body(id: "moon")
+                let topPt = projectToScreen(mPos + SIMD3<Float>(0, snap.moonRadius, 0), viewSize: viewSize)
+                let radiusPx = topPt.map { CGFloat(abs($0.y - sp.y)) } ?? 10.0
+                list.append(ProjectedMarker(
+                    id: "ss-moon",
+                    label: moon.name,
+                    screenPoint: sp,
+                    kind: .solarBody(moon),
+                    labelOffsetY: -max(18, radiusPx + 12)
+                ))
+            }
+
             if plutoUnlocked, let pPos = snap.plutoPos {
                 if let sp = projectToScreen(pPos, viewSize: viewSize) {
-                    list.append(ProjectedMarker(id: "ss-pluto", label: "Pluto", screenPoint: sp, kind: .solarBody(SolarSystemCatalog.pluto)))
+                    list.append(ProjectedMarker(
+                        id: "ss-pluto",
+                        label: "Pluto",
+                        screenPoint: sp,
+                        kind: .solarBody(SolarSystemCatalog.pluto),
+                        labelOffsetY: isSizeLineupActive ? -20 : 20
+                    ))
                 }
-            } else if (overlays.solarZones || distance > 29.0), let pPos = snap.plutoPos {
+            } else if !isSizeLineupActive && !isSolarEventActive && (overlays.solarZones || distance > 29.0), let pPos = snap.plutoPos {
                 if let sp = projectToScreen(pPos, viewSize: viewSize) {
                     list.append(ProjectedMarker(id: "hidden-pluto", label: "???", screenPoint: sp, kind: .hiddenSignal(id: "pluto")))
                 }
             }
-            if halleyUnlocked, let hPos = snap.halleyPos {
-                if let sp = projectToScreen(hPos, viewSize: viewSize) {
-                    list.append(ProjectedMarker(id: "ss-halley", label: "1P/Halley", screenPoint: sp, kind: .halleyComet))
-                }
-            } else if distance > 29.0, let hPos = snap.halleyPos {
-                if let sp = projectToScreen(hPos, viewSize: viewSize) {
-                    list.append(ProjectedMarker(id: "hidden-halley", label: "???", screenPoint: sp, kind: .hiddenSignal(id: "halley")))
-                }
-            }
-            if overlays.solarZones {
-                for zone in SolarSystemPhenomenaCatalog.zones {
-                    let r = (zone.innerRadius + zone.outerRadius) * 0.5
-                    let zp = SIMD3<Float>(cos(zone.labelAngleRad) * r, 0.25, sin(zone.labelAngleRad) * r)
-                    if let sp = projectToScreen(zp, viewSize: viewSize) {
-                        list.append(ProjectedMarker(id: "zone-\(zone.id)", label: zone.name, screenPoint: sp, kind: .solarZone(zone)))
+            if !isSizeLineupActive {
+                if halleyUnlocked, let hPos = snap.halleyPos {
+                    if let sp = projectToScreen(hPos, viewSize: viewSize) {
+                        list.append(ProjectedMarker(id: "ss-halley", label: "1P/Halley", screenPoint: sp, kind: .halleyComet))
+                    }
+                } else if !isSolarEventActive && distance > 29.0, let hPos = snap.halleyPos {
+                    if let sp = projectToScreen(hPos, viewSize: viewSize) {
+                        list.append(ProjectedMarker(id: "hidden-halley", label: "???", screenPoint: sp, kind: .hiddenSignal(id: "halley")))
                     }
                 }
-            }
-            if overlays.missions {
-                let earthIdx = SolarSystemCatalog.orrerySpecs.firstIndex { $0.bodyID == "earth" }
-                for mission in SpaceMissionCatalog.visibleMissions(plutoUnlocked: plutoUnlocked, halleyUnlocked: halleyUnlocked) where mission.showInOrrery {
-                    let mp: SIMD3<Float>
-                    if case .escaping = mission.orbitSpec {
-                        mp = SphereMath.missionWorldPosition(mission.orbitSpec, timeSec: solarSystemTime, solarDir: SIMD3(0, 0, 1))
-                    } else if mission.bodyID == "sun" {
-                        mp = SphereMath.missionWorldPosition(.orbiting(radius: 1.92, inclinationDeg: 14, speed: 0.55, initialPhaseRad: 1.1, eccentricity: 0.2), timeSec: solarSystemTime, solarDir: SIMD3(0, 0, 1))
-                    } else if mission.bodyID == "earth", let eIdx = earthIdx {
-                        let ePos = snap.bodyPositions[eIdx]
-                        mp = ePos + simd_normalize(ePos) * 0.72
-                    } else if mission.bodyID == "pluto", let pPos = snap.plutoPos {
-                        mp = pPos + SIMD3(0.45, 0.28, 0.0)
-                    } else if mission.bodyID == "halley", let hPos = snap.halleyPos {
-                        mp = hPos + SIMD3(0.35, 0.30, 0.0)
-                    } else {
-                        continue
-                    }
-                    if let sp = projectToScreen(mp, viewSize: viewSize) {
-                        list.append(ProjectedMarker(id: "mis-\(mission.id)", label: mission.shortLabel, screenPoint: sp, kind: .mission(mission)))
+                if overlays.solarZones {
+                    for zone in SolarSystemPhenomenaCatalog.zones {
+                        let r = (zone.innerRadius + zone.outerRadius) * 0.5
+                        let zp = SIMD3<Float>(cos(zone.labelAngleRad) * r, 0.25, sin(zone.labelAngleRad) * r)
+                        if let sp = projectToScreen(zp, viewSize: viewSize) {
+                            list.append(ProjectedMarker(id: "zone-\(zone.id)", label: zone.name, screenPoint: sp, kind: .solarZone(zone)))
+                        }
                     }
                 }
-            }
-            if overlays.marsLaunchWindow, let launchAngle = marsLaunchEarthAngle, let startT = marsLaunchStartTime {
-                let rawFrac = marsTransferLockedProgress ?? min(1.0, max(0.0, (solarSystemTime - startT) / Self.marsTransferDurationSec))
-                let rE = SolarSystemCatalog.orrerySpecByID["earth"]!.orbitRadius
-                let rM = SolarSystemCatalog.orrerySpecByID["mars"]!.orbitRadius
-                let pp = SphereMath.hohmannTransferPosition(launchEarthAngle: launchAngle, r1: rE, r2: rM, fraction: Float(rawFrac))
-                if let sp = projectToScreen(pp, viewSize: viewSize) {
-                    list.append(ProjectedMarker(id: "mars-probe", label: "Day \(Int((rawFrac * Double(MarsTransferState.cruiseDays)).rounded()))", screenPoint: sp, kind: .transferProbe(day: Int((rawFrac * Double(MarsTransferState.cruiseDays)).rounded()))))
+                if overlays.missions {
+                    let earthIdx = SolarSystemCatalog.orrerySpecs.firstIndex { $0.bodyID == "earth" }
+                    for mission in SpaceMissionCatalog.visibleMissions(plutoUnlocked: plutoUnlocked, halleyUnlocked: halleyUnlocked) where mission.showInOrrery {
+                        let mp: SIMD3<Float>
+                        if case .escaping = mission.orbitSpec {
+                            mp = SphereMath.missionWorldPosition(mission.orbitSpec, timeSec: solarSystemTime, solarDir: SIMD3(0, 0, 1))
+                        } else if mission.bodyID == "sun" {
+                            mp = SphereMath.missionWorldPosition(.orbiting(radius: 1.92, inclinationDeg: 14, speed: 0.55, initialPhaseRad: 1.1, eccentricity: 0.2), timeSec: solarSystemTime, solarDir: SIMD3(0, 0, 1))
+                        } else if mission.bodyID == "earth", let eIdx = earthIdx {
+                            let ePos = snap.bodyPositions[eIdx]
+                            mp = ePos + simd_normalize(ePos) * 0.72
+                        } else if mission.bodyID == "pluto", let pPos = snap.plutoPos {
+                            mp = pPos + SIMD3(0.45, 0.28, 0.0)
+                        } else if mission.bodyID == "halley", let hPos = snap.halleyPos {
+                            mp = hPos + SIMD3(0.35, 0.30, 0.0)
+                        } else {
+                            continue
+                        }
+                        if let sp = projectToScreen(mp, viewSize: viewSize) {
+                            list.append(ProjectedMarker(id: "mis-\(mission.id)", label: mission.shortLabel, screenPoint: sp, kind: .mission(mission)))
+                        }
+                    }
+                }
+                if overlays.marsLaunchWindow, let launchAngle = marsLaunchEarthAngle, let startT = marsLaunchStartTime {
+                    let rawFrac = marsTransferLockedProgress ?? min(1.0, max(0.0, (solarSystemTime - startT) / Self.marsTransferDurationSec))
+                    let rE = SolarSystemCatalog.orrerySpecByID["earth"]!.orbitRadius
+                    let rM = SolarSystemCatalog.orrerySpecByID["mars"]!.orbitRadius
+                    let pp = SphereMath.hohmannTransferPosition(launchEarthAngle: launchAngle, r1: rE, r2: rM, fraction: Float(rawFrac))
+                    if let sp = projectToScreen(pp, viewSize: viewSize) {
+                        list.append(ProjectedMarker(id: "mars-probe", label: "Day \(Int((rawFrac * Double(MarsTransferState.cruiseDays)).rounded()))", screenPoint: sp, kind: .transferProbe(day: Int((rawFrac * Double(MarsTransferState.cruiseDays)).rounded()))))
+                    }
                 }
             }
             if overlays.constellations {
@@ -1844,6 +2244,100 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
             for i in 0..<trailLimit {
                 verts.append(WorldLineVert(pos: launchPts[i], color: activeCol))
                 verts.append(WorldLineVert(pos: launchPts[i + 1], color: activeCol))
+            }
+        }
+        return verts
+    }
+
+    private func makeSolarEventLineVertices(snapshot: OrreryFrameSnapshot) -> [WorldLineVert] {
+        var verts: [WorldLineVert] = []
+        switch solarEventState.preset {
+        case .planetParade:
+            let peakStrength = Float(max(0.22, 1.0 - abs(solarEventState.phase) * 0.72))
+            let endX: Float = plutoUnlocked ? 17.4 : 15.6
+            let rayColA = SIMD4<Float>(1.0, 0.84, 0.42, 0.78 * peakStrength)
+            let rayColB = SIMD4<Float>(0.36, 0.88, 1.0, 0.28 * peakStrength)
+            verts.append(WorldLineVert(pos: SIMD3<Float>(1.55, 0, 0), color: rayColA))
+            verts.append(WorldLineVert(pos: SIMD3<Float>(endX, 0, 0), color: rayColB))
+
+        case .solarEclipse:
+            guard let earthIdx = SolarSystemCatalog.orrerySpecs.firstIndex(where: { $0.bodyID == "earth" }),
+                  let mPos = snapshot.moonPos else { return [] }
+            let ePos = snapshot.bodyPositions[earthIdx]
+            let eR = snapshot.bodyRadii[earthIdx]
+            let mR = snapshot.moonRadius
+
+            // Subtle Moon sweep track on the Sunward side of Earth
+            let arcCol = SIMD4<Float>(0.82, 0.88, 1.0, 0.22)
+            let steps = 32
+            for i in 0..<steps {
+                let p0 = -1.0 + 2.0 * Double(i) / Double(steps)
+                let p1 = -1.0 + 2.0 * Double(i + 1) / Double(steps)
+                verts.append(WorldLineVert(pos: SphereMath.orreryEclipseMoonPosition(earthPos: ePos, preset: .solarEclipse, phase: p0), color: arcCol))
+                verts.append(WorldLineVert(pos: SphereMath.orreryEclipseMoonPosition(earthPos: ePos, preset: .solarEclipse, phase: p1), color: arcCol))
+            }
+
+            // Converging Moon umbra & outer penumbra shadow cone rays extending away from Sun
+            let awaySun = simd_normalize(mPos)
+            let up = SIMD3<Float>(0, 1, 0)
+            let side = simd_normalize(simd_cross(awaySun, up))
+            let coneLen = max(0.35, simd_distance(mPos, ePos) - eR * 0.45)
+            let umbraStart = SIMD4<Float>(1.0, 0.82, 0.36, 0.60)
+            let umbraEnd = SIMD4<Float>(0.36, 0.84, 1.0, 0.14)
+            let penumbraCol = SIMD4<Float>(1.0, 0.86, 0.56, 0.20)
+            let coneDirs = [up, -up, side, -side]
+            for d in coneDirs {
+                let start = mPos + d * mR
+                let umbraTip = mPos + awaySun * coneLen + d * (mR * 0.28)
+                let penTip = mPos + awaySun * coneLen + d * (mR * 1.48)
+                verts.append(WorldLineVert(pos: start, color: umbraStart))
+                verts.append(WorldLineVert(pos: umbraTip, color: umbraEnd))
+                verts.append(WorldLineVert(pos: start, color: penumbraCol))
+                verts.append(WorldLineVert(pos: penTip, color: SIMD4(penumbraCol.x, penumbraCol.y, penumbraCol.z, 0.04)))
+            }
+
+        case .lunarEclipse:
+            guard let earthIdx = SolarSystemCatalog.orrerySpecs.firstIndex(where: { $0.bodyID == "earth" }) else { return [] }
+            let ePos = snapshot.bodyPositions[earthIdx]
+            let eR = snapshot.bodyRadii[earthIdx]
+            let awaySun = simd_normalize(ePos)
+            let up = SIMD3<Float>(0, 1, 0)
+            let side = simd_normalize(simd_cross(awaySun, up))
+
+            // Moon sweep track across Earth's shadow
+            let arcCol = SIMD4<Float>(0.85, 0.88, 1.0, 0.24)
+            let steps = 32
+            for i in 0..<steps {
+                let p0 = -1.0 + 2.0 * Double(i) / Double(steps)
+                let p1 = -1.0 + 2.0 * Double(i + 1) / Double(steps)
+                verts.append(WorldLineVert(pos: SphereMath.orreryEclipseMoonPosition(earthPos: ePos, preset: .lunarEclipse, phase: p0), color: arcCol))
+                verts.append(WorldLineVert(pos: SphereMath.orreryEclipseMoonPosition(earthPos: ePos, preset: .lunarEclipse, phase: p1), color: arcCol))
+            }
+
+            // Earth's tapering copper-red umbra shadow cone behind Earth + cross-section ring at Moon orbit
+            let coneLen: Float = SphereMath.eclipseMoonOrbitRadius + 0.42
+            let coneStartCol = SIMD4<Float>(0.96, 0.34, 0.16, 0.52)
+            let coneEndCol = SIMD4<Float>(0.92, 0.24, 0.10, 0.10)
+            let spokes = 8
+            for i in 0..<spokes {
+                let a = Float(i) / Float(spokes) * Float.pi * 2.0
+                let radial = side * cos(a) + up * sin(a)
+                let p0 = ePos + radial * eR
+                let p1 = ePos + awaySun * coneLen + radial * (eR * 0.62)
+                verts.append(WorldLineVert(pos: p0, color: coneStartCol))
+                verts.append(WorldLineVert(pos: p1, color: coneEndCol))
+            }
+            let ringCenter = ePos + awaySun * SphereMath.eclipseMoonOrbitRadius
+            let ringR: Float = 0.24
+            let ringCol = SIMD4<Float>(0.96, 0.36, 0.16, 0.48)
+            let ringSteps = 36
+            for i in 0..<ringSteps {
+                let a0 = Float(i) / Float(ringSteps) * Float.pi * 2.0
+                let a1 = Float(i + 1) / Float(ringSteps) * Float.pi * 2.0
+                let q0 = ringCenter + (side * cos(a0) + up * sin(a0)) * ringR
+                let q1 = ringCenter + (side * cos(a1) + up * sin(a1)) * ringR
+                verts.append(WorldLineVert(pos: q0, color: ringCol))
+                verts.append(WorldLineVert(pos: q1, color: ringCol))
             }
         }
         return verts
