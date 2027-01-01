@@ -730,9 +730,7 @@ final class InteractiveRocketSCNView: SCNView {
         for part in built.parts {
             let normalPos = lerp(part.assembledPos, part.explodedPos, t) + part.arcOffset * arcBell
             let normalScale = lerp(part.assembledScale, part.explodedScale, t)
-            let qA = eulerToQuat(part.assembledEuler)
-            let qE = eulerToQuat(part.explodedEuler)
-            let normalQuat = simd_slerp(qA, qE, t)
+            let normalQuat = simd_slerp(part.assembledQuat, part.explodedQuat, t)
 
             let isIsolatedTarget = (activeIsolatedTrackID != nil && part.id == activeIsolatedTrackID)
 
@@ -740,8 +738,7 @@ final class InteractiveRocketSCNView: SCNView {
                 if isIsolatedTarget {
                     let finalPos = lerp(normalPos, .zero, iso)
                     let finalScale = lerp(normalScale, part.isolatedScale, iso)
-                    let qIso = eulerToQuat(part.isolatedEuler)
-                    let finalQuat = simd_slerp(normalQuat, qIso, iso)
+                    let finalQuat = simd_slerp(normalQuat, part.isolatedQuat, iso)
                     part.rootNode.simdPosition = finalPos
                     part.rootNode.simdOrientation = finalQuat
                     part.rootNode.scale = SCNVector3(finalScale, finalScale, finalScale)
@@ -767,8 +764,7 @@ final class InteractiveRocketSCNView: SCNView {
             let subT = isIsolatedTarget ? max(t, iso) : t
             for sub in part.subParts {
                 sub.node.simdPosition = lerp(sub.assembledPos, sub.explodedPos, subT)
-                let sq = simd_slerp(eulerToQuat(sub.assembledEuler), eulerToQuat(sub.explodedEuler), subT)
-                sub.node.simdOrientation = sq
+                sub.node.simdOrientation = simd_slerp(sub.assembledQuat, sub.explodedQuat, subT)
                 let ss = lerp(sub.assembledScale, sub.explodedScale, subT)
                 sub.node.scale = SCNVector3(ss, ss, ss)
             }
@@ -926,12 +922,5 @@ final class InteractiveRocketSCNView: SCNView {
 
     private func lerp(_ a: SIMD3<Float>, _ b: SIMD3<Float>, _ t: Float) -> SIMD3<Float> {
         a + (b - a) * t
-    }
-
-    private func eulerToQuat(_ e: SIMD3<Float>) -> simd_quatf {
-        let qx = simd_quatf(angle: e.x, axis: SIMD3(1, 0, 0))
-        let qy = simd_quatf(angle: e.y, axis: SIMD3(0, 1, 0))
-        let qz = simd_quatf(angle: e.z, axis: SIMD3(0, 0, 1))
-        return qz * qy * qx
     }
 }

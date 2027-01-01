@@ -860,12 +860,21 @@ final class SpaceXMaterialLibrary {
 
 // MARK: - Part Rig & Animation Metadata
 
+private func eulerToQuat(_ e: SIMD3<Float>) -> simd_quatf {
+    let qx = simd_quatf(angle: e.x, axis: SIMD3(1, 0, 0))
+    let qy = simd_quatf(angle: e.y, axis: SIMD3(0, 1, 0))
+    let qz = simd_quatf(angle: e.z, axis: SIMD3(0, 0, 1))
+    return qz * qy * qx
+}
+
 struct SubPartMotion {
     let node: SCNNode
     let assembledPos: SIMD3<Float>
     let assembledEuler: SIMD3<Float>
+    let assembledQuat: simd_quatf
     let explodedPos: SIMD3<Float>
     let explodedEuler: SIMD3<Float>
+    let explodedQuat: simd_quatf
     let assembledScale: Float
     let explodedScale: Float
 
@@ -881,8 +890,10 @@ struct SubPartMotion {
         self.node = node
         self.assembledPos = assembledPos
         self.assembledEuler = assembledEuler
+        self.assembledQuat = eulerToQuat(assembledEuler)
         self.explodedPos = explodedPos
         self.explodedEuler = explodedEuler
+        self.explodedQuat = eulerToQuat(explodedEuler)
         self.assembledScale = assembledScale
         self.explodedScale = explodedScale
     }
@@ -918,12 +929,15 @@ final class RocketPartRig {
     let rootNode: SCNNode
     let assembledPos: SIMD3<Float>
     let assembledEuler: SIMD3<Float>
+    let assembledQuat: simd_quatf
     let assembledScale: Float
     let explodedPos: SIMD3<Float>
     let explodedEuler: SIMD3<Float>
+    let explodedQuat: simd_quatf
     let explodedScale: Float
     let isolatedScale: Float
     let isolatedEuler: SIMD3<Float>
+    let isolatedQuat: simd_quatf
     let arcOffset: SIMD3<Float>
     let labelOffsetY: Float
     let calloutAnchorOffset: SIMD3<Float>
@@ -956,12 +970,16 @@ final class RocketPartRig {
         self.rootNode = rootNode
         self.assembledPos = assembledPos
         self.assembledEuler = assembledEuler
+        self.assembledQuat = eulerToQuat(assembledEuler)
         self.assembledScale = assembledScale
         self.explodedPos = explodedPos
         self.explodedEuler = explodedEuler
+        self.explodedQuat = eulerToQuat(explodedEuler)
         self.explodedScale = explodedScale
         self.isolatedScale = isolatedScale ?? (explodedScale * 1.65)
-        self.isolatedEuler = isolatedEuler ?? explodedEuler
+        let isoEuler = isolatedEuler ?? explodedEuler
+        self.isolatedEuler = isoEuler
+        self.isolatedQuat = eulerToQuat(isoEuler)
         self.arcOffset = arcOffset
         self.labelOffsetY = labelOffsetY
         self.calloutAnchorOffset = calloutAnchorOffset
@@ -969,33 +987,57 @@ final class RocketPartRig {
         self.focusDistance = focusDistance
         self.subParts = subParts
 
-        // Tag entire subtree with partID and clone materials with Fresnel rim/selection Metal shader modifier
+        // Tag entire subtree with partID and deduplicate cloned materials per part
+        var materialCache: [ObjectIdentifier: SCNMaterial] = [:]
+        var visitedGeometries: Set<ObjectIdentifier> = []
         var cloned: [SCNMaterial] = []
-        Self.tagAndCloneMaterials(node: rootNode, partID: id, collector: &cloned)
+        Self.tagAndCloneMaterials(
+            node: rootNode,
+            partID: id,
+            materialCache: &materialCache,
+            visitedGeometries: &visitedGeometries,
+            collector: &cloned
+        )
         self.highlightMaterials = cloned
     }
 
     private static func tagAndCloneMaterials(
         node: SCNNode,
         partID: String,
+        materialCache: inout [ObjectIdentifier: SCNMaterial],
+        visitedGeometries: inout Set<ObjectIdentifier>,
         collector: inout [SCNMaterial]
     ) {
         node.name = "part:\(partID)"
         if let geom = node.geometry, !geom.materials.isEmpty {
-            let copies = geom.materials.map { mat -> SCNMaterial in
-                let c = mat.copy() as! SCNMaterial
-                c.shaderModifiers = [.fragment: rimFragmentModifier]
-                c.setValue(NSNumber(value: Float(0.09)), forKey: "uRimStrength")
-                c.setValue(NSNumber(value: Float(0.0)), forKey: "uSelectAmount")
-                c.setValue(NSNumber(value: Float(0.0)), forKey: "uHoverAmount")
-                c.setValue(NSNumber(value: Float(0.0)), forKey: "uDimAmount")
-                collector.append(c)
-                return c
+            let geomID = ObjectIdentifier(geom)
+            if visitedGeometries.insert(geomID).inserted {
+                let copies = geom.materials.map { mat -> SCNMaterial in
+                    let matID = ObjectIdentifier(mat)
+                    if let cached = materialCache[matID] {
+                        return cached
+                    }
+                    let c = mat.copy() as! SCNMaterial
+                    c.shaderModifiers = [.fragment: rimFragmentModifier]
+                    c.setValue(NSNumber(value: Float(0.09)), forKey: "uRimStrength")
+                    c.setValue(NSNumber(value: Float(0.0)), forKey: "uSelectAmount")
+                    c.setValue(NSNumber(value: Float(0.0)), forKey: "uHoverAmount")
+                    c.setValue(NSNumber(value: Float(0.0)), forKey: "uDimAmount")
+                    materialCache[matID] = c
+                    collector.append(c)
+                    return c
+                }
+                geom.materials = copies
             }
-            geom.materials = copies
         }
         for child in node.childNodes {
-            tagAndCloneMaterials(node: child, partID: partID, collector: &collector)
+            tagAndCloneMaterials(
+                node: child,
+                partID: partID,
+                materialCache: &materialCache,
+                visitedGeometries: &visitedGeometries,
+                collector: &collector
+            )
         }
     }
 
@@ -1029,65 +1071,18 @@ struct BuiltRocketScene {
 @MainActor
 enum SpaceXRocketSceneBuilder {
 
-    /// Builds a complete interactive 3D studio scene for a single SpaceX vehicle.
-    static func buildVehicleScene(for rocket: SpaceXRocket) -> BuiltRocketScene {
-        let scene = makeBaseStudioScene()
-        let vehicleRoot = SCNNode()
-        vehicleRoot.name = "vehicleRoot"
-        scene.rootNode.addChildNode(vehicleRoot)
-
-        let parts: [RocketPartRig]
-        let assembledDist: Float
-        let explodedDist: Float
-        let isolatedDist: Float
-        let defaultYaw: Float
-        let floorRadius: Float
-
+    private static func buildParts(for rocket: SpaceXRocket) -> [RocketPartRig] {
         switch rocket.id {
-        case .starship:
-            parts = buildStarshipParts(hotspots: rocket.hotspots)
-            assembledDist = 18.2
-            explodedDist = 17.0
-            isolatedDist = 5.4
-            defaultYaw = -0.82
-            floorRadius = 2.6
-        case .starshipMars:
-            parts = buildStarshipMarsParts(hotspots: rocket.hotspots)
-            assembledDist = 14.0
-            explodedDist = 15.2
-            isolatedDist = 5.2
-            defaultYaw = -0.38
-            floorRadius = 2.8
-        case .falcon9:
-            parts = buildFalcon9Parts(hotspots: rocket.hotspots)
-            assembledDist = 17.2
-            explodedDist = 15.0
-            isolatedDist = 5.2
-            defaultYaw = -0.34
-            floorRadius = 2.2
-        case .falconHeavy:
-            parts = buildFalconHeavyParts(hotspots: rocket.hotspots)
-            assembledDist = 17.4
-            explodedDist = 15.4
-            isolatedDist = 5.6
-            defaultYaw = -0.32
-            floorRadius = 2.8
-        case .dragon2:
-            parts = buildDragon2Parts(hotspots: rocket.hotspots)
-            assembledDist = 10.6
-            explodedDist = 12.2
-            isolatedDist = 4.8
-            defaultYaw = -0.36
-            floorRadius = 2.8
-        case .falcon1:
-            parts = buildFalcon1Parts(hotspots: rocket.hotspots)
-            assembledDist = 15.4
-            explodedDist = 12.6
-            isolatedDist = 4.8
-            defaultYaw = -0.34
-            floorRadius = 2.0
+        case .starship: buildStarshipParts(hotspots: rocket.hotspots)
+        case .starshipMars: buildStarshipMarsParts(hotspots: rocket.hotspots)
+        case .falcon9: buildFalcon9Parts(hotspots: rocket.hotspots)
+        case .falconHeavy: buildFalconHeavyParts(hotspots: rocket.hotspots)
+        case .dragon2: buildDragon2Parts(hotspots: rocket.hotspots)
+        case .falcon1: buildFalcon1Parts(hotspots: rocket.hotspots)
         }
+    }
 
+    private static func assembleParts(_ parts: [RocketPartRig], into parent: SCNNode) {
         for part in parts {
             part.rootNode.position = SCNVector3(part.assembledPos.x, part.assembledPos.y, part.assembledPos.z)
             part.rootNode.eulerAngles = SCNVector3(part.assembledEuler.x, part.assembledEuler.y, part.assembledEuler.z)
@@ -1097,8 +1092,40 @@ enum SpaceXRocketSceneBuilder {
                 sub.node.eulerAngles = SCNVector3(sub.assembledEuler.x, sub.assembledEuler.y, sub.assembledEuler.z)
                 sub.node.scale = SCNVector3(sub.assembledScale, sub.assembledScale, sub.assembledScale)
             }
-            vehicleRoot.addChildNode(part.rootNode)
+            parent.addChildNode(part.rootNode)
         }
+    }
+
+    /// Builds a complete interactive 3D studio scene for a single SpaceX vehicle.
+    static func buildVehicleScene(for rocket: SpaceXRocket) -> BuiltRocketScene {
+        let scene = makeBaseStudioScene()
+        let vehicleRoot = SCNNode()
+        vehicleRoot.name = "vehicleRoot"
+        scene.rootNode.addChildNode(vehicleRoot)
+
+        let parts = buildParts(for: rocket)
+        let assembledDist: Float
+        let explodedDist: Float
+        let isolatedDist: Float
+        let defaultYaw: Float
+        let floorRadius: Float
+
+        switch rocket.id {
+        case .starship:
+            assembledDist = 18.2; explodedDist = 17.0; isolatedDist = 5.4; defaultYaw = -0.82; floorRadius = 2.6
+        case .starshipMars:
+            assembledDist = 14.0; explodedDist = 15.2; isolatedDist = 5.2; defaultYaw = -0.38; floorRadius = 2.8
+        case .falcon9:
+            assembledDist = 17.2; explodedDist = 15.0; isolatedDist = 5.2; defaultYaw = -0.34; floorRadius = 2.2
+        case .falconHeavy:
+            assembledDist = 17.4; explodedDist = 15.4; isolatedDist = 5.6; defaultYaw = -0.32; floorRadius = 2.8
+        case .dragon2:
+            assembledDist = 10.6; explodedDist = 12.2; isolatedDist = 4.8; defaultYaw = -0.36; floorRadius = 2.8
+        case .falcon1:
+            assembledDist = 15.4; explodedDist = 12.6; isolatedDist = 4.8; defaultYaw = -0.34; floorRadius = 2.0
+        }
+
+        assembleParts(parts, into: vehicleRoot)
 
         // Subtle turntable disc & soft contact shadow plane flush beneath the assembled vehicle
         let (vMin, _) = vehicleRoot.boundingBox
@@ -1144,22 +1171,10 @@ enum SpaceXRocketSceneBuilder {
         var result: [(SpaceXRocket, SCNNode)] = []
         for (idx, rid) in orderedIDs.enumerated() {
             let rocket = SpaceXCatalog.rocket(id: rid)
-            let built = buildVehicleScene(for: rocket)
+            let parts = buildParts(for: rocket)
             let holder = SCNNode()
             holder.name = "fleet:\(rid.rawValue)"
-
-            // Place all parts at their exact assembled positions
-            for part in built.parts {
-                part.rootNode.position = SCNVector3(part.assembledPos.x, part.assembledPos.y, part.assembledPos.z)
-                part.rootNode.eulerAngles = SCNVector3(part.assembledEuler.x, part.assembledEuler.y, part.assembledEuler.z)
-                part.rootNode.scale = SCNVector3(part.assembledScale, part.assembledScale, part.assembledScale)
-                for sub in part.subParts {
-                    sub.node.position = SCNVector3(sub.assembledPos.x, sub.assembledPos.y, sub.assembledPos.z)
-                    sub.node.eulerAngles = SCNVector3(sub.assembledEuler.x, sub.assembledEuler.y, sub.assembledEuler.z)
-                    sub.node.scale = SCNVector3(sub.assembledScale, sub.assembledScale, sub.assembledScale)
-                }
-                holder.addChildNode(part.rootNode)
-            }
+            assembleParts(parts, into: holder)
 
             // Compute exact assembled bounding box to scale to real-world height & sit flush at y = 0
             let (bMin, bMax) = holder.boundingBox
@@ -2632,14 +2647,13 @@ enum SpaceXRocketSceneBuilder {
         return makeLatheGeometry(profile: profile, startAngle: startAngle, endAngle: endAngle, radialSegments: radialSegments, material: material)
     }
 
-    /// True parabolic De Laval rocket nozzle bell with throat manifold ring & darkened interior.
-    static func makeEngineBellNode(
+    private static func makeEngineBellGeometries(
         throatR: Float,
         exitR: Float,
         height: Float,
         outerMat: SCNMaterial,
         innerMat: SCNMaterial
-    ) -> SCNNode {
+    ) -> (outer: SCNGeometry, inner: SCNGeometry, collar: SCNGeometry) {
         var profile: [(Float, Float)] = []
         let steps = 12
         for i in 0...steps {
@@ -2649,21 +2663,38 @@ enum SpaceXRocketSceneBuilder {
             let r = throatR + (exitR - throatR) * bell
             profile.append((r, y))
         }
-        let outer = SCNNode(geometry: makeLatheGeometry(profile: profile, radialSegments: 20, material: outerMat))
-
-        // Slightly inset dark interior cone for hollow bell depth
+        let outer = makeLatheGeometry(profile: profile, radialSegments: 20, material: outerMat)
         let innerProfile = profile.map { (max(0.004, $0.0 * 0.90), $0.1 - 0.004) }
-        let inner = SCNNode(geometry: makeLatheGeometry(profile: innerProfile, radialSegments: 16, material: innerMat))
+        let inner = makeLatheGeometry(profile: innerProfile, radialSegments: 16, material: innerMat)
+        let collar = makeRingGeometry(radius: throatR * 1.18, tube: throatR * 0.22, material: SpaceXMaterialLibrary.shared.stainlessBrushedDark)
+        return (outer, inner, collar)
+    }
 
-        // Regenerative cooling manifold collar ring around throat
-        let collar = SCNNode(geometry: makeRingGeometry(radius: throatR * 1.18, tube: throatR * 0.22, material: SpaceXMaterialLibrary.shared.stainlessBrushedDark))
+    private static func makeEngineBellNode(
+        geometries: (outer: SCNGeometry, inner: SCNGeometry, collar: SCNGeometry),
+        height: Float
+    ) -> SCNNode {
+        let outer = SCNNode(geometry: geometries.outer)
+        let inner = SCNNode(geometry: geometries.inner)
+        let collar = SCNNode(geometry: geometries.collar)
         collar.position = SCNVector3(0, height * 0.42, 0)
-
         let root = SCNNode()
         root.addChildNode(outer)
         root.addChildNode(inner)
         root.addChildNode(collar)
         return root
+    }
+
+    /// True parabolic De Laval rocket nozzle bell with throat manifold ring & darkened interior.
+    static func makeEngineBellNode(
+        throatR: Float,
+        exitR: Float,
+        height: Float,
+        outerMat: SCNMaterial,
+        innerMat: SCNMaterial
+    ) -> SCNNode {
+        let geoms = makeEngineBellGeometries(throatR: throatR, exitR: exitR, height: height, outerMat: outerMat, innerMat: innerMat)
+        return makeEngineBellNode(geometries: geoms, height: height)
     }
 
     static func makeRingGeometry(radius: Float, tube: Float, material: SCNMaterial) -> SCNGeometry {
@@ -2780,18 +2811,20 @@ enum SpaceXRocketSceneBuilder {
 
         root.addChildNode(top); root.addChildNode(bot); root.addChildNode(left); root.addChildNode(right)
 
-        // Internal waffle crossbars
+        // Internal waffle crossbars (shared geometry per axis)
+        let vBarGeom = SCNBox(width: CGFloat(barThick), height: CGFloat(height), length: CGFloat(depth * 0.92), chamferRadius: 0)
+        vBarGeom.materials = [material]
         for ix in 1..<cellsX {
             let x = -width * 0.5 + width * (Float(ix) / Float(cellsX))
-            let bar = SCNNode(geometry: SCNBox(width: CGFloat(barThick), height: CGFloat(height), length: CGFloat(depth * 0.92), chamferRadius: 0))
-            bar.geometry?.materials = [material]
+            let bar = SCNNode(geometry: vBarGeom)
             bar.position = SCNVector3(x, 0, 0)
             root.addChildNode(bar)
         }
+        let hBarGeom = SCNBox(width: CGFloat(width), height: CGFloat(barThick), length: CGFloat(depth * 0.92), chamferRadius: 0)
+        hBarGeom.materials = [material]
         for iy in 1..<cellsY {
             let y = -height * 0.5 + height * (Float(iy) / Float(cellsY))
-            let bar = SCNNode(geometry: SCNBox(width: CGFloat(width), height: CGFloat(barThick), length: CGFloat(depth * 0.92), chamferRadius: 0))
-            bar.geometry?.materials = [material]
+            let bar = SCNNode(geometry: hBarGeom)
             bar.position = SCNVector3(0, y, 0)
             root.addChildNode(bar)
         }
@@ -2881,11 +2914,12 @@ enum SpaceXRocketSceneBuilder {
             (3,  0.19, Float.pi / 6)
         ]
 
+        let bellGeoms = makeEngineBellGeometries(throatR: 0.017, exitR: 0.038, height: 0.145, outerMat: mats.raptorBell, innerMat: mats.raptorInner)
         for ring in rings {
             let rr = radius * ring.radFrac
             for i in 0..<ring.count {
                 let a = Float(i) * (Float.pi * 2 / Float(ring.count)) + ring.phase
-                let bell = makeEngineBellNode(throatR: 0.017, exitR: 0.038, height: 0.145, outerMat: mats.raptorBell, innerMat: mats.raptorInner)
+                let bell = makeEngineBellNode(geometries: bellGeoms, height: 0.145)
                 bell.position = SCNVector3(cos(a) * rr, -0.02, sin(a) * rr)
                 root.addChildNode(bell)
             }
@@ -2907,9 +2941,10 @@ enum SpaceXRocketSceneBuilder {
         center.position = SCNVector3(0, -0.02, 0)
         root.addChildNode(center)
 
+        let perimeterGeoms = makeEngineBellGeometries(throatR: 0.021, exitR: 0.046, height: 0.165, outerMat: mats.raptorBell, innerMat: mats.raptorInner)
         for i in 0..<8 {
             let a = Float(i) * (Float.pi * 2 / 8)
-            let bell = makeEngineBellNode(throatR: 0.021, exitR: 0.046, height: 0.165, outerMat: mats.raptorBell, innerMat: mats.raptorInner)
+            let bell = makeEngineBellNode(geometries: perimeterGeoms, height: 0.165)
             bell.position = SCNVector3(cos(a) * radius * 0.68, -0.02, sin(a) * radius * 0.68)
             root.addChildNode(bell)
         }

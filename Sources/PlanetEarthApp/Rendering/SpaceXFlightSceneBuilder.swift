@@ -268,6 +268,9 @@ final class BuiltFlightScene {
 
 @MainActor
 enum SpaceXFlightSceneBuilder {
+    private static var concreteTextureCache: [String: NSImage] = [:]
+    private static var arcadiaTextureCache: NSImage?
+    private static var planetTextureCache: [String: NSImage] = [:]
 
     static func buildScene(for vehicle: SpaceXFlightVehicle, repository: AtlasRepository?) -> BuiltFlightScene {
         let scene = SCNScene()
@@ -1058,45 +1061,53 @@ enum SpaceXFlightSceneBuilder {
     }
 
     private static func makeConcreteApron(width: CGFloat, depth: CGFloat, label: String, isLZ: Bool) -> (SCNNode, SCNMaterial) {
-        let tex = SpaceXMaterialLibrary.drawImage(width: 512, height: 512) { ctx, size in
-            ctx.setFillColor(CGColor(red: 0.16, green: 0.17, blue: 0.20, alpha: 1))
-            ctx.fill(CGRect(origin: .zero, size: size))
-            // Subtle concrete grid
-            ctx.setStrokeColor(CGColor(red: 0.30, green: 0.33, blue: 0.38, alpha: 0.25))
-            ctx.setLineWidth(1.5)
-            for p in stride(from: CGFloat(0), through: size.width, by: 64) {
-                ctx.move(to: CGPoint(x: p, y: 0)); ctx.addLine(to: CGPoint(x: p, y: size.height))
-                ctx.move(to: CGPoint(x: 0, y: p)); ctx.addLine(to: CGPoint(x: size.width, y: p))
-            }
-            ctx.strokePath()
-
-            if isLZ {
-                let c = CGPoint(x: size.width * 0.5, y: size.height * 0.5)
-                ctx.setStrokeColor(CGColor(red: 0.88, green: 0.90, blue: 0.94, alpha: 0.82))
-                ctx.setLineWidth(10)
-                ctx.strokeEllipse(in: CGRect(x: c.x - 110, y: c.y - 110, width: 220, height: 220))
-                ctx.setLineWidth(6)
-                ctx.strokeEllipse(in: CGRect(x: c.x - 140, y: c.y - 140, width: 280, height: 280))
-                // Iconic SpaceX X
-                ctx.setStrokeColor(CGColor(red: 0.92, green: 0.94, blue: 0.98, alpha: 0.90))
-                ctx.setLineWidth(14)
-                ctx.move(to: CGPoint(x: c.x - 56, y: c.y - 56)); ctx.addLine(to: CGPoint(x: c.x + 56, y: c.y + 56))
-                ctx.move(to: CGPoint(x: c.x - 56, y: c.y + 56)); ctx.addLine(to: CGPoint(x: c.x + 56, y: c.y - 56))
+        let cacheKey = "\(label)|\(isLZ)"
+        let tex: NSImage
+        if let cached = concreteTextureCache[cacheKey] {
+            tex = cached
+        } else {
+            let generated = SpaceXMaterialLibrary.drawImage(width: 512, height: 512) { ctx, size in
+                ctx.setFillColor(CGColor(red: 0.16, green: 0.17, blue: 0.20, alpha: 1))
+                ctx.fill(CGRect(origin: .zero, size: size))
+                // Subtle concrete grid
+                ctx.setStrokeColor(CGColor(red: 0.30, green: 0.33, blue: 0.38, alpha: 0.25))
+                ctx.setLineWidth(1.5)
+                for p in stride(from: CGFloat(0), through: size.width, by: 64) {
+                    ctx.move(to: CGPoint(x: p, y: 0)); ctx.addLine(to: CGPoint(x: p, y: size.height))
+                    ctx.move(to: CGPoint(x: 0, y: p)); ctx.addLine(to: CGPoint(x: size.width, y: p))
+                }
                 ctx.strokePath()
-            } else {
-                let c = CGPoint(x: size.width * 0.5, y: size.height * 0.5)
-                ctx.setStrokeColor(CGColor(red: 0.50, green: 0.72, blue: 1.0, alpha: 0.45))
-                ctx.setLineWidth(4)
-                ctx.strokeEllipse(in: CGRect(x: c.x - 95, y: c.y - 95, width: 190, height: 190))
-            }
 
-            let attrs: [NSAttributedString.Key: Any] = [
-                .font: NSFont.monospacedSystemFont(ofSize: 34, weight: .bold),
-                .foregroundColor: NSColor.white.withAlphaComponent(0.45)
-            ]
-            let ns = label as NSString
-            let sz = ns.size(withAttributes: attrs)
-            ns.draw(at: CGPoint(x: (size.width - sz.width) * 0.5, y: 42), withAttributes: attrs)
+                if isLZ {
+                    let c = CGPoint(x: size.width * 0.5, y: size.height * 0.5)
+                    ctx.setStrokeColor(CGColor(red: 0.88, green: 0.90, blue: 0.94, alpha: 0.82))
+                    ctx.setLineWidth(10)
+                    ctx.strokeEllipse(in: CGRect(x: c.x - 110, y: c.y - 110, width: 220, height: 220))
+                    ctx.setLineWidth(6)
+                    ctx.strokeEllipse(in: CGRect(x: c.x - 140, y: c.y - 140, width: 280, height: 280))
+                    // Iconic SpaceX X
+                    ctx.setStrokeColor(CGColor(red: 0.92, green: 0.94, blue: 0.98, alpha: 0.90))
+                    ctx.setLineWidth(14)
+                    ctx.move(to: CGPoint(x: c.x - 56, y: c.y - 56)); ctx.addLine(to: CGPoint(x: c.x + 56, y: c.y + 56))
+                    ctx.move(to: CGPoint(x: c.x - 56, y: c.y + 56)); ctx.addLine(to: CGPoint(x: c.x + 56, y: c.y - 56))
+                    ctx.strokePath()
+                } else {
+                    let c = CGPoint(x: size.width * 0.5, y: size.height * 0.5)
+                    ctx.setStrokeColor(CGColor(red: 0.50, green: 0.72, blue: 1.0, alpha: 0.45))
+                    ctx.setLineWidth(4)
+                    ctx.strokeEllipse(in: CGRect(x: c.x - 95, y: c.y - 95, width: 190, height: 190))
+                }
+
+                let attrs: [NSAttributedString.Key: Any] = [
+                    .font: NSFont.monospacedSystemFont(ofSize: 34, weight: .bold),
+                    .foregroundColor: NSColor.white.withAlphaComponent(0.45)
+                ]
+                let ns = label as NSString
+                let sz = ns.size(withAttributes: attrs)
+                ns.draw(at: CGPoint(x: (size.width - sz.width) * 0.5, y: 42), withAttributes: attrs)
+            }
+            concreteTextureCache[cacheKey] = generated
+            tex = generated
         }
         let mat = SpaceXFlightFX.makeFeatheredGroundMaterial(diffuse: tex, fadeInner: 0.44, fadeOuter: 0.95, roughness: 0.88)
         let plane = SCNPlane(width: width, height: depth)
@@ -1107,34 +1118,41 @@ enum SpaceXFlightSceneBuilder {
     }
 
     private static func makeArcadiaPlanitiaTerrain() -> (SCNNode, SCNMaterial) {
-        let tex = SpaceXMaterialLibrary.drawImage(width: 1024, height: 1024) { ctx, size in
-            let cs = CGColorSpaceCreateDeviceRGB()
-            let colors: [CGColor] = [
-                CGColor(red: 0.62, green: 0.30, blue: 0.18, alpha: 1),
-                CGColor(red: 0.48, green: 0.22, blue: 0.14, alpha: 1),
-                CGColor(red: 0.34, green: 0.16, blue: 0.11, alpha: 1)
-            ]
-            if let g = CGGradient(colorsSpace: cs, colors: colors as CFArray, locations: [0, 0.55, 1]) {
+        let tex: NSImage
+        if let cached = arcadiaTextureCache {
+            tex = cached
+        } else {
+            let generated = SpaceXMaterialLibrary.drawImage(width: 1024, height: 1024) { ctx, size in
+                let cs = CGColorSpaceCreateDeviceRGB()
+                let colors: [CGColor] = [
+                    CGColor(red: 0.62, green: 0.30, blue: 0.18, alpha: 1),
+                    CGColor(red: 0.48, green: 0.22, blue: 0.14, alpha: 1),
+                    CGColor(red: 0.34, green: 0.16, blue: 0.11, alpha: 1)
+                ]
+                if let g = CGGradient(colorsSpace: cs, colors: colors as CFArray, locations: [0, 0.55, 1]) {
+                    let c = CGPoint(x: size.width * 0.5, y: size.height * 0.5)
+                    ctx.drawRadialGradient(g, startCenter: c, startRadius: 20, endCenter: c, endRadius: size.width * 0.52, options: [])
+                }
+                // Subtle craters and regolith streaks
+                for i in 0..<24 {
+                    let cx = CGFloat((i * 197 + 120) % 860) + 80
+                    let cy = CGFloat((i * 311 + 140) % 860) + 80
+                    let cr = CGFloat(14 + (i * 19) % 44)
+                    ctx.setStrokeColor(CGColor(red: 0.72, green: 0.40, blue: 0.26, alpha: 0.32))
+                    ctx.setLineWidth(4)
+                    ctx.strokeEllipse(in: CGRect(x: cx - cr, y: cy - cr, width: cr * 2, height: cr * 2))
+                    ctx.setFillColor(CGColor(red: 0.22, green: 0.10, blue: 0.08, alpha: 0.26))
+                    ctx.fillEllipse(in: CGRect(x: cx - cr * 0.86, y: cy - cr * 0.86, width: cr * 1.72, height: cr * 1.72))
+                }
+                // Landing beacon ring
                 let c = CGPoint(x: size.width * 0.5, y: size.height * 0.5)
-                ctx.drawRadialGradient(g, startCenter: c, startRadius: 20, endCenter: c, endRadius: size.width * 0.52, options: [])
+                ctx.setStrokeColor(CGColor(red: 0.96, green: 0.76, blue: 0.52, alpha: 0.65))
+                ctx.setLineWidth(6)
+                ctx.setLineDash(phase: 0, lengths: [22, 16])
+                ctx.strokeEllipse(in: CGRect(x: c.x - 135, y: c.y - 135, width: 270, height: 270))
             }
-            // Subtle craters and regolith streaks
-            for i in 0..<24 {
-                let cx = CGFloat((i * 197 + 120) % 860) + 80
-                let cy = CGFloat((i * 311 + 140) % 860) + 80
-                let cr = CGFloat(14 + (i * 19) % 44)
-                ctx.setStrokeColor(CGColor(red: 0.72, green: 0.40, blue: 0.26, alpha: 0.32))
-                ctx.setLineWidth(4)
-                ctx.strokeEllipse(in: CGRect(x: cx - cr, y: cy - cr, width: cr * 2, height: cr * 2))
-                ctx.setFillColor(CGColor(red: 0.22, green: 0.10, blue: 0.08, alpha: 0.26))
-                ctx.fillEllipse(in: CGRect(x: cx - cr * 0.86, y: cy - cr * 0.86, width: cr * 1.72, height: cr * 1.72))
-            }
-            // Landing beacon ring
-            let c = CGPoint(x: size.width * 0.5, y: size.height * 0.5)
-            ctx.setStrokeColor(CGColor(red: 0.96, green: 0.76, blue: 0.52, alpha: 0.65))
-            ctx.setLineWidth(6)
-            ctx.setLineDash(phase: 0, lengths: [22, 16])
-            ctx.strokeEllipse(in: CGRect(x: c.x - 135, y: c.y - 135, width: 270, height: 270))
+            arcadiaTextureCache = generated
+            tex = generated
         }
         let mat = SpaceXFlightFX.makeFeatheredGroundMaterial(diffuse: tex, fadeInner: 0.38, fadeOuter: 0.94, roughness: 0.95)
         let plane = SCNPlane(width: 18, height: 18)
@@ -1167,7 +1185,13 @@ enum SpaceXFlightSceneBuilder {
         let sphere = SCNSphere(radius: radius)
         sphere.segmentCount = 64
         let texName = isMars ? "mars_day" : "earth_day"
-        let diffuse: Any = repository?.textureURL(named: texName).flatMap { NSImage(contentsOf: $0) }
+        let cachedPlanet: NSImage? = {
+            if let img = planetTextureCache[texName] { return img }
+            guard let url = repository?.textureURL(named: texName), let img = NSImage(contentsOf: url) else { return nil }
+            planetTextureCache[texName] = img
+            return img
+        }()
+        let diffuse: Any = cachedPlanet
             ?? (isMars ? NSColor(calibratedRed: 0.62, green: 0.28, blue: 0.16, alpha: 1) : NSColor(calibratedRed: 0.10, green: 0.28, blue: 0.56, alpha: 1))
         let planetMat = SpaceXMaterialLibrary.pbrMaterial(diffuse: diffuse, metalness: 0.0, roughness: 0.9, doubleSided: false)
         sphere.materials = [planetMat]

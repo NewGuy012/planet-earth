@@ -91,20 +91,9 @@ struct SpaceXFlightBackdropView: View {
                 )
             }
 
-            // Subtle procedural starfield fading smoothly in as rocket climbs out of atmosphere
-            Canvas { ctx, size in
-                let starVisibility = max(0.08, min(1.0, atmo * 1.15))
-                for i in 0..<110 {
-                    let fx = Double((i * 197 + 43) % 997) / 997.0
-                    let fy = Double((i * 353 + 91) % 887) / 887.0
-                    let radius = (i % 7 == 0) ? 1.35 : 0.78
-                    let alpha = (0.28 + Double((i * 41) % 10) * 0.065) * starVisibility
-                    ctx.fill(
-                        Path(ellipseIn: CGRect(x: fx * size.width, y: fy * size.height, width: radius, height: radius)),
-                        with: .color(.white.opacity(alpha))
-                    )
-                }
-            }
+            // Static procedural starfield faded by GPU opacity as rocket climbs out of atmosphere
+            FlightStarfieldView()
+                .opacity(max(0.08, min(1.0, atmo * 1.15)))
         }
     }
 
@@ -312,5 +301,23 @@ struct SpaceXFlightBackdropView: View {
                  with: .color(color.opacity(0.28)))
         ctx.fill(Path(ellipseIn: CGRect(x: pt.x - radius * 0.52, y: pt.y - radius * 0.52, width: radius * 1.04, height: radius * 1.04)),
                  with: .color(.white))
+    }
+}
+
+/// Stateless procedural starfield so SwiftUI skips redrawing 110 stars every 60 Hz frame.
+private struct FlightStarfieldView: View {
+    var body: some View {
+        Canvas { ctx, size in
+            for i in 0..<110 {
+                let fx = Double((i * 197 + 43) % 997) / 997.0
+                let fy = Double((i * 353 + 91) % 887) / 887.0
+                let radius = (i % 7 == 0) ? 1.35 : 0.78
+                let alpha = 0.28 + Double((i * 41) % 10) * 0.065
+                ctx.fill(
+                    Path(ellipseIn: CGRect(x: fx * size.width, y: fy * size.height, width: radius, height: radius)),
+                    with: .color(.white.opacity(alpha))
+                )
+            }
+        }
     }
 }

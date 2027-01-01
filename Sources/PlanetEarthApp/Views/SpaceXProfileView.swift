@@ -9,7 +9,6 @@ struct SpaceXProfileView: View {
 
     // Live 3D Flight Profile playback & camera controller (auto-plays & loops seamlessly)
     @State private var flightController = FlightViewportController(vehicle: .starship)
-    @State private var hoveredMilestoneID: String?
 
     // 3D Rocket Studio state
     @State private var selectedPartID: String?
@@ -146,7 +145,6 @@ struct SpaceXProfileView: View {
 
     private var flightProfileTab: some View {
         let vehicle = vm.activeSpaceXFlightVehicle
-        let state = flightController.currentState
         let accent = vehicle.isMarsEDL ? marsAccent : accentBlue
 
         return VStack(spacing: 10) {
@@ -196,7 +194,7 @@ struct SpaceXProfileView: View {
                 Spacer()
 
                 Button {
-                    flightController.isPlaying = false
+                    flightController.setPlaying(false)
                     vm.activeSpaceXRocket = SpaceXCatalog.rocket(id: vehicle.linkedRocketID)
                     vm.spaceXTab = .rocketFleet
                 } label: {
@@ -208,10 +206,10 @@ struct SpaceXProfileView: View {
                 .controlSize(.small)
             }
 
-            // 4-Layer Live Composite Cinema Stage
+            // 4-Layer Live Composite Cinema Stage (60 Hz telemetry isolated in child views)
             ZStack {
                 // Layers 1 & 2: Altitude-Reactive Sky + Subtle Flight Profile Blueprint
-                SpaceXFlightBackdropView(vehicle: vehicle, state: state)
+                SpaceXFlightBackdropContainer(vehicle: vehicle, controller: flightController)
 
                 // Layer 3: Live Transparent HDR 3D PBR SceneKit Viewport
                 SpaceXFlight3DView(
@@ -221,79 +219,7 @@ struct SpaceXProfileView: View {
                 )
 
                 // Layer 4: Sleek SpaceX Webcast Floating HUD
-                VStack {
-                    // Top overlay pills: Live Status + Camera Mode Switcher
-                    HStack(alignment: .top) {
-                        HStack(spacing: 8) {
-                            Circle()
-                                .fill(flightController.isPlaying ? Color(red: 0.96, green: 0.28, blue: 0.24) : Color.white.opacity(0.4))
-                                .frame(width: 7, height: 7)
-                                .shadow(color: flightController.isPlaying ? .red.opacity(0.8) : .clear, radius: 5)
-                            Text(flightController.isPlaying ? "LIVE" : "PAUSED")
-                                .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                                .tracking(1.1)
-                            Text("·")
-                                .foregroundStyle(.white.opacity(0.35))
-                            Text(vehicle.siteLabel)
-                                .font(.system(size: 9, weight: .semibold, design: .monospaced))
-                                .foregroundStyle(.white.opacity(0.75))
-                        }
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        .background(.ultraThinMaterial, in: Capsule())
-                        .background(Color.black.opacity(0.48), in: Capsule())
-                        .overlay(Capsule().strokeBorder(.white.opacity(0.16), lineWidth: 0.6))
-
-                        Spacer()
-
-                        HStack(spacing: 6) {
-                            if flightController.hasManualCameraOverride {
-                                Button {
-                                    flightController.resetCameraOverride()
-                                } label: {
-                                    Label("Re-lock", systemImage: "viewfinder")
-                                        .font(.system(size: 10, weight: .semibold))
-                                        .padding(.horizontal, 10)
-                                        .padding(.vertical, 5)
-                                        .background(accent.opacity(0.28), in: Capsule())
-                                        .overlay(Capsule().strokeBorder(accent.opacity(0.75), lineWidth: 0.7))
-                                }
-                                .buttonStyle(.plain)
-                                .transition(.scale(scale: 0.9).combined(with: .opacity))
-                            }
-
-                            HStack(spacing: 2) {
-                                ForEach(SpaceXCameraMode.allCases) { mode in
-                                    let active = (flightController.cameraMode == mode && !flightController.hasManualCameraOverride)
-                                    Button {
-                                        flightController.setCameraMode(mode)
-                                    } label: {
-                                        Text(mode.rawValue)
-                                            .font(.system(size: 10, weight: active ? .bold : .medium))
-                                            .padding(.horizontal, 10)
-                                            .padding(.vertical, 5)
-                                            .background(active ? Color.white.opacity(0.22) : Color.clear, in: Capsule())
-                                            .foregroundStyle(active ? .white : .white.opacity(0.70))
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                            }
-                            .padding(3)
-                            .background(.ultraThinMaterial, in: Capsule())
-                            .background(Color.black.opacity(0.48), in: Capsule())
-                            .overlay(Capsule().strokeBorder(.white.opacity(0.16), lineWidth: 0.6))
-                        }
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.top, 12)
-
-                    Spacer()
-
-                    // Bottom Floating Webcast Telemetry & Phase-Ticked Timeline Scrubber
-                    webcastBottomHUD(vehicle: vehicle, state: state, accent: accent)
-                        .padding(.horizontal, 14)
-                        .padding(.bottom, 12)
-                }
+                SpaceXWebcastOverlayView(vehicle: vehicle, controller: flightController, accent: accent)
             }
             .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
             .overlay(
@@ -301,176 +227,6 @@ struct SpaceXProfileView: View {
                     .strokeBorder(.white.opacity(0.15), lineWidth: 0.8)
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-    }
-
-    private func webcastBottomHUD(vehicle: SpaceXFlightVehicle, state: SpaceXFlightState, accent: Color) -> some View {
-        let tSec = state.missionSeconds
-        let altStr = state.altitudeKm >= 10 ? "\(Int(state.altitudeKm.rounded())) km" : String(format: "%.1f km", state.altitudeKm)
-        let velStr = "\(Int(state.velocityKmh.rounded()).formatted()) km/h"
-        let machStr = String(format: "M %.1f", state.machNumber)
-        let gStr = String(format: "%.1f g", state.gLoad)
-
-        return VStack(spacing: 8) {
-            // Live telemetry strip
-            HStack(spacing: 14) {
-                telemetryStat("TIME", String(format: "T+%02d:%02d", tSec / 60, tSec % 60), align: .leading)
-                telemetryStat("ALT", altStr)
-                telemetryStat("VEL", velStr)
-                telemetryStat("MACH", machStr)
-                telemetryStat("LOAD", gStr)
-
-                Spacer(minLength: 10)
-
-                HStack(spacing: 6) {
-                    Circle().fill(accent).frame(width: 6, height: 6)
-                    Text(state.phaseTitle)
-                        .font(.system(size: 10, weight: .bold, design: .monospaced))
-                        .tracking(0.8)
-                        .foregroundStyle(.white)
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 4)
-                .background(accent.opacity(0.18), in: Capsule())
-                .overlay(Capsule().strokeBorder(accent.opacity(0.55), lineWidth: 0.7))
-            }
-
-            // Playback controls + interactive milestone-ticked scrubber + speed toggle
-            HStack(spacing: 12) {
-                Button {
-                    flightController.togglePlayPause()
-                } label: {
-                    Image(systemName: flightController.isPlaying ? "pause.fill" : "play.fill")
-                        .font(.system(size: 12))
-                        .frame(width: 28, height: 28)
-                        .background(.white.opacity(0.14), in: Circle())
-                }
-                .buttonStyle(.plain)
-                .help(flightController.isPlaying ? "Pause (Space)" : "Play (Space)")
-
-                milestoneScrubber(vehicle: vehicle, accent: accent)
-
-                HStack(spacing: 3) {
-                    ForEach([0.5, 1.0, 2.0], id: \.self) { spd in
-                        let sel = abs(flightController.playbackSpeed - spd) < 0.01
-                        Button {
-                            flightController.playbackSpeed = spd
-                        } label: {
-                            Text(spd == 0.5 ? "0.5×" : (spd == 1.0 ? "1×" : "2×"))
-                                .font(.system(size: 9.5, weight: sel ? .bold : .medium, design: .monospaced))
-                                .padding(.horizontal, 7)
-                                .padding(.vertical, 4)
-                                .background(sel ? accent.opacity(0.32) : Color.white.opacity(0.06), in: Capsule())
-                                .foregroundStyle(sel ? .white : .white.opacity(0.70))
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-            }
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .background(Color.black.opacity(0.56), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(.white.opacity(0.16), lineWidth: 0.7)
-        )
-        .shadow(color: .black.opacity(0.45), radius: 20, y: 10)
-    }
-
-    private func milestoneScrubber(vehicle: SpaceXFlightVehicle, accent: Color) -> some View {
-        VStack(spacing: 2) {
-            GeometryReader { geo in
-                let w = max(1, geo.size.width)
-                let p = max(0, min(1, flightController.progress))
-
-                ZStack(alignment: .leading) {
-                    Capsule().fill(.white.opacity(0.14)).frame(height: 4)
-                    Capsule().fill(accent).frame(width: w * p, height: 4)
-
-                    // Clickable milestone phase ticks
-                    ForEach(vehicle.milestones) { m in
-                        let reached = p + 0.004 >= m.t
-                        let hovered = hoveredMilestoneID == m.id
-                        Button {
-                            flightController.scrub(to: m.t)
-                        } label: {
-                            Circle()
-                                .fill(hovered ? .white : (reached ? accent : .white.opacity(0.40)))
-                                .frame(width: hovered ? 9 : 6, height: hovered ? 9 : 6)
-                                .padding(6)
-                        }
-                        .buttonStyle(.plain)
-                        .onHover { inside in
-                            hoveredMilestoneID = inside ? m.id : (hoveredMilestoneID == m.id ? nil : hoveredMilestoneID)
-                        }
-                        .help(m.calloutLabel)
-                        .position(x: w * m.t, y: geo.size.height * 0.5)
-                    }
-
-                    // Active thumb indicator
-                    Circle()
-                        .fill(.white)
-                        .frame(width: 11, height: 11)
-                        .shadow(color: accent.opacity(0.9), radius: 5)
-                        .position(x: w * p, y: geo.size.height * 0.5)
-                        .allowsHitTesting(false)
-                }
-                .contentShape(Rectangle())
-                .gesture(
-                    DragGesture(minimumDistance: 0)
-                        .onChanged { value in
-                            let frac = max(0, min(1, value.location.x / w))
-                            flightController.scrub(to: frac)
-                        }
-                )
-            }
-            .frame(height: 18)
-
-            // Compact tick labels underneath (skip tightly packed neighbors unless active/hovered)
-            GeometryReader { geo in
-                let w = max(1, geo.size.width)
-                let visibleIDs = visibleMilestoneLabelIDs(for: vehicle, width: w)
-                ForEach(vehicle.milestones) { m in
-                    let isActive = m.id == flightController.currentState.activeMilestoneID
-                    let isHov = hoveredMilestoneID == m.id
-                    if visibleIDs.contains(m.id) || isActive || isHov {
-                        Text(m.tickLabel)
-                            .font(.system(size: 7.0, weight: isActive ? .bold : .medium, design: .monospaced))
-                            .foregroundStyle(isActive ? .white : .white.opacity(isHov ? 0.90 : 0.40))
-                            .position(x: min(w - 22, max(22, w * m.t)), y: 6)
-                            .allowsHitTesting(false)
-                    }
-                }
-            }
-            .frame(height: 12)
-        }
-    }
-
-    private func visibleMilestoneLabelIDs(for vehicle: SpaceXFlightVehicle, width: CGFloat) -> Set<String> {
-        let minGap: CGFloat = 56
-        var accepted: [CGFloat] = []
-        var ids = Set<String>()
-        for m in vehicle.milestones {
-            let x = min(width - 22, max(22, width * m.t))
-            if accepted.allSatisfy({ abs($0 - x) >= minGap }) {
-                accepted.append(x)
-                ids.insert(m.id)
-            }
-        }
-        return ids
-    }
-
-    private func telemetryStat(_ label: String, _ value: String, align: HorizontalAlignment = .trailing) -> some View {
-        VStack(alignment: align, spacing: 1) {
-            Text(label)
-                .font(.system(size: 7.5, weight: .bold, design: .monospaced))
-                .foregroundStyle(.white.opacity(0.46))
-            Text(value)
-                .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
-                .foregroundStyle(.white)
-                .lineLimit(1)
         }
     }
 
@@ -1072,5 +828,266 @@ struct SpaceXProfileView: View {
         .padding(.horizontal, 9)
         .padding(.vertical, 6)
         .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+    }
+}
+
+// MARK: - 60 Hz Isolated Flight Stage Children
+
+private struct SpaceXFlightBackdropContainer: View {
+    let vehicle: SpaceXFlightVehicle
+    let controller: FlightViewportController
+
+    var body: some View {
+        SpaceXFlightBackdropView(vehicle: vehicle, state: controller.currentState)
+    }
+}
+
+private struct SpaceXWebcastOverlayView: View {
+    let vehicle: SpaceXFlightVehicle
+    let controller: FlightViewportController
+    let accent: Color
+
+    @State private var hoveredMilestoneID: String?
+
+    var body: some View {
+        let state = controller.currentState
+        VStack {
+            // Top overlay pills: Live Status + Camera Mode Switcher
+            HStack(alignment: .top) {
+                HStack(spacing: 8) {
+                    Circle()
+                        .fill(controller.isPlaying ? Color(red: 0.96, green: 0.28, blue: 0.24) : Color.white.opacity(0.4))
+                        .frame(width: 7, height: 7)
+                        .shadow(color: controller.isPlaying ? .red.opacity(0.8) : .clear, radius: 5)
+                    Text(controller.isPlaying ? "LIVE" : "PAUSED")
+                        .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                        .tracking(1.1)
+                    Text("·")
+                        .foregroundStyle(.white.opacity(0.35))
+                    Text(vehicle.siteLabel)
+                        .font(.system(size: 9, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(.white.opacity(0.75))
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(.ultraThinMaterial, in: Capsule())
+                .background(Color.black.opacity(0.48), in: Capsule())
+                .overlay(Capsule().strokeBorder(.white.opacity(0.16), lineWidth: 0.6))
+
+                Spacer()
+
+                HStack(spacing: 6) {
+                    if controller.hasManualCameraOverride {
+                        Button {
+                            controller.resetCameraOverride()
+                        } label: {
+                            Label("Re-lock", systemImage: "viewfinder")
+                                .font(.system(size: 10, weight: .semibold))
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .background(accent.opacity(0.28), in: Capsule())
+                                .overlay(Capsule().strokeBorder(accent.opacity(0.75), lineWidth: 0.7))
+                        }
+                        .buttonStyle(.plain)
+                        .transition(.scale(scale: 0.9).combined(with: .opacity))
+                    }
+
+                    HStack(spacing: 2) {
+                        ForEach(SpaceXCameraMode.allCases) { mode in
+                            let active = (controller.cameraMode == mode && !controller.hasManualCameraOverride)
+                            Button {
+                                controller.setCameraMode(mode)
+                            } label: {
+                                Text(mode.rawValue)
+                                    .font(.system(size: 10, weight: active ? .bold : .medium))
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 5)
+                                    .background(active ? Color.white.opacity(0.22) : Color.clear, in: Capsule())
+                                    .foregroundStyle(active ? .white : .white.opacity(0.70))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(3)
+                    .background(.ultraThinMaterial, in: Capsule())
+                    .background(Color.black.opacity(0.48), in: Capsule())
+                    .overlay(Capsule().strokeBorder(.white.opacity(0.16), lineWidth: 0.6))
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.top, 12)
+
+            Spacer()
+
+            // Bottom Floating Webcast Telemetry & Phase-Ticked Timeline Scrubber
+            webcastBottomHUD(state: state)
+                .padding(.horizontal, 14)
+                .padding(.bottom, 12)
+        }
+    }
+
+    private func webcastBottomHUD(state: SpaceXFlightState) -> some View {
+        let tSec = state.missionSeconds
+        let altStr = state.altitudeKm >= 10 ? "\(Int(state.altitudeKm.rounded())) km" : String(format: "%.1f km", state.altitudeKm)
+        let velStr = "\(Int(state.velocityKmh.rounded()).formatted()) km/h"
+        let machStr = String(format: "M %.1f", state.machNumber)
+        let gStr = String(format: "%.1f g", state.gLoad)
+
+        return VStack(spacing: 8) {
+            HStack(spacing: 14) {
+                telemetryStat("TIME", String(format: "T+%02d:%02d", tSec / 60, tSec % 60), align: .leading)
+                telemetryStat("ALT", altStr)
+                telemetryStat("VEL", velStr)
+                telemetryStat("MACH", machStr)
+                telemetryStat("LOAD", gStr)
+
+                Spacer(minLength: 10)
+
+                HStack(spacing: 6) {
+                    Circle().fill(accent).frame(width: 6, height: 6)
+                    Text(state.phaseTitle)
+                        .font(.system(size: 10, weight: .bold, design: .monospaced))
+                        .tracking(0.8)
+                        .foregroundStyle(.white)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .background(accent.opacity(0.18), in: Capsule())
+                .overlay(Capsule().strokeBorder(accent.opacity(0.55), lineWidth: 0.7))
+            }
+
+            HStack(spacing: 12) {
+                Button {
+                    controller.togglePlayPause()
+                } label: {
+                    Image(systemName: controller.isPlaying ? "pause.fill" : "play.fill")
+                        .font(.system(size: 12))
+                        .frame(width: 28, height: 28)
+                        .background(.white.opacity(0.14), in: Circle())
+                }
+                .buttonStyle(.plain)
+                .help(controller.isPlaying ? "Pause (Space)" : "Play (Space)")
+
+                milestoneScrubber(activeMilestoneID: state.activeMilestoneID)
+
+                HStack(spacing: 3) {
+                    ForEach([0.5, 1.0, 2.0], id: \.self) { spd in
+                        let sel = abs(controller.playbackSpeed - spd) < 0.01
+                        Button {
+                            controller.playbackSpeed = spd
+                        } label: {
+                            Text(spd == 0.5 ? "0.5×" : (spd == 1.0 ? "1×" : "2×"))
+                                .font(.system(size: 9.5, weight: sel ? .bold : .medium, design: .monospaced))
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 4)
+                                .background(sel ? accent.opacity(0.32) : Color.white.opacity(0.06), in: Capsule())
+                                .foregroundStyle(sel ? .white : .white.opacity(0.70))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(Color.black.opacity(0.56), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(.white.opacity(0.16), lineWidth: 0.7)
+        )
+        .shadow(color: .black.opacity(0.45), radius: 20, y: 10)
+    }
+
+    private func milestoneScrubber(activeMilestoneID: String) -> some View {
+        VStack(spacing: 2) {
+            GeometryReader { geo in
+                let w = max(1, geo.size.width)
+                let p = max(0, min(1, controller.progress))
+
+                ZStack(alignment: .leading) {
+                    Capsule().fill(.white.opacity(0.14)).frame(height: 4)
+                    Capsule().fill(accent).frame(width: w * p, height: 4)
+
+                    ForEach(vehicle.milestones) { m in
+                        let reached = p + 0.004 >= m.t
+                        let hovered = hoveredMilestoneID == m.id
+                        Button {
+                            controller.scrub(to: m.t)
+                        } label: {
+                            Circle()
+                                .fill(hovered ? .white : (reached ? accent : .white.opacity(0.40)))
+                                .frame(width: hovered ? 9 : 6, height: hovered ? 9 : 6)
+                                .padding(6)
+                        }
+                        .buttonStyle(.plain)
+                        .onHover { inside in
+                            hoveredMilestoneID = inside ? m.id : (hoveredMilestoneID == m.id ? nil : hoveredMilestoneID)
+                        }
+                        .help(m.calloutLabel)
+                        .position(x: w * m.t, y: geo.size.height * 0.5)
+                    }
+
+                    Circle()
+                        .fill(.white)
+                        .frame(width: 11, height: 11)
+                        .shadow(color: accent.opacity(0.9), radius: 5)
+                        .position(x: w * p, y: geo.size.height * 0.5)
+                        .allowsHitTesting(false)
+                }
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { value in
+                            let frac = max(0, min(1, value.location.x / w))
+                            controller.scrub(to: frac)
+                        }
+                )
+            }
+            .frame(height: 18)
+
+            GeometryReader { geo in
+                let w = max(1, geo.size.width)
+                let visibleIDs = visibleMilestoneLabelIDs(width: w)
+                ForEach(vehicle.milestones) { m in
+                    let isActive = m.id == activeMilestoneID
+                    let isHov = hoveredMilestoneID == m.id
+                    if visibleIDs.contains(m.id) || isActive || isHov {
+                        Text(m.tickLabel)
+                            .font(.system(size: 7.0, weight: isActive ? .bold : .medium, design: .monospaced))
+                            .foregroundStyle(isActive ? .white : .white.opacity(isHov ? 0.90 : 0.40))
+                            .position(x: min(w - 22, max(22, w * m.t)), y: 6)
+                            .allowsHitTesting(false)
+                    }
+                }
+            }
+            .frame(height: 12)
+        }
+    }
+
+    private func visibleMilestoneLabelIDs(width: CGFloat) -> Set<String> {
+        let minGap: CGFloat = 56
+        var accepted: [CGFloat] = []
+        var ids = Set<String>()
+        for m in vehicle.milestones {
+            let x = min(width - 22, max(22, width * m.t))
+            if accepted.allSatisfy({ abs($0 - x) >= minGap }) {
+                accepted.append(x)
+                ids.insert(m.id)
+            }
+        }
+        return ids
+    }
+
+    private func telemetryStat(_ label: String, _ value: String, align: HorizontalAlignment = .trailing) -> some View {
+        VStack(alignment: align, spacing: 1) {
+            Text(label)
+                .font(.system(size: 7.5, weight: .bold, design: .monospaced))
+                .foregroundStyle(.white.opacity(0.46))
+            Text(value)
+                .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+        }
     }
 }

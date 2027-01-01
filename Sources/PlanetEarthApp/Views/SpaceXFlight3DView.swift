@@ -33,9 +33,7 @@ final class FlightViewportController {
 
     func setPlaying(_ playing: Bool) {
         isPlaying = playing
-        if playing {
-            activeView?.syncPlaybackState()
-        }
+        activeView?.syncPlaybackState()
     }
 
     func stop() {
@@ -134,7 +132,7 @@ final class LiveFlightSCNView: SCNView {
         antialiasingMode = .multisampling4X
         autoenablesDefaultLighting = false
         allowsCameraControl = false
-        rendersContinuously = true
+        rendersContinuously = false
 
         let cam = SCNCamera()
         cam.fieldOfView = 40
@@ -154,7 +152,7 @@ final class LiveFlightSCNView: SCNView {
         if window == nil {
             stopLoop()
         } else {
-            startLoop()
+            syncPlaybackState()
         }
     }
 
@@ -180,7 +178,7 @@ final class LiveFlightSCNView: SCNView {
     }
 
     func syncPlaybackState() {
-        if window != nil && animTimer == nil {
+        if window != nil && controller?.isPlaying == true {
             startLoop()
         }
     }
@@ -190,10 +188,16 @@ final class LiveFlightSCNView: SCNView {
         guard let vehicle = loadedVehicle, let built = builtScene else { return }
         let state = SpaceXFlightSimulator.evaluate(vehicle: vehicle, progress: progress)
         controller?.currentState = state
+        SCNTransaction.begin()
+        SCNTransaction.disableActions = true
         built.apply(state: state, elapsed: elapsed)
         lastReportedProgress = progress
         if let ctrl = controller, !ctrl.hasManualCameraOverride {
             snapCamera(to: state)
+        }
+        SCNTransaction.commit()
+        if window != nil && controller?.hasManualCameraOverride == true {
+            startLoop()
         }
     }
 
@@ -210,6 +214,7 @@ final class LiveFlightSCNView: SCNView {
         isDragging = true
         lastDragPoint = convert(event.locationInWindow, from: nil)
         captureCurrentCameraAsManualBase()
+        if window != nil { startLoop() }
     }
 
     override func mouseDragged(with event: NSEvent) {
@@ -221,6 +226,7 @@ final class LiveFlightSCNView: SCNView {
 
         manualYaw -= dx * 0.0085
         manualPitch = max(-0.85, min(1.25, manualPitch - dy * 0.0075))
+        if window != nil { startLoop() }
     }
 
     override func mouseUp(with event: NSEvent) {
@@ -232,12 +238,14 @@ final class LiveFlightSCNView: SCNView {
         let delta = Float(event.scrollingDeltaY)
         let scale: Float = event.hasPreciseScrollingDeltas ? 0.0055 : 0.06
         manualZoom = max(0.35, min(2.8, manualZoom * exp(-delta * scale)))
+        if window != nil { startLoop() }
     }
 
     override func magnify(with event: NSEvent) {
         captureCurrentCameraAsManualBase()
         let factor = Float(1.0 - event.magnification)
         manualZoom = max(0.35, min(2.8, manualZoom * max(0.6, min(1.5, factor))))
+        if window != nil { startLoop() }
     }
 
     private func captureCurrentCameraAsManualBase() {
@@ -253,6 +261,7 @@ final class LiveFlightSCNView: SCNView {
     // MARK: - 60fps Loop
 
     private func startLoop() {
+        rendersContinuously = true
         guard animTimer == nil else { return }
         lastTickTime = CACurrentMediaTime()
         let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] timer in
@@ -271,6 +280,7 @@ final class LiveFlightSCNView: SCNView {
     func stopLoop() {
         animTimer?.invalidate()
         animTimer = nil
+        rendersContinuously = false
     }
 
     private func tick() {
@@ -308,9 +318,18 @@ final class LiveFlightSCNView: SCNView {
         SCNTransaction.disableActions = true
 
         built.apply(state: state, elapsed: elapsed)
-        updateCamera(state: state, mode: ctrl.cameraMode, manualOverride: ctrl.hasManualCameraOverride, dt: Float(dt))
+        let cameraSettled = updateCamera(
+            state: state,
+            mode: ctrl.cameraMode,
+            manualOverride: ctrl.hasManualCameraOverride,
+            dt: Float(dt)
+        )
 
         SCNTransaction.commit()
+
+        if !ctrl.isPlaying && !isDragging && cameraSettled {
+            stopLoop()
+        }
     }
 
     private func snapCamera(to state: SpaceXFlightState) {
@@ -324,15 +343,16 @@ final class LiveFlightSCNView: SCNView {
         cameraNode.look(at: SCNVector3(currentCamTarget.x, currentCamTarget.y, currentCamTarget.z))
     }
 
-    private func updateCamera(state: SpaceXFlightState, mode: SpaceXCameraMode, manualOverride: Bool, dt: Float) {
+    private func updateCamera(state: SpaceXFlightState, mode: SpaceXCameraMode, manualOverride: Bool, dt: Float) -> Bool {
         let smooth = 1.0 - exp(-5.2 * dt)
         let desiredTarget: SIMD3<Float>
         let desiredEye: SIMD3<Float>
         let desiredFOV: Float
 
+        let preset = state.cameraPreset(for: mode)
+        desiredTarget = preset.target
+        desiredFOV = preset.fov
         if manualOverride {
-            let preset = state.cameraPreset(for: mode)
-            desiredTarget = preset.target
             let dist = baseOrbitDist * manualZoom
             let offset = SIMD3<Float>(
                 dist * cos(manualPitch) * sin(manualYaw),
@@ -340,17 +360,22 @@ final class LiveFlightSCNView: SCNView {
                 dist * cos(manualPitch) * cos(manualYaw)
             )
             desiredEye = desiredTarget + offset
-            desiredFOV = preset.fov
         } else {
-            let preset = state.cameraPreset(for: mode)
-            desiredTarget = preset.target
             desiredEye = preset.target + preset.eyeOffset
-            desiredFOV = preset.fov
         }
 
         currentCamTarget += (desiredTarget - currentCamTarget) * smooth
         currentCamEye += (desiredEye - currentCamEye) * smooth
         currentCamFOV += (desiredFOV - currentCamFOV) * smooth
+
+        let settled = simd_distance(currentCamTarget, desiredTarget) < 0.002
+            && simd_distance(currentCamEye, desiredEye) < 0.002
+            && abs(currentCamFOV - desiredFOV) < 0.05
+        if settled {
+            currentCamTarget = desiredTarget
+            currentCamEye = desiredEye
+            currentCamFOV = desiredFOV
+        }
 
         // Subtle physical camera vibration during liftoff, Max-Q & reentry heating
         let shakeAmp = state.cameraShake * (controller?.isPlaying == true ? 0.14 : 0.0)
@@ -360,5 +385,6 @@ final class LiveFlightSCNView: SCNView {
         cameraNode.camera?.fieldOfView = CGFloat(currentCamFOV)
         cameraNode.simdPosition = currentCamEye + SIMD3(sx, sy, 0)
         cameraNode.look(at: SCNVector3(currentCamTarget.x + sx * 0.4, currentCamTarget.y + sy * 0.4, currentCamTarget.z))
+        return settled
     }
 }
