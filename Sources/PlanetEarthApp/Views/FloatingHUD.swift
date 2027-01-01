@@ -346,6 +346,7 @@ struct BottomLayerDock: View {
         }
         return [
             vm.activeBody.capabilities.contains(.moons) && vm.overlays.moons,
+            vm.activeBody.capabilities.contains(.moons) && vm.overlays.moons && vm.overlays.moonLabels,
             hasLocalMissions && vm.overlays.missions,
             vm.overlays.constellations,
             vm.overlays.interiorCutaway
@@ -566,6 +567,9 @@ struct BottomLayerDock: View {
     private var bodySpacePopoverContent: some View {
         if vm.activeBody.capabilities.contains(.moons) {
             popoverToggleRow("Moons", icon: "moon.circle", shortcut: nil, isOn: vm.overlays.moons) { vm.toggleMoons() }
+            if vm.overlays.moons {
+                popoverToggleRow("Moon Labels", icon: "tag", shortcut: nil, isOn: vm.overlays.moonLabels) { vm.toggleMoonLabels() }
+            }
         }
         if hasLocalMissions {
             popoverToggleRow("Satellites", icon: "antenna.radiowaves.left.and.right", shortcut: "⌘8", isOn: vm.overlays.missions) { vm.toggleMissions() }

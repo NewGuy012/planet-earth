@@ -439,6 +439,7 @@ public final class AtlasViewModel {
         if !overlays.moons { renderer.hoveredMoonID = nil }
         syncOverlays()
     }
+    public func toggleMoonLabels() { overlays.moonLabels.toggle(); syncOverlays() }
     public func toggleMissions() {
         overlays.missions.toggle()
         if !overlays.missions {

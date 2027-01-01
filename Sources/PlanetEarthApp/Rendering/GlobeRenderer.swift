@@ -1869,14 +1869,15 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
             }
         }
 
-        // Orbiting Moon label: hidden by default; shown only while hovering an unoccluded moon
-        if overlays.moons && flatFade < 0.5 && activeBody.capabilities.contains(.moons),
-           let hoveredMoonID,
-           let moon = SolarSystemCatalog.moons(of: activeBody.id).first(where: { $0.id == hoveredMoonID }) {
-            let mp = SphereMath.moonWorldPosition(moon, timeSec: timeSec)
-            if !SphereMath.isOccludedByUnitSphere(point: mp, from: lastEye),
-               let sp = projectToScreen(mp, viewSize: viewSize) {
-                list.append(ProjectedMarker(id: "moon-\(moon.id)", label: moon.name, screenPoint: sp, kind: .moon(moon)))
+        // Orbiting Moon labels: shown for all unoccluded moons when toggled on, otherwise only on hover
+        if overlays.moons && flatFade < 0.5 && activeBody.capabilities.contains(.moons) {
+            for moon in SolarSystemCatalog.moons(of: activeBody.id)
+            where overlays.moonLabels || moon.id == hoveredMoonID {
+                let mp = SphereMath.moonWorldPosition(moon, timeSec: timeSec)
+                if !SphereMath.isOccludedByUnitSphere(point: mp, from: lastEye),
+                   let sp = projectToScreen(mp, viewSize: viewSize) {
+                    list.append(ProjectedMarker(id: "moon-\(moon.id)", label: moon.name, screenPoint: sp, kind: .moon(moon)))
+                }
             }
         }
 

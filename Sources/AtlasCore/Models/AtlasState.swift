@@ -7,6 +7,7 @@ public struct MapOverlays: Codable, Hashable, Sendable {
     public var timeZones: Bool = false
     public var wonders: Bool = true
     public var moons: Bool = true
+    public var moonLabels: Bool = false
     public var missions: Bool = false
     public var constellations: Bool = false
     public var dayNight: Bool = true
@@ -28,6 +29,7 @@ public struct MapOverlays: Codable, Hashable, Sendable {
         timeZones = try c.decodeIfPresent(Bool.self, forKey: .timeZones) ?? false
         wonders = try c.decodeIfPresent(Bool.self, forKey: .wonders) ?? true
         moons = try c.decodeIfPresent(Bool.self, forKey: .moons) ?? true
+        moonLabels = try c.decodeIfPresent(Bool.self, forKey: .moonLabels) ?? false
         missions = try c.decodeIfPresent(Bool.self, forKey: .missions) ?? false
         constellations = try c.decodeIfPresent(Bool.self, forKey: .constellations) ?? false
         dayNight = try c.decodeIfPresent(Bool.self, forKey: .dayNight) ?? true
