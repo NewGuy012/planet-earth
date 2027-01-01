@@ -912,6 +912,18 @@ private struct SpaceXWebcastOverlayView: View {
                             .buttonStyle(.plain)
                         }
                     }
+
+                    Button {
+                        controller.autoRepeat.toggle()
+                    } label: {
+                        Image(systemName: "repeat")
+                            .font(.system(size: 10, weight: controller.autoRepeat ? .bold : .medium))
+                            .foregroundStyle(controller.autoRepeat ? .white : .white.opacity(0.42))
+                            .frame(width: 24, height: 24)
+                            .background(controller.autoRepeat ? Color.white.opacity(0.16) : Color.white.opacity(0.06), in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(controller.autoRepeat ? "Auto-repeat enabled" : "Auto-repeat disabled")
                 }
             }
             .frame(maxWidth: .infinity)

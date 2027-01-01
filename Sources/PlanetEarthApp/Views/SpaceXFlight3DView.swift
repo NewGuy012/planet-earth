@@ -12,6 +12,7 @@ import AtlasCore
 final class FlightViewportController {
     var progress: Double = 0.0
     var isPlaying: Bool = true
+    var autoRepeat: Bool = false
     var playbackSpeed: Double = 1.0
     var cameraMode: SpaceXCameraMode = .director
     var hasManualCameraOverride: Bool = false
@@ -26,6 +27,7 @@ final class FlightViewportController {
     func togglePlayPause() {
         if !isPlaying && progress >= 0.995 {
             progress = 0.0
+            activeView?.applyScrub(0.0)
         }
         isPlaying.toggle()
         activeView?.syncPlaybackState()
@@ -290,17 +292,22 @@ final class LiveFlightSCNView: SCNView {
         lastTickTime = now
         elapsed += dt
 
-        // Advance flight timeline when playing (with ~2.5s hold on touchdown before seamless loop)
+        // Advance flight timeline when playing; stop cleanly on touchdown unless autoRepeat is enabled
         if ctrl.isPlaying {
             if ctrl.progress >= 1.0 {
-                holdTimer += dt * ctrl.playbackSpeed
-                if holdTimer >= vehicle.touchdownHoldSeconds {
-                    holdTimer = 0
-                    ctrl.progress = 0.0
-                    let freshState = SpaceXFlightSimulator.evaluate(vehicle: vehicle, progress: 0.0)
-                    if !ctrl.hasManualCameraOverride {
-                        snapCamera(to: freshState)
+                if ctrl.autoRepeat {
+                    holdTimer += dt * ctrl.playbackSpeed
+                    if holdTimer >= vehicle.touchdownHoldSeconds {
+                        holdTimer = 0
+                        ctrl.progress = 0.0
+                        let freshState = SpaceXFlightSimulator.evaluate(vehicle: vehicle, progress: 0.0)
+                        if !ctrl.hasManualCameraOverride {
+                            snapCamera(to: freshState)
+                        }
                     }
+                } else {
+                    holdTimer = 0
+                    ctrl.isPlaying = false
                 }
             } else {
                 let deltaP = (dt * ctrl.playbackSpeed) / vehicle.loopCycleSeconds
