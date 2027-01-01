@@ -67,20 +67,33 @@ struct RepositoryAndStoreTests {
         let store = ProgressStore(fileURL: fileURL)
 
         var progress = AtlasProgress()
+        #expect(!progress.overlays.autoRotate)
         progress.discoveredCountryISOs = ["USA", "JPN", "FRA"]
         progress.visitedLandmarkIDs = ["giza"]
         progress.spaceXUnlocked = true
         progress.bestScoreByMode["locate"] = 900
+        progress.overlays.autoRotate = true
         store.save(progress)
 
         let reloaded = store.load()
         #expect(reloaded.discoveredCountryISOs == progress.discoveredCountryISOs)
         #expect(reloaded.spaceXUnlocked)
         #expect(reloaded.bestScoreByMode["locate"] == 900)
+        #expect(reloaded.overlays.autoRotate)
 
         let attrs = try FileManager.default.attributesOfItem(atPath: fileURL.path)
         let perms = (attrs[.posixPermissions] as? NSNumber)?.intValue
         #expect(perms == 0o600)
+
+        // Legacy progress.json without autoRotate must decode cleanly and default autoRotate to false
+        var legacy = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: fileURL)) as? [String: Any])
+        var legacyOverlays = try #require(legacy["overlays"] as? [String: Any])
+        legacyOverlays.removeValue(forKey: "autoRotate")
+        legacy["overlays"] = legacyOverlays
+        try JSONSerialization.data(withJSONObject: legacy).write(to: fileURL)
+        let migrated = store.load()
+        #expect(migrated.discoveredCountryISOs == progress.discoveredCountryISOs)
+        #expect(!migrated.overlays.autoRotate)
 
         // Corrupt file must recover safely
         try Data("not valid json {{{".utf8).write(to: fileURL)

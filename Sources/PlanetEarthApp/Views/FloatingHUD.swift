@@ -353,6 +353,12 @@ struct BottomLayerDock: View {
                 }
             }
             Divider().frame(height: 16).background(.white.opacity(0.18))
+            if !vm.isSolarSystemView && vm.projection == .globe3D {
+                layerPill("Rotate", icon: "arrow.trianglehead.2.clockwise.rotate.90", isOn: vm.overlays.autoRotate) {
+                    vm.toggleAutoRotate()
+                }
+                .help("Toggle axial auto-rotation")
+            }
             Button {
                 vm.resetView()
             } label: {

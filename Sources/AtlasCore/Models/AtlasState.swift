@@ -9,11 +9,28 @@ public struct MapOverlays: Codable, Hashable, Sendable {
     public var moons: Bool = true
     public var constellations: Bool = false
     public var dayNight: Bool = true
+    public var autoRotate: Bool = false
     public var spaceXEasterEgg: Bool = false
     /// When nil, uses live system UTC time for the solar terminator.
     public var solarTimeOverride: Date? = nil
 
     public init() {}
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        borders = try c.decodeIfPresent(Bool.self, forKey: .borders) ?? true
+        terrain = try c.decodeIfPresent(Bool.self, forKey: .terrain) ?? false
+        weather = try c.decodeIfPresent(Bool.self, forKey: .weather) ?? false
+        timeZones = try c.decodeIfPresent(Bool.self, forKey: .timeZones) ?? false
+        wonders = try c.decodeIfPresent(Bool.self, forKey: .wonders) ?? true
+        moons = try c.decodeIfPresent(Bool.self, forKey: .moons) ?? true
+        constellations = try c.decodeIfPresent(Bool.self, forKey: .constellations) ?? false
+        dayNight = try c.decodeIfPresent(Bool.self, forKey: .dayNight) ?? true
+        // Default off so existing saved progress.json files without this key decode cleanly.
+        autoRotate = try c.decodeIfPresent(Bool.self, forKey: .autoRotate) ?? false
+        spaceXEasterEgg = try c.decodeIfPresent(Bool.self, forKey: .spaceXEasterEgg) ?? false
+        solarTimeOverride = try c.decodeIfPresent(Date.self, forKey: .solarTimeOverride)
+    }
 }
 
 public enum QuizMode: String, CaseIterable, Identifiable, Sendable {

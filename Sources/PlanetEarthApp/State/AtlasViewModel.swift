@@ -84,6 +84,7 @@ public final class AtlasViewModel {
         self.renderer.onMarkersUpdated = { [weak self] newMarkers in
             self?.markers = newMarkers
         }
+        syncAutoRotate()
         if overlays.weather {
             refreshGlobalWeather()
         }
@@ -217,6 +218,11 @@ public final class AtlasViewModel {
     }
     public func toggleConstellations() { overlays.constellations.toggle(); syncOverlays() }
     public func toggleDayNight() { overlays.dayNight.toggle(); syncOverlays() }
+    public func toggleAutoRotate() {
+        overlays.autoRotate.toggle()
+        syncOverlays()
+        syncAutoRotate()
+    }
 
     public func toggleWeather() {
         overlays.weather.toggle()
@@ -274,7 +280,7 @@ public final class AtlasViewModel {
             case .body, .constellation, nil: false
             }
         }()
-        renderer.isAutoRotatePaused = !isExplore || hasPinnedSurfaceTarget
+        renderer.isAutoRotatePaused = !overlays.autoRotate || !isExplore || hasPinnedSurfaceTarget
     }
 
     private func syncOverlays() {

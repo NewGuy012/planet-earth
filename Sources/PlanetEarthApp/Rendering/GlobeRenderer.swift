@@ -130,7 +130,7 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
     public var hoveredMoonID: String?
     public var isSolarSystemView: Bool = false
     public var isSolarSystemPaused: Bool = false
-    public var isAutoRotatePaused: Bool = false
+    public var isAutoRotatePaused: Bool = true
     public var isUserDragging: Bool = false
     public var hoveredSolarBodyID: String?
     public var selectedSolarBodyID: String?
