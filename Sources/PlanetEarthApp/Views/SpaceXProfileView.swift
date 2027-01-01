@@ -129,6 +129,7 @@ struct SpaceXProfileView: View {
             }
             .padding(3)
             .atlasGlassCapsule()
+            .excludeFromTitlebarDoubleClick()
 
             // Left Brand/Title & Right Mode Switch + Close
             HStack(spacing: 12) {
@@ -149,6 +150,7 @@ struct SpaceXProfileView: View {
                         .foregroundStyle(.white.opacity(0.96))
                         .lineLimit(1)
                 }
+                .excludeFromTitlebarDoubleClick()
 
                 Spacer(minLength: 16)
 
@@ -173,6 +175,7 @@ struct SpaceXProfileView: View {
                     .buttonStyle(.plain)
                     .help("Close (Esc)")
                 }
+                .excludeFromTitlebarDoubleClick()
             }
         }
         .padding(.leading, 84)
