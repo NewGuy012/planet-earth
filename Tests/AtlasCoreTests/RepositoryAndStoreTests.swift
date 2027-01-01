@@ -24,16 +24,31 @@ struct RepositoryAndStoreTests {
         #expect(ids.count == 195)
         #expect(repo.countries.allSatisfy { $0.id >= 1 && !$0.clues.isEmpty && $0.centroidLat.isFinite && $0.centroidLon.isFinite })
 
-        // Wonders (7 Ancient + 7 Modern + Natural Wonders + Major Landmarks, unique IDs)
+        // Wonders (7 Ancient + 7 Modern + 24 Natural + 18 Major Landmarks + 12 Iconic Buildings + 11 Planetary, unique IDs)
         let ancient = LandmarkCatalog.earthWonders.filter { $0.era == .ancient }
         let modern = LandmarkCatalog.earthWonders.filter { $0.era == .modern }
         let natural = LandmarkCatalog.earthWonders.filter { $0.era == .natural }
         let majorLandmarks = LandmarkCatalog.earthWonders.filter { $0.era == .landmark }
+        let buildings = LandmarkCatalog.earthWonders.filter { $0.era == .building }
         #expect(ancient.count == 7)
         #expect(modern.count == 7)
-        #expect(natural.count == 15)
-        #expect(majorLandmarks.count == 11)
+        #expect(natural.count == 24)
+        #expect(majorLandmarks.count == 18)
+        #expect(buildings.count == 12)
+        #expect(LandmarkCatalog.earthWonders.count == 68)
+        #expect(LandmarkCatalog.allLandmarks.count == 79)
         #expect(Set(LandmarkCatalog.allLandmarks.map(\.id)).count == LandmarkCatalog.allLandmarks.count)
+        #expect(buildings.contains { $0.id == "burj-khalifa" })
+        #expect(buildings.contains { $0.id == "sydney-opera-house" })
+        for lm in LandmarkCatalog.allLandmarks {
+            let imgURL = try #require(repo.landmarkImageURL(id: lm.id), "Missing photo for \(lm.id)")
+            let data = try Data(contentsOf: imgURL)
+            #expect(data.count > 1_024, "Photo too small for \(lm.id)")
+            #expect(data.starts(with: [0xFF, 0xD8, 0xFF]), "Invalid JPEG header for \(lm.id)")
+            #expect(!lm.imageCredit.isEmpty && !lm.imageLicense.isEmpty)
+            let srcURL = try #require(URL(string: lm.imageSourceURL))
+            #expect(srcURL.scheme == "https")
+        }
 
         // Solar System (Sun + 8 planets + Pluto dwarf planet + 15 moons incl. Charon)
         #expect(SolarSystemCatalog.primaryBodies.count == 9)
@@ -166,5 +181,8 @@ struct RepositoryAndStoreTests {
         #expect(repo.textureURL(named: "earth_day", ext: "../manifest") == nil)
         #expect(repo.textureURL(named: "earth_day", ext: "") == nil)
         #expect(repo.textureURL(named: "earth_day", ext: "jpg") != nil)
+        #expect(repo.landmarkImageURL(id: "../earth_day") == nil)
+        #expect(repo.landmarkImageURL(id: "") == nil)
+        #expect(repo.landmarkImageURL(id: "mount-everest") != nil)
     }
 }

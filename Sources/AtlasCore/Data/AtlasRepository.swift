@@ -114,6 +114,15 @@ public struct AtlasRepository: Sendable {
         return FileManager.default.fileExists(atPath: url.path) ? url : nil
     }
 
+    public func landmarkImageURL(id: String) -> URL? {
+        // Allow only alphanumeric + hyphen IDs to prevent path traversal
+        guard !id.isEmpty, id.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" }) else { return nil }
+        let url = resourceURL
+            .appendingPathComponent("landmarks", isDirectory: true)
+            .appendingPathComponent("\(id).jpg")
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
     public func weatherFallbackPNGData() -> Data? {
         let url = resourceURL.appendingPathComponent("weather_fallback.png")
         return try? Data(contentsOf: url)

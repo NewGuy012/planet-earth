@@ -6,6 +6,7 @@ public enum WonderEra: String, Codable, Sendable, CaseIterable {
     case modern = "New 7 Wonder"
     case natural = "Natural Wonder"
     case landmark = "Major Landmark"
+    case building = "Iconic Building"
     case planetary = "Planetary Landmark"
 }
 
@@ -32,6 +33,9 @@ public struct PlanetaryLandmark: Identifiable, Hashable, Sendable {
     public let dimensions: String
     public let summary: String
     public let highlightFact: String
+    public let imageCredit: String
+    public let imageLicense: String
+    public let imageSourceURL: String
 }
 
 public enum LandmarkCatalog {
@@ -43,7 +47,9 @@ public enum LandmarkCatalog {
             lat: 29.9792, lon: 31.1342, elevationMeters: 62,
             yearBuilt: "c. 2560 BCE", dimensions: "146.6 m original height",
             summary: "The oldest and only surviving member of the original Seven Wonders of the Ancient World, built as a tomb for Pharaoh Khufu from ~2.3 million limestone and granite blocks.",
-            highlightFact: "Held the title of tallest human-made structure for over 3,800 years."
+            highlightFact: "Held the title of tallest human-made structure for over 3,800 years.",
+            imageCredit: "Douwe C. van der Zee", imageLicense: "CC BY-SA 4.0",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:Great_Pyramid_of_Giza_-_Pyramid_of_Khufu.jpg"
         ),
         PlanetaryLandmark(
             id: "babylon", bodyID: "earth", name: "Hanging Gardens of Babylon",
@@ -51,7 +57,9 @@ public enum LandmarkCatalog {
             lat: 32.5364, lon: 44.4208, elevationMeters: 34,
             yearBuilt: "c. 600 BCE", dimensions: "Tiered irrigated terraces (est. 20–30 m)",
             summary: "Fabled lush terraced gardens ascending like an emerald mountain in ancient Mesopotamia, traditionally attributed to King Nebuchadnezzar II.",
-            highlightFact: "Its exact location remains one of archaeology's greatest unsolved mysteries."
+            highlightFact: "Its exact location remains one of archaeology's greatest unsolved mysteries.",
+            imageCredit: "Unknown author", imageLicense: "Public Domain",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:Hanging_Gardens_of_Babylon.jpg"
         ),
         PlanetaryLandmark(
             id: "artemis", bodyID: "earth", name: "Temple of Artemis",
@@ -59,7 +67,9 @@ public enum LandmarkCatalog {
             lat: 37.9497, lon: 27.3639, elevationMeters: 15,
             yearBuilt: "c. 550 BCE", dimensions: "115 m × 55 m · 127 marble columns",
             summary: "A monumental Greek marble sanctuary dedicated to Artemis, rebuilt three times before its final destruction in late antiquity.",
-            highlightFact: "Only a single reconstructed column remains standing in the wetlands of Selçuk."
+            highlightFact: "Only a single reconstructed column remains standing in the wetlands of Selçuk.",
+            imageCredit: "FDV", imageLicense: "CC BY-SA 4.0",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:Templo-Artemisa-Efeso-2017.jpg"
         ),
         PlanetaryLandmark(
             id: "zeus", bodyID: "earth", name: "Statue of Zeus at Olympia",
@@ -67,7 +77,9 @@ public enum LandmarkCatalog {
             lat: 37.6386, lon: 21.6300, elevationMeters: 42,
             yearBuilt: "c. 435 BCE", dimensions: "12.4 m seated figure",
             summary: "Sculpted by Phidias from ivory plates and gold sheets draped over a cedar frame, filling the sanctuary of Olympia for eight centuries.",
-            highlightFact: "Destroyed in the 5th century CE; archaeologists later uncovered Phidias's workshop."
+            highlightFact: "Destroyed in the 5th century CE; archaeologists later uncovered Phidias's workshop.",
+            imageCredit: "Quatremère de Quincy", imageLicense: "Public Domain",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:Le_Jupiter_Olympien_ou_l%27art_de_la_sculpture_antique.jpg"
         ),
         PlanetaryLandmark(
             id: "mausoleum", bodyID: "earth", name: "Mausoleum at Halicarnassus",
@@ -75,7 +87,9 @@ public enum LandmarkCatalog {
             lat: 37.0379, lon: 27.4241, elevationMeters: 18,
             yearBuilt: "c. 351 BCE", dimensions: "45 m marble tomb",
             summary: "Built for Mausolus, ruler of Caria, uniting Greek, Lycian, and Egyptian architecture beneath a crowning four-horse marble chariot.",
-            highlightFact: "Gave the English language the word 'mausoleum'."
+            highlightFact: "Gave the English language the word 'mausoleum'.",
+            imageCredit: "Jona Lendering", imageLicense: "CC0",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:Mausoleum_at_Halicarnassus_at_the_Bodrum_Museum_of_Underwater_Archaeology.jpg"
         ),
         PlanetaryLandmark(
             id: "colossus", bodyID: "earth", name: "Colossus of Rhodes",
@@ -83,7 +97,9 @@ public enum LandmarkCatalog {
             lat: 36.4511, lon: 28.2278, elevationMeters: 8,
             yearBuilt: "280 BCE", dimensions: "33 m bronze statue",
             summary: "A towering bronze monument to the sun god Helios celebrating Rhodes's defense against siege, roughly matching the height of the Statue of Liberty without its pedestal.",
-            highlightFact: "Toppled by an earthquake in 226 BCE after standing for only 54 years."
+            highlightFact: "Toppled by an earthquake in 226 BCE after standing for only 54 years.",
+            imageCredit: "Sidney Barclay", imageLicense: "Public Domain",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:Colosse_de_Rhodes_(Barclay).jpg"
         ),
         PlanetaryLandmark(
             id: "lighthouse", bodyID: "earth", name: "Lighthouse of Alexandria",
@@ -91,7 +107,9 @@ public enum LandmarkCatalog {
             lat: 31.2140, lon: 29.8856, elevationMeters: 5,
             yearBuilt: "c. 280 BCE", dimensions: "100–137 m tall",
             summary: "Built by the Ptolemaic Kingdom on Pharos Island, its mirror-reflected beacon guided Mediterranean mariners safely into Alexandria for more than 1,500 years.",
-            highlightFact: "Submerged limestone blocks were rediscovered beneath Alexandria's harbor in 1994."
+            highlightFact: "Submerged limestone blocks were rediscovered beneath Alexandria's harbor in 1994.",
+            imageCredit: "Prof. Hermann Thiersch (1874–1939)", imageLicense: "Public Domain",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:Lighthouse_-_Thiersch.png"
         ),
 
         // New 7 Wonders of the Modern World
@@ -101,7 +119,9 @@ public enum LandmarkCatalog {
             lat: 40.4319, lon: 116.5704, elevationMeters: 740,
             yearBuilt: "7th c. BCE – 1644 CE", dimensions: "21,196 km total length",
             summary: "A vast network of stone walls, watchtowers, and fortified passes snaking across ridges and deserts to guard China's northern frontiers.",
-            highlightFact: "Contrary to myth, it is generally too narrow to spot unaided from low Earth orbit."
+            highlightFact: "Contrary to myth, it is generally too narrow to spot unaided from low Earth orbit.",
+            imageCredit: "Severin.stalder", imageLicense: "CC BY-SA 3.0",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:The_Great_Wall_of_China_at_Jinshanling-edit.jpg"
         ),
         PlanetaryLandmark(
             id: "petra", bodyID: "earth", name: "Petra",
@@ -109,7 +129,9 @@ public enum LandmarkCatalog {
             lat: 30.3285, lon: 35.4444, elevationMeters: 810,
             yearBuilt: "c. 312 BCE", dimensions: "264 km² archaeological park",
             summary: "The 'Rose City' of the Nabataeans, carved directly into glowing rose-red sandstone cliffs and engineered with sophisticated desert cisterns and flash-flood dams.",
-            highlightFact: "Its Treasury (Al-Khazneh) is revealed dramatically at the exit of the narrow Siq gorge."
+            highlightFact: "Its Treasury (Al-Khazneh) is revealed dramatically at the exit of the narrow Siq gorge.",
+            imageCredit: "Azurfrog", imageLicense: "CC BY-SA 3.0",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:Al_Deir_Petra.JPG"
         ),
         PlanetaryLandmark(
             id: "christ", bodyID: "earth", name: "Christ the Redeemer",
@@ -117,7 +139,9 @@ public enum LandmarkCatalog {
             lat: -22.9519, lon: -43.2105, elevationMeters: 710,
             yearBuilt: "1931", dimensions: "30 m tall · 28 m arm span",
             summary: "An iconic Art Deco reinforced-concrete and soapstone statue crowning Mount Corcovado above Guanabara Bay, Sugarloaf Mountain, and Rio.",
-            highlightFact: "Struck by lightning an average of three to six times per year."
+            highlightFact: "Struck by lightning an average of three to six times per year.",
+            imageCredit: "PLBechly", imageLicense: "CC BY-SA 4.0",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:Christ_the_Redeemer_3.jpg"
         ),
         PlanetaryLandmark(
             id: "machu-picchu", bodyID: "earth", name: "Machu Picchu",
@@ -125,7 +149,9 @@ public enum LandmarkCatalog {
             lat: -13.1631, lon: -72.5450, elevationMeters: 2_430,
             yearBuilt: "c. 1450 CE", dimensions: "32,592 ha sanctuary",
             summary: "An Inca mountain citadel perched between sheer Andean peaks using precision dry-stone masonry resilient to seismic tremors.",
-            highlightFact: "Its stones fit so tightly together that no mortar was needed."
+            highlightFact: "Its stones fit so tightly together that no mortar was needed.",
+            imageCredit: "Draceane", imageLicense: "CC BY-SA 4.0",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:Machu_Picchu,_2023_(012).jpg"
         ),
         PlanetaryLandmark(
             id: "chichen-itza", bodyID: "earth", name: "Chichén Itzá",
@@ -133,7 +159,9 @@ public enum LandmarkCatalog {
             lat: 20.6843, lon: -88.5678, elevationMeters: 30,
             yearBuilt: "c. 600–1200 CE", dimensions: "El Castillo: 30 m step pyramid",
             summary: "A major Maya astronomical and ceremonial city anchored by the Temple of Kukulcán, encoding calendar cycles directly into its architecture.",
-            highlightFact: "During equinoxes, sunset shadows form a serpent descending the northern balustrade."
+            highlightFact: "During equinoxes, sunset shadows form a serpent descending the northern balustrade.",
+            imageCredit: "Daniel Schwen", imageLicense: "CC BY-SA 4.0",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:Chichen_Itza_3.jpg"
         ),
         PlanetaryLandmark(
             id: "colosseum", bodyID: "earth", name: "Colosseum",
@@ -141,7 +169,9 @@ public enum LandmarkCatalog {
             lat: 41.8902, lon: 12.4922, elevationMeters: 26,
             yearBuilt: "70–80 CE", dimensions: "189 m × 156 m · 50,000–80,000 seats",
             summary: "The largest ancient amphitheater ever built, showcasing Roman travertine arches, retractable sun awnings, and a subterranean hypogeum elevator maze.",
-            highlightFact: "All spectators could reportedly exit through its 80 vaulted entrances in minutes."
+            highlightFact: "All spectators could reportedly exit through its 80 vaulted entrances in minutes.",
+            imageCredit: "FeaturedPics", imageLicense: "CC BY-SA 4.0",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:Colosseo_2020.jpg"
         ),
         PlanetaryLandmark(
             id: "taj-mahal", bodyID: "earth", name: "Taj Mahal",
@@ -149,7 +179,9 @@ public enum LandmarkCatalog {
             lat: 27.1751, lon: 78.0421, elevationMeters: 171,
             yearBuilt: "1632–1653", dimensions: "73 m ivory-white marble dome",
             summary: "Commissioned by Mughal Emperor Shah Jahan along the Yamuna River, harmonizing Persian, Islamic, and Indian artistry with intricate semi-precious stone inlay.",
-            highlightFact: "Its four outer minarets tilt slightly outward to protect the tomb in an earthquake."
+            highlightFact: "Its four outer minarets tilt slightly outward to protect the tomb in an earthquake.",
+            imageCredit: "Yann / Jim Carter", imageLicense: "CC BY-SA 4.0",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:Taj_Mahal_(Edited).jpeg"
         ),
 
         // Natural Wonders of Earth
@@ -159,7 +191,9 @@ public enum LandmarkCatalog {
             lat: 27.9881, lon: 86.9250, elevationMeters: 8_849,
             yearBuilt: "~50M years ago", dimensions: "8,849 m above sea level",
             summary: "Earth's highest peak above sea level, pushed skyward along the Himalayan collision zone between the Indian and Eurasian tectonic plates.",
-            highlightFact: "Continues to rise a few millimeters each year and still holds marine fossils near its summit."
+            highlightFact: "Continues to rise a few millimeters each year and still holds marine fossils near its summit.",
+            imageCredit: "Rdevany", imageLicense: "CC BY-SA 3.0",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:Mt._Everest_from_Gokyo_Ri_November_5,_2012.jpg"
         ),
         PlanetaryLandmark(
             id: "grand-canyon", bodyID: "earth", name: "Grand Canyon",
@@ -167,7 +201,9 @@ public enum LandmarkCatalog {
             lat: 36.1069, lon: -112.1129, elevationMeters: 2_134,
             yearBuilt: "5–6M years ago", dimensions: "446 km long · 1.8 km deep",
             summary: "A steep-sided gorge carved by the Colorado River through nearly two billion years of exposed Proterozoic and Paleozoic rock strata.",
-            highlightFact: "Its rim-to-floor drop spans five distinct ecological life zones."
+            highlightFact: "Its rim-to-floor drop spans five distinct ecological life zones.",
+            imageCredit: "Lennart Sikkema", imageLicense: "CC BY 3.0",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:Canyon_River_Tree_(165872763).jpeg"
         ),
         PlanetaryLandmark(
             id: "great-barrier-reef", bodyID: "earth", name: "Great Barrier Reef",
@@ -175,7 +211,9 @@ public enum LandmarkCatalog {
             lat: -18.2871, lon: 147.6992, elevationMeters: 0,
             yearBuilt: "~20,000 years (modern reef)", dimensions: "2,300+ km · ~344,400 km²",
             summary: "The world's largest coral reef system, made of roughly 3,000 individual reefs and 900 islands supporting immense marine biodiversity.",
-            highlightFact: "One of the few living structures clearly visible from low Earth orbit."
+            highlightFact: "One of the few living structures clearly visible from low Earth orbit.",
+            imageCredit: "NASA/Kjell Lindgren", imageLicense: "Public Domain",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:ISS-45_StoryOfWater,_Great_Barrier_Reef,_Australia.jpg"
         ),
         PlanetaryLandmark(
             id: "victoria-falls", bodyID: "earth", name: "Victoria Falls",
@@ -183,7 +221,9 @@ public enum LandmarkCatalog {
             lat: -17.9243, lon: 25.8572, elevationMeters: 885,
             yearBuilt: "Pleistocene era", dimensions: "1,708 m wide · 108 m drop",
             summary: "Known locally as Mosi-oa-Tunya ('The Smoke That Thunders'), where the Zambezi River plunges into a narrow basalt chasm.",
-            highlightFact: "Forms the largest single sheet of falling water on Earth."
+            highlightFact: "Forms the largest single sheet of falling water on Earth.",
+            imageCredit: "lumoplank", imageLicense: "CC0",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:Victoria_Falls_-_VicFalls3464.jpg"
         ),
         PlanetaryLandmark(
             id: "mount-kilimanjaro", bodyID: "earth", name: "Mount Kilimanjaro",
@@ -191,7 +231,9 @@ public enum LandmarkCatalog {
             lat: -3.0674, lon: 37.3556, elevationMeters: 5_895,
             yearBuilt: "~2.5M years ago", dimensions: "5,895 m · 3 volcanic cones",
             summary: "Africa's highest mountain and the world's tallest freestanding peak, rising dramatically above equatorial savanna to glacial summit fields.",
-            highlightFact: "Hikers pass from tropical farmland to arctic desert in under a week."
+            highlightFact: "Hikers pass from tropical farmland to arctic desert in under a week.",
+            imageCredit: "Sergey Pesterev", imageLicense: "CC BY-SA 4.0",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:Kilimanjaro_from_Amboseli.jpg"
         ),
         PlanetaryLandmark(
             id: "table-mountain", bodyID: "earth", name: "Table Mountain",
@@ -199,7 +241,9 @@ public enum LandmarkCatalog {
             lat: -33.9628, lon: 18.4098, elevationMeters: 1_085,
             yearBuilt: "~260M years ago", dimensions: "~3 km flat sandstone plateau",
             summary: "A sheer, flat-topped massif overlooking Cape Town and the Atlantic Ocean, home to the exceptionally diverse Cape Floristic Kingdom.",
-            highlightFact: "Southeasterly winds routinely drape an orographic 'tablecloth' cloud over its summit."
+            highlightFact: "Southeasterly winds routinely drape an orographic 'tablecloth' cloud over its summit.",
+            imageCredit: "Danie van der Merwe", imageLicense: "CC BY 2.0",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:Table_Mountain_DanieVDM.jpg"
         ),
         PlanetaryLandmark(
             id: "iguazu-falls", bodyID: "earth", name: "Iguazú Falls",
@@ -207,7 +251,9 @@ public enum LandmarkCatalog {
             lat: -25.6953, lon: -54.4367, elevationMeters: 195,
             yearBuilt: "~130M years (basalt flows)", dimensions: "2.7 km wide · ~275 cascades",
             summary: "The world's largest waterfall system, spanning the Iguazú River in subtropical rainforest anchored by the roaring Devil's Throat chasm.",
-            highlightFact: "During peak rainy seasons, flow surges past 12 million liters per second."
+            highlightFact: "During peak rainy seasons, flow surges past 12 million liters per second.",
+            imageCredit: "Dongmin03", imageLicense: "CC BY-SA 4.0",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:Iguazu_Falls_aerial_view_December_25_2026.jpg"
         ),
         PlanetaryLandmark(
             id: "salar-de-uyuni", bodyID: "earth", name: "Salar de Uyuni",
@@ -215,7 +261,9 @@ public enum LandmarkCatalog {
             lat: -20.1338, lon: -67.4891, elevationMeters: 3_656,
             yearBuilt: "~40,000 years ago", dimensions: "10,582 km² salt crust",
             summary: "Earth's largest salt flat, left behind by prehistoric Andean lakes and underlain by vast lithium-rich brine reservoirs.",
-            highlightFact: "A thin film of seasonal rain transforms it into a seamless sky mirror used to calibrate satellites."
+            highlightFact: "A thin film of seasonal rain transforms it into a seamless sky mirror used to calibrate satellites.",
+            imageCredit: "Anouchka Unel", imageLicense: "FAL",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:Salar_Uyuni_au01.jpg"
         ),
         PlanetaryLandmark(
             id: "mount-fuji", bodyID: "earth", name: "Mount Fuji",
@@ -223,7 +271,9 @@ public enum LandmarkCatalog {
             lat: 35.3606, lon: 138.7274, elevationMeters: 3_776,
             yearBuilt: "Active stratovolcano", dimensions: "3,776 m symmetrical cone",
             summary: "Japan's highest peak and cultural symbol, formed by overlapping basaltic eruptions above the Pacific Ring of Fire.",
-            highlightFact: "Last erupted in 1707, blanketing Edo (modern Tokyo) in volcanic ash."
+            highlightFact: "Last erupted in 1707, blanketing Edo (modern Tokyo) in volcanic ash.",
+            imageCredit: "Suicasmo", imageLicense: "CC BY-SA 4.0",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:View_of_Mount_Fuji_from_%C5%8Cwakudani_20211202.jpg"
         ),
         PlanetaryLandmark(
             id: "ha-long-bay", bodyID: "earth", name: "Hạ Long Bay",
@@ -231,7 +281,9 @@ public enum LandmarkCatalog {
             lat: 20.9101, lon: 107.1839, elevationMeters: 0,
             yearBuilt: "~500M years (karst formation)", dimensions: "~1,600+ limestone islands",
             summary: "An emerald bay studded with towering jungle-crowned limestone karst pillars, sea caves, and floating fishing communities.",
-            highlightFact: "Its name translates as 'Descending Dragon Bay' from Vietnamese folklore."
+            highlightFact: "Its name translates as 'Descending Dragon Bay' from Vietnamese folklore.",
+            imageCredit: "Taewangkorea", imageLicense: "CC BY-SA 4.0",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:Ha_Long_Bay_in_2019.jpg"
         ),
         PlanetaryLandmark(
             id: "uluru", bodyID: "earth", name: "Uluru",
@@ -239,7 +291,9 @@ public enum LandmarkCatalog {
             lat: -25.3444, lon: 131.0369, elevationMeters: 863,
             yearBuilt: "~550M years ago", dimensions: "348 m high · 9.4 km perimeter",
             summary: "An immense arkose sandstone monolith rising from Australia's Red Centre, deeply sacred to the local Aṉangu people.",
-            highlightFact: "Iron oxidation shifts its surface from ochre to glowing crimson at sunrise and sunset."
+            highlightFact: "Iron oxidation shifts its surface from ochre to glowing crimson at sunrise and sunset.",
+            imageCredit: "Ek2030372672", imageLicense: "CC BY-SA 4.0",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:ULURU.jpg"
         ),
         PlanetaryLandmark(
             id: "mariana-trench", bodyID: "earth", name: "Mariana Trench",
@@ -247,7 +301,9 @@ public enum LandmarkCatalog {
             lat: 11.3493, lon: 142.1996, elevationMeters: -10_984,
             yearBuilt: "Subduction trench", dimensions: "2,550 km long · 10.98 km deep",
             summary: "Earth's deepest oceanic trench, formed where the Pacific Plate dives beneath the Mariana Plate at Challenger Deep.",
-            highlightFact: "Water pressure at the bottom exceeds 1,000 times standard atmospheric pressure."
+            highlightFact: "Water pressure at the bottom exceeds 1,000 times standard atmospheric pressure.",
+            imageCredit: "wallace", imageLicense: "CC BY 2.5",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:Marianatrenchmap.png"
         ),
         PlanetaryLandmark(
             id: "galapagos", bodyID: "earth", name: "Galápagos Islands",
@@ -255,7 +311,9 @@ public enum LandmarkCatalog {
             lat: -0.9538, lon: -90.9656, elevationMeters: 1_707,
             yearBuilt: "0.5–4M years (hotspot)", dimensions: "13 major volcanic islands",
             summary: "An isolated Pacific archipelago where converging ocean currents sustain endemic giant tortoises, marine iguanas, and penguins on the equator.",
-            highlightFact: "Charles Darwin's observations here helped shape the theory of evolution by natural selection."
+            highlightFact: "Charles Darwin's observations here helped shape the theory of evolution by natural selection.",
+            imageCredit: "Diego Delso", imageLicense: "CC BY-SA 4.0",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:Lobo_marino_(Zalophus_californianus_wollebaeki),_Punta_Pitt,_isla_de_San_Crist%C3%B3bal,_islas_Gal%C3%A1pagos,_Ecuador,_2015-07-24,_DD_11.JPG"
         ),
         PlanetaryLandmark(
             id: "vatnajokull", bodyID: "earth", name: "Vatnajökull Glacier",
@@ -263,7 +321,9 @@ public enum LandmarkCatalog {
             lat: 64.4000, lon: -16.8000, elevationMeters: 2_110,
             yearBuilt: "Holocene ice cap", dimensions: "~7,900 km² · up to 950 m thick",
             summary: "Europe's largest glacier by volume, blanketing active subglacial volcanoes and feeding dramatic glacial lagoons along Iceland's coast.",
-            highlightFact: "Volcanic eruptions beneath the ice trigger massive meltwater floods called jökulhlaups."
+            highlightFact: "Volcanic eruptions beneath the ice trigger massive meltwater floods called jökulhlaups.",
+            imageCredit: "Wikimedia Commons", imageLicense: "Public Domain",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:Vatnaj%C3%B6kull.jpeg"
         ),
         PlanetaryLandmark(
             id: "mount-erebus", bodyID: "earth", name: "Mount Erebus",
@@ -271,7 +331,99 @@ public enum LandmarkCatalog {
             lat: -77.5283, lon: 167.1533, elevationMeters: 3_794,
             yearBuilt: "~1.3M years ago", dimensions: "3,794 m active volcano",
             summary: "The southernmost active volcano on Earth, crowned by ice fumarole towers and one of the planet's few persistent phonolite lava lakes.",
-            highlightFact: "Named in 1841 after HMS Erebus during James Clark Ross's Antarctic expedition."
+            highlightFact: "Named in 1841 after HMS Erebus during James Clark Ross's Antarctic expedition.",
+            imageCredit: "Richard Waitt, U.S. Geological Survey", imageLicense: "Public Domain",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:Mt_erebus.jpg"
+        ),
+        PlanetaryLandmark(
+            id: "angel-falls", bodyID: "earth", name: "Angel Falls",
+            era: .natural, status: .naturalFeature, locationName: "Canaima, Venezuela",
+            lat: 5.9701, lon: -62.5362, elevationMeters: 1283,
+            yearBuilt: "Ancient tepui cliff", dimensions: "979 m total drop · 807 m uninterrupted",
+            summary: "The world's tallest uninterrupted waterfall, plunging off the sheer sandstone plateau of Auyán-tepui deep inside Venezuela's Canaima rainforest.",
+            highlightFact: "Much of its falling water atomizes into mist before reaching the basin below.",
+            imageCredit: "Nanygmardo1012", imageLicense: "CC BY-SA 4.0",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:Lacascadamasbelladelmunto.jpg"
+        ),
+        PlanetaryLandmark(
+            id: "perito-moreno", bodyID: "earth", name: "Perito Moreno Glacier",
+            era: .natural, status: .naturalFeature, locationName: "Patagonia, Argentina",
+            lat: -50.4957, lon: -73.1376, elevationMeters: 178,
+            yearBuilt: "Ice age glacier", dimensions: "250 km² · 70 m ice wall above lake",
+            summary: "One of Patagonia's most dynamic glaciers, surging into turquoise Lago Argentino where towering ice faces calve thunderously into the water.",
+            highlightFact: "Unlike most glaciers worldwide, it has remained largely in balance through cycles of advance and natural dam ruptures.",
+            imageCredit: "Fernando", imageLicense: "CC BY-SA 4.0",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:Perito_Moreno_Glacier_2023.jpg"
+        ),
+        PlanetaryLandmark(
+            id: "banff-moraine-lake", bodyID: "earth", name: "Moraine Lake & Banff",
+            era: .natural, status: .naturalFeature, locationName: "Alberta, Canada",
+            lat: 51.3217, lon: -116.186, elevationMeters: 1884,
+            yearBuilt: "Post-glacial lake", dimensions: "0.5 km² · Valley of the Ten Peaks",
+            summary: "A glacially fed alpine lake in Banff National Park framed by the jagged quartzite spires of the Valley of the Ten Peaks.",
+            highlightFact: "Suspended glacial rock flour refracts sunlight to create its vivid milky-turquoise color.",
+            imageCredit: "Gorgo", imageLicense: "Public Domain",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:Moraine_Lake_17092005.jpg"
+        ),
+        PlanetaryLandmark(
+            id: "yellowstone-prismatic", bodyID: "earth", name: "Grand Prismatic Spring",
+            era: .natural, status: .naturalFeature, locationName: "Wyoming, United States",
+            lat: 44.525, lon: -110.8382, elevationMeters: 2216,
+            yearBuilt: "Active hydrothermal vent", dimensions: "110 m wide · 50 m deep",
+            summary: "The largest hot spring in the United States, heated by Yellowstone's vast volcanic caldera beneath rainbow concentric mats of heat-loving microbes.",
+            highlightFact: "Its shifting blue, green, yellow, and orange rings mirror the spring's temperature gradient from 70°C at the center outward.",
+            imageCredit: "Carsten Steger", imageLicense: "CC BY-SA 4.0",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:Aerial_image_of_Grand_Prismatic_Spring_(view_from_the_south).jpg"
+        ),
+        PlanetaryLandmark(
+            id: "giants-causeway", bodyID: "earth", name: "Giant's Causeway",
+            era: .natural, status: .naturalFeature, locationName: "County Antrim, Northern Ireland",
+            lat: 55.2408, lon: -6.5116, elevationMeters: 12,
+            yearBuilt: "50–60M years ago", dimensions: "~40,000 interlocking basalt columns",
+            summary: "A coastal pavement of tightly packed hexagonal volcanic columns formed when thick Paleogene lava flows cooled and fractured rapidly.",
+            highlightFact: "According to Irish legend, the giant Finn MacCool built the stepping stones to reach Scotland.",
+            imageCredit: "code poet", imageLicense: "CC BY-SA 2.0",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:Causeway-code_poet-4.jpg"
+        ),
+        PlanetaryLandmark(
+            id: "pamukkale", bodyID: "earth", name: "Pamukkale Travertines",
+            era: .natural, status: .naturalFeature, locationName: "Denizli, Turkey",
+            lat: 37.9204, lon: 29.1208, elevationMeters: 360,
+            yearBuilt: "Active thermal springs", dimensions: "2.7 km limestone terrace cliff",
+            summary: "Dazzling white calcite terraces cascaded over by mineral-rich thermal pools, crowned by the ancient Greco-Roman spa city of Hierapolis.",
+            highlightFact: "Its Turkish name literally means 'Cotton Castle' after the bright carbonate formations.",
+            imageCredit: "Biologg", imageLicense: "CC BY-SA 4.0",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:Pamukkale,_Denizli_2026_68.jpg"
+        ),
+        PlanetaryLandmark(
+            id: "richat-structure", bodyID: "earth", name: "Richat Structure (Eye of the Sahara)",
+            era: .natural, status: .naturalFeature, locationName: "Adrar, Mauritania",
+            lat: 21.1244, lon: -11.4017, elevationMeters: 485,
+            yearBuilt: "~100M years (eroded dome)", dimensions: "40 km diameter rings",
+            summary: "An enormous concentric bullseye of eroded sedimentary and igneous rock rings rising out of the Mauritanian Sahara Desert.",
+            highlightFact: "Originally mistaken for an impact crater, it became an iconic landmark spotted by astronauts from orbit.",
+            imageCredit: "NASA", imageLicense: "Public Domain",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:Richat_Structure_ISS030-E-12516.jpg"
+        ),
+        PlanetaryLandmark(
+            id: "zhangjiajie", bodyID: "earth", name: "Zhangjiajie Sandstone Pillars",
+            era: .natural, status: .naturalFeature, locationName: "Hunan, China",
+            lat: 29.3255, lon: 110.4343, elevationMeters: 1080,
+            yearBuilt: "~380M years (quartzite)", dimensions: "3,000+ pillars up to 200 m tall",
+            summary: "A misty labyrinth of towering quartz-sandstone spires sculpted by millennia of freeze-thaw erosion and subtropical rainfall.",
+            highlightFact: "Its floating-peak scenery inspired the Hallelujah Mountains in the film Avatar.",
+            imageCredit: "chensiyuan", imageLicense: "CC BY-SA 4.0",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:1_tianzishan_wulingyuan_zhangjiajie_2012.jpg"
+        ),
+        PlanetaryLandmark(
+            id: "milford-sound", bodyID: "earth", name: "Milford Sound (Piopiotahi)",
+            era: .natural, status: .naturalFeature, locationName: "Fiordland, New Zealand",
+            lat: -44.6716, lon: 167.9256, elevationMeters: 0,
+            yearBuilt: "Pleistocene glacial fiord", dimensions: "15 km inland · Mitre Peak 1,692 m",
+            summary: "A dramatic ice-carved fiord along New Zealand's South Island where sheer rainforest cliffs and temporary waterfalls drop straight into dark Tasman waters.",
+            highlightFact: "Receiving roughly 6.8 meters of rain yearly, it is one of the wettest inhabited places on Earth.",
+            imageCredit: "Maros Mraz", imageLicense: "CC BY-SA 3.0",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:Milford_Sound_(New_Zealand).JPG"
         ),
 
         // Major Human-Made Landmarks
@@ -281,7 +433,9 @@ public enum LandmarkCatalog {
             lat: 48.8584, lon: 2.2945, elevationMeters: 35,
             yearBuilt: "1887–1889", dimensions: "330 m tall (incl. antennas)",
             summary: "Built by Gustave Eiffel's firm as the centerpiece of the 1889 World's Fair, turning exposed wrought-iron engineering into a global icon.",
-            highlightFact: "Thermal expansion makes the tower grow up to ~15 cm taller in summer heat."
+            highlightFact: "Thermal expansion makes the tower grow up to ~15 cm taller in summer heat.",
+            imageCredit: "Benh LIEU SONG", imageLicense: "Public Domain",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:Tour_Eiffel_Wikimedia_Commons_(cropped).jpg"
         ),
         PlanetaryLandmark(
             id: "statue-of-liberty", bodyID: "earth", name: "Statue of Liberty",
@@ -289,7 +443,9 @@ public enum LandmarkCatalog {
             lat: 40.6892, lon: -74.0445, elevationMeters: 10,
             yearBuilt: "1886", dimensions: "93 m tall (incl. pedestal)",
             summary: "A colossal neoclassical copper sculpture gifted by France to the United States, engineered internally with a steel-and-iron pylon frame.",
-            highlightFact: "Its blue-green patina is a protective oxidized copper layer barely thicker than a coin."
+            highlightFact: "Its blue-green patina is a protective oxidized copper layer barely thicker than a coin.",
+            imageCredit: "AskALotl", imageLicense: "CC0",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:Front_view_of_Statue_of_Liberty_(cropped).jpg"
         ),
         PlanetaryLandmark(
             id: "golden-gate-bridge", bodyID: "earth", name: "Golden Gate Bridge",
@@ -297,7 +453,9 @@ public enum LandmarkCatalog {
             lat: 37.8199, lon: -122.4783, elevationMeters: 67,
             yearBuilt: "1933–1937", dimensions: "2,737 m total · 227 m towers",
             summary: "An Art Deco suspension bridge spanning the Golden Gate strait, painted in 'International Orange' for coastal visibility and fog contrast.",
-            highlightFact: "Held the world record for longest suspension bridge main span (1,280 m) until 1964."
+            highlightFact: "Held the world record for longest suspension bridge main span (1,280 m) until 1964.",
+            imageCredit: "Frank Schulenburg", imageLicense: "CC BY-SA 4.0",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:Golden_Gate_Bridge_as_seen_from_Battery_East.jpg"
         ),
         PlanetaryLandmark(
             id: "stonehenge", bodyID: "earth", name: "Stonehenge",
@@ -305,7 +463,9 @@ public enum LandmarkCatalog {
             lat: 51.1789, lon: -1.8262, elevationMeters: 100,
             yearBuilt: "c. 3000–2000 BCE", dimensions: "Outer ring ~33 m diameter",
             summary: "A prehistoric ring of standing sarsen and bluestone megaliths aligned precisely with the summer solstice sunrise and winter solstice sunset.",
-            highlightFact: "Smaller bluestones were hauled over 200 km from the Preseli Hills in Wales."
+            highlightFact: "Smaller bluestones were hauled over 200 km from the Preseli Hills in Wales.",
+            imageCredit: "garethwiscombe", imageLicense: "CC BY 2.0",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:Stonehenge2007_07_30.jpg"
         ),
         PlanetaryLandmark(
             id: "st-basils", bodyID: "earth", name: "St. Basil's Cathedral",
@@ -313,7 +473,9 @@ public enum LandmarkCatalog {
             lat: 55.7525, lon: 37.6231, elevationMeters: 156,
             yearBuilt: "1555–1561", dimensions: "47.5 m tall · 9 chapels",
             summary: "A vivid Red Square landmark composed of clustered brick chapels crowned by brightly patterned onion domes rising around a central tent spire.",
-            highlightFact: "Its iconic multicolor paint scheme was added in stages beginning in the late 17th century."
+            highlightFact: "Its iconic multicolor paint scheme was added in stages beginning in the late 17th century.",
+            imageCredit: "Tsy1980", imageLicense: "CC BY-SA 4.0",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:Saint_Basil%27s_Cathedral_in_Moscow.jpg"
         ),
         PlanetaryLandmark(
             id: "angkor-wat", bodyID: "earth", name: "Angkor Wat",
@@ -321,7 +483,9 @@ public enum LandmarkCatalog {
             lat: 13.4125, lon: 103.8670, elevationMeters: 65,
             yearBuilt: "Early 12th c. CE", dimensions: "162.6 ha · 65 m central tower",
             summary: "The largest religious monument on Earth, built by Khmer King Suryavarman II inside a vast rectangular moat with intricate sandstone bas-reliefs.",
-            highlightFact: "Unusually oriented toward the west, echoing Hindu temple symbolism of Vishnu and sunset."
+            highlightFact: "Unusually oriented toward the west, echoing Hindu temple symbolism of Vishnu and sunset.",
+            imageCredit: "Bjørn Christian Tørrissen", imageLicense: "CC BY-SA 4.0",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:Angkor_Wat.jpg"
         ),
         PlanetaryLandmark(
             id: "borobudur", bodyID: "earth", name: "Borobudur",
@@ -329,15 +493,19 @@ public enum LandmarkCatalog {
             lat: -7.6079, lon: 110.2038, elevationMeters: 265,
             yearBuilt: "c. 800 CE", dimensions: "123 m × 123 m · 9 platforms",
             summary: "The world's largest Buddhist temple, stacked as a giant stone mandala of 2,672 relief panels and 504 Buddha statues overlooking volcanic plains.",
-            highlightFact: "Constructed from interlocking volcanic stone blocks without mortar."
+            highlightFact: "Constructed from interlocking volcanic stone blocks without mortar.",
+            imageCredit: "Heri nugroho", imageLicense: "CC BY-SA 4.0",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:Pradaksina.jpg"
         ),
         PlanetaryLandmark(
             id: "sydney-opera-house", bodyID: "earth", name: "Sydney Opera House",
-            era: .landmark, status: .standing, locationName: "Sydney, Australia",
+            era: .building, status: .standing, locationName: "Sydney, Australia",
             lat: -33.8568, lon: 151.2153, elevationMeters: 5,
             yearBuilt: "1959–1973", dimensions: "183 m × 120 m · 65 m roof peak",
             summary: "Jørn Utzon's modernist performing-arts centerpiece on Bennelong Point, clad in over one million self-cleaning matte and glossy ceramic tiles.",
-            highlightFact: "Every sail shell is derived geometrically from sections of a single sphere."
+            highlightFact: "Every sail shell is derived geometrically from sections of a single sphere.",
+            imageCredit: "Matthew Field", imageLicense: "CC BY-SA 3.0",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:Sydney_opera_house_side_view.jpg"
         ),
         PlanetaryLandmark(
             id: "easter-island-moai", bodyID: "earth", name: "Moai of Easter Island",
@@ -345,15 +513,19 @@ public enum LandmarkCatalog {
             lat: -27.1127, lon: -109.3497, elevationMeters: 160,
             yearBuilt: "c. 1250–1500 CE", dimensions: "~900 statues · up to ~10 m tall",
             summary: "Monolithic volcanic-tuff human figures carved by the Rapa Nui people across one of Earth's most isolated inhabited islands to honor ancestors.",
-            highlightFact: "Many statues were transported miles from the Rano Raraku quarry using rhythmic rope-rocking."
+            highlightFact: "Many statues were transported miles from the Rano Raraku quarry using rhythmic rope-rocking.",
+            imageCredit: "Ian Sewell", imageLicense: "CC BY 2.5",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:AhuTongariki.JPG"
         ),
         PlanetaryLandmark(
             id: "burj-khalifa", bodyID: "earth", name: "Burj Khalifa",
-            era: .landmark, status: .standing, locationName: "Dubai, UAE",
+            era: .building, status: .standing, locationName: "Dubai, UAE",
             lat: 25.1972, lon: 55.2744, elevationMeters: 14,
             yearBuilt: "2004–2010", dimensions: "828 m tall · 163 floors",
             summary: "The world's tallest building, using a Y-shaped setback footprint inspired by the desert spider lily to confuse wind vortices.",
-            highlightFact: "The spire's tip can be seen from roughly 95 km away across clear desert air."
+            highlightFact: "The spire's tip can be seen from roughly 95 km away across clear desert air.",
+            imageCredit: "imran shahabuddin", imageLicense: "CC BY 2.0",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:Burj_Khalifa_(worlds_tallest_building)_and_the_Dubai_skyline_(25781049892).jpg"
         ),
         PlanetaryLandmark(
             id: "panama-canal", bodyID: "earth", name: "Panama Canal",
@@ -361,7 +533,201 @@ public enum LandmarkCatalog {
             lat: 9.0800, lon: -79.6800, elevationMeters: 26,
             yearBuilt: "1904–1914", dimensions: "82 km interoceanic waterway",
             summary: "A transformative lock-based engineering corridor cutting across the Isthmus of Panama to connect the Atlantic and Pacific oceans.",
-            highlightFact: "Saves ships roughly 13,000 km compared with sailing around Cape Horn."
+            highlightFact: "Saves ships roughly 13,000 km compared with sailing around Cape Horn.",
+            imageCredit: "Stan Shebs", imageLicense: "CC BY-SA 3.0",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:Panama_Canal_Miraflores_Locks.jpg"
+        ),
+        PlanetaryLandmark(
+            id: "acropolis-athens", bodyID: "earth", name: "Acropolis & Parthenon",
+            era: .landmark, status: .ruins, locationName: "Athens, Greece",
+            lat: 37.9715, lon: 23.7257, elevationMeters: 156,
+            yearBuilt: "447–432 BCE", dimensions: "69.5 m × 30.9 m marble temple",
+            summary: "The fortified limestone citadel towering over Athens, crowned by the Doric Parthenon dedicated to the goddess Athena.",
+            highlightFact: "Subtle optical refinements give its marble columns and steps a slight curve so the building appears perfectly straight.",
+            imageCredit: "Giles Laurent", imageLicense: "CC BY-SA 4.0",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:1029_Acropolis_of_Athens_in_Greece_at_night_Photo_by_Giles_Laurent.jpg"
+        ),
+        PlanetaryLandmark(
+            id: "hagia-sophia", bodyID: "earth", name: "Hagia Sophia",
+            era: .landmark, status: .standing, locationName: "Istanbul, Turkey",
+            lat: 41.0086, lon: 28.9802, elevationMeters: 34,
+            yearBuilt: "532–537 CE", dimensions: "55.6 m high · 31.8 m dome span",
+            summary: "A monumental masterpiece overlooking the Bosphorus that transformed Byzantine engineering by suspending a colossal masonry dome on four pendentives.",
+            highlightFact: "Stood as the world's largest enclosed interior space for nearly a thousand years.",
+            imageCredit: "Adli Wahid", imageLicense: "CC BY-SA 3.0",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:Hagia_Sophia_(228968325).jpeg"
+        ),
+        PlanetaryLandmark(
+            id: "alhambra", bodyID: "earth", name: "The Alhambra",
+            era: .landmark, status: .standing, locationName: "Granada, Spain",
+            lat: 37.1761, lon: -3.5881, elevationMeters: 730,
+            yearBuilt: "1238–1358 CE", dimensions: "142,000 m² palace complex",
+            summary: "A fortified Nasrid palace and garden citadel set against the Sierra Nevada, celebrated for delicate carved stucco, geometric tilework, and reflecting courtyards.",
+            highlightFact: "Its name derives from Arabic al-qaṣr al-ḥamrāʾ ('the red fortress') for its sun-baked clay walls.",
+            imageCredit: "Diego Delso", imageLicense: "CC BY-SA 4.0",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:Granada_-_View_from_Mirador_de_San_Nicol%C3%A1s_-_02.jpg"
+        ),
+        PlanetaryLandmark(
+            id: "mont-saint-michel", bodyID: "earth", name: "Mont-Saint-Michel",
+            era: .landmark, status: .standing, locationName: "Normandy, France",
+            lat: 48.6361, lon: -1.5115, elevationMeters: 92,
+            yearBuilt: "8th–16th c. CE", dimensions: "157 m spire above tidal bay",
+            summary: "A medieval Benedictine abbey and walled village crowning a rocky tidal islet surrounded by vast shifting sandbanks.",
+            highlightFact: "Europe's dramatic spring tides turn the landmass back into a true island in hours.",
+            imageCredit: "Amaustan", imageLicense: "CC BY-SA 4.0",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:Mont-Saint-Michel_vu_du_ciel.jpg"
+        ),
+        PlanetaryLandmark(
+            id: "forbidden-city", bodyID: "earth", name: "Forbidden City",
+            era: .landmark, status: .standing, locationName: "Beijing, China",
+            lat: 39.9163, lon: 116.3972, elevationMeters: 46,
+            yearBuilt: "1406–1420 CE", dimensions: "72 ha · ~980 surviving buildings",
+            summary: "The imperial palace complex of 24 Ming and Qing emperors, enclosed within a crimson wall and broad defensive moat at the heart of Beijing.",
+            highlightFact: "Built on a strict north–south cosmological axis representing the center of the heavenly realm.",
+            imageCredit: "Pixelflake", imageLicense: "CC BY-SA 3.0",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:The_Forbidden_City_-_View_from_Coal_Hill.jpg"
+        ),
+        PlanetaryLandmark(
+            id: "great-mosque-djenne", bodyID: "earth", name: "Great Mosque of Djenné",
+            era: .landmark, status: .standing, locationName: "Djenné, Mali",
+            lat: 13.9051, lon: -4.5554, elevationMeters: 275,
+            yearBuilt: "1907 (on 13th c. site)", dimensions: "75 m × 75 m · 16 m towers",
+            summary: "The world's largest mud-brick building and the pinnacle of Sudano-Sahelian earthen architecture along the Bani River floodplain.",
+            highlightFact: "Every spring, the entire community replasters its sun-baked walls during the Crepissage festival.",
+            imageCredit: "Ruud Zwart", imageLicense: "CC BY-SA 3.0",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:Djenne_great_mud_mosque.jpg"
+        ),
+        PlanetaryLandmark(
+            id: "lalibela", bodyID: "earth", name: "Rock-Hewn Churches of Lalibela",
+            era: .landmark, status: .standing, locationName: "Lalibela, Ethiopia",
+            lat: 12.0319, lon: 39.0412, elevationMeters: 2480,
+            yearBuilt: "12th–13th c. CE", dimensions: "11 monolithic carved churches",
+            summary: "Eleven medieval Ethiopian Orthodox churches chiseled downward directly out of solid red volcanic tuff, connected by subterranean trenches and tunnels.",
+            highlightFact: "Bete Giyorgis (Church of Saint George) is sculpted into a seamless 15-meter-tall stone cross.",
+            imageCredit: "Sailko", imageLicense: "CC BY 3.0",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:Lalibela,_san_giorgio,_esterno_24.jpg"
+        ),
+        PlanetaryLandmark(
+            id: "great-zimbabwe", bodyID: "earth", name: "Great Zimbabwe",
+            era: .landmark, status: .ruins, locationName: "Masvingo, Zimbabwe",
+            lat: -20.2674, lon: 30.9338, elevationMeters: 1140,
+            yearBuilt: "11th–15th c. CE", dimensions: "722 ha · 11 m mortarless walls",
+            summary: "The monumental dry-stone capital of a medieval southern African trading kingdom, featuring sweeping curved granite enclosures and its iconic Conical Tower.",
+            highlightFact: "Its soaring granite walls stand without a single drop of mortar after nearly a millennium.",
+            imageCredit: "Andrew Moore", imageLicense: "CC BY-SA 2.0",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:Conical_Tower_-_Great_Enclosure_III_(33736918448).jpg"
+        ),
+        PlanetaryLandmark(
+            id: "teotihuacan", bodyID: "earth", name: "Teotihuacán",
+            era: .landmark, status: .ruins, locationName: "State of Mexico, Mexico",
+            lat: 19.6925, lon: -98.8438, elevationMeters: 2280,
+            yearBuilt: "c. 100 BCE – 550 CE", dimensions: "Pyramid of the Sun: 65 m high",
+            summary: "An ancient Mesoamerican metropolis aligned along the Avenue of the Dead, anchored by the massive Pyramids of the Sun and Moon.",
+            highlightFact: "At its peak around 450 CE, it housed over 100,000 residents—one of the largest cities in the world.",
+            imageCredit: "Hdlrosa", imageLicense: "CC BY-SA 4.0",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:ZA77_Teotihuac%C3%A1n_edo_de_mex_Herberto_de_la_rosa.jpg"
+        ),
+
+        // Iconic Buildings & Modern Architecture
+        PlanetaryLandmark(
+            id: "empire-state-building", bodyID: "earth", name: "Empire State Building",
+            era: .building, status: .standing, locationName: "New York City, USA",
+            lat: 40.7484, lon: -73.9857, elevationMeters: 15,
+            yearBuilt: "1930–1931", dimensions: "443 m tall · 102 floors",
+            summary: "A limestone Art Deco skyscraper in Midtown Manhattan erected in a startling 410 days during the Great Depression.",
+            highlightFact: "Remained the world's tallest building for nearly 40 years until 1970.",
+            imageCredit: "Dllu", imageLicense: "CC BY-SA 4.0",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:View_of_Empire_State_Building_from_Rockefeller_Center_New_York_City_dllu.jpg"
+        ),
+        PlanetaryLandmark(
+            id: "fallingwater", bodyID: "earth", name: "Fallingwater",
+            era: .building, status: .standing, locationName: "Mill Run, Pennsylvania, USA",
+            lat: 39.9061, lon: -79.4681, elevationMeters: 415,
+            yearBuilt: "1936–1939", dimensions: "Cantilevered concrete terraces",
+            summary: "Frank Lloyd Wright's organic modernist house cantilevered directly over a live mountain waterfall along Bear Run.",
+            highlightFact: "The residents listened to the waterfall beneath their living room floor rather than merely looking at it.",
+            imageCredit: "lachrimae72", imageLicense: "CC0",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:Fallingwater3.jpg"
+        ),
+        PlanetaryLandmark(
+            id: "palace-of-westminster", bodyID: "earth", name: "Big Ben & Palace of Westminster",
+            era: .building, status: .standing, locationName: "London, United Kingdom",
+            lat: 51.4995, lon: -0.1248, elevationMeters: 8,
+            yearBuilt: "1840–1870", dimensions: "Elizabeth Tower: 96 m tall",
+            summary: "The Gothic Revival seat of the UK Parliament lining the River Thames, anchored by the iconic four-faced Great Clock tower.",
+            highlightFact: "'Big Ben' strictly names the 13.7-tonne Great Bell hanging inside Elizabeth Tower.",
+            imageCredit: "ThatsTheBoss", imageLicense: "CC0",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:Palace_of_Westminster_as_seen_from_Westminster_Bridge.jpg"
+        ),
+        PlanetaryLandmark(
+            id: "sagrada-familia", bodyID: "earth", name: "Sagrada Família",
+            era: .building, status: .standing, locationName: "Barcelona, Spain",
+            lat: 41.4036, lon: 2.1744, elevationMeters: 38,
+            yearBuilt: "1882–present", dimensions: "172.5 m planned central tower",
+            summary: "Antoni Gaudí's soaring basilica fusing Gothic structure with organic geometry, forest-like branching columns, and stained-glass light.",
+            highlightFact: "Has been under continuous construction for more than 140 years—longer than the Great Pyramid took to build.",
+            imageCredit: "Matti Blume", imageLicense: "CC BY-SA 4.0",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:Sagrada_Familia,_Barcelona_(P1170702-RR).jpg"
+        ),
+        PlanetaryLandmark(
+            id: "florence-duomo", bodyID: "earth", name: "Florence Cathedral (Duomo)",
+            era: .building, status: .standing, locationName: "Florence, Italy",
+            lat: 43.7731, lon: 11.256, elevationMeters: 50,
+            yearBuilt: "1296–1436", dimensions: "45.5 m wide · 114.5 m high",
+            summary: "Santa Maria del Fiore dominates the Florentine skyline with Filippo Brunelleschi's groundbreaking octagonal double-shell brick dome.",
+            highlightFact: "Over four million herringbone bricks hold the dome aloft with no interior timber scaffolding.",
+            imageCredit: "Gary Campbell-Hall", imageLicense: "CC BY 2.0",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:Cattedrale_di_Santa_Maria_del_Fiore_%E2%80%93_Il_Duomo_di_Firenze.jpg"
+        ),
+        PlanetaryLandmark(
+            id: "neuschwanstein", bodyID: "earth", name: "Neuschwanstein Castle",
+            era: .building, status: .standing, locationName: "Bavaria, Germany",
+            lat: 47.5576, lon: 10.7498, elevationMeters: 965,
+            yearBuilt: "1869–1886", dimensions: "65 m keep on Alpine crag",
+            summary: "A Romanesque Revival hillside palace built by King Ludwig II of Bavaria overlooking the dramatic Alps and Alpsee Lake.",
+            highlightFact: "Served as the architectural inspiration for Disneyland's Sleeping Beauty Castle.",
+            imageCredit: "AuHaidhausen", imageLicense: "CC BY 4.0",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:Schloss_Neuschwanstein_(45_mm).jpg"
+        ),
+        PlanetaryLandmark(
+            id: "petronas-towers", bodyID: "earth", name: "Petronas Towers",
+            era: .building, status: .standing, locationName: "Kuala Lumpur, Malaysia",
+            lat: 3.1579, lon: 101.7116, elevationMeters: 48,
+            yearBuilt: "1993–1998", dimensions: "451.9 m tall · 88 floors",
+            summary: "The world's tallest twin skyscrapers, patterned on an eight-pointed Islamic Rub el Hizb star and linked by a double-decker skybridge.",
+            highlightFact: "The 58-meter skybridge on floors 41–42 slides freely to accommodate wind sway in each tower.",
+            imageCredit: "Someformofhuman", imageLicense: "CC BY-SA 4.0",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:Petronas_Panorama_II_(4to3).jpg"
+        ),
+        PlanetaryLandmark(
+            id: "marina-bay-sands", bodyID: "earth", name: "Marina Bay Sands",
+            era: .building, status: .standing, locationName: "Singapore",
+            lat: 1.2834, lon: 103.8607, elevationMeters: 4,
+            yearBuilt: "2006–2010", dimensions: "340 m SkyPark · 57 floors",
+            summary: "Three curving hotel towers crowned by a ship-shaped cantilevered SkyPark terrace overlooking Singapore's harbor skyline.",
+            highlightFact: "Its rooftop infinity pool spans 146 meters, the world's highest at that length.",
+            imageCredit: "Supanut Arunoprayote", imageLicense: "CC BY 4.0",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:Marina_Bay_Sands_(I).jpg"
+        ),
+        PlanetaryLandmark(
+            id: "taipei-101", bodyID: "earth", name: "Taipei 101",
+            era: .building, status: .standing, locationName: "Taipei, Taiwan",
+            lat: 25.0339, lon: 121.5645, elevationMeters: 16,
+            yearBuilt: "1999–2004", dimensions: "508 m tall · 101 floors",
+            summary: "A bamboo-segmented supertall tower engineered to withstand fierce Pacific typhoons and earthquakes.",
+            highlightFact: "A 660-metric-tonne golden steel pendulum hangs visibly inside floors 87–92 to damp sway.",
+            imageCredit: "Sinsyuan", imageLicense: "CC BY-SA 4.0",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:Taipei_101_from_Xiangshan_20260927_(cropped).jpg"
+        ),
+        PlanetaryLandmark(
+            id: "shanghai-tower", bodyID: "earth", name: "Shanghai Tower",
+            era: .building, status: .standing, locationName: "Shanghai, China",
+            lat: 31.2335, lon: 121.5056, elevationMeters: 4,
+            yearBuilt: "2008–2015", dimensions: "632 m tall · 128 floors",
+            summary: "A twisting double-skin glass megatall skyscraper spiraling 120 degrees skyward over Pudong's Lujiazui district.",
+            highlightFact: "Its aerodynamic twist cuts wind loads by roughly 24 percent, saving tens of thousands of tonnes of steel.",
+            imageCredit: "Daniel Lu", imageLicense: "CC BY-SA 4.0",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:Lujiazui_skyline_across_the_Huangpu_River_at_night_Shanghai_dllu.jpg"
         ),
 
         // Mars Landmarks & Landing Sites
@@ -371,7 +737,9 @@ public enum LandmarkCatalog {
             lat: 18.65, lon: -133.8, elevationMeters: 21_900,
             yearBuilt: "Ancient shield volcano", dimensions: "600 km wide · 21.9 km tall",
             summary: "The largest volcano in the Solar System — roughly the footprint of France and almost 2.5 times taller than Mount Everest.",
-            highlightFact: "Its gentle slope means an observer standing on its flank wouldn't notice it's a mountain."
+            highlightFact: "Its gentle slope means an observer standing on its flank wouldn't notice it's a mountain.",
+            imageCredit: "ESA/DLR/FUBerlin/AndreaLuck", imageLicense: "CC BY 2.0",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:Olympus_Mons_-_ESA_Mars_Express_-_Flickr_-_Andrea_Luck.png"
         ),
         PlanetaryLandmark(
             id: "valles-marineris", bodyID: "mars", name: "Valles Marineris",
@@ -379,7 +747,9 @@ public enum LandmarkCatalog {
             lat: -13.9, lon: -59.2, elevationMeters: -7_000,
             yearBuilt: "Tectonic rift system", dimensions: "4,000 km long · up to 7 km deep",
             summary: "A colossal canyon system spanning one-fifth of Mars's circumference, dwarfing Earth's Grand Canyon in length, width, and depth.",
-            highlightFact: "Discovered by NASA's Mariner 9 orbiter in 1971."
+            highlightFact: "Discovered by NASA's Mariner 9 orbiter in 1971.",
+            imageCredit: "NASA/USGS", imageLicense: "Public Domain",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:PlanetMars-VallesMarineris-VikingOrbiter-1980.jpg"
         ),
         PlanetaryLandmark(
             id: "jezero-crater", bodyID: "mars", name: "Jezero Crater (Perseverance)",
@@ -387,7 +757,9 @@ public enum LandmarkCatalog {
             lat: 18.38, lon: 77.58, elevationMeters: -2_500,
             yearBuilt: "Landed Feb 18, 2021", dimensions: "45 km ancient lake delta",
             summary: "An ancient river-delta lakebed explored by NASA's Perseverance rover and the Ingenuity Mars Helicopter (72 historic powered flights).",
-            highlightFact: "Perseverance is sealing core samples for future Mars Sample Return."
+            highlightFact: "Perseverance is sealing core samples for future Mars Sample Return.",
+            imageCredit: "NASA/JPL-Caltech", imageLicense: "Public Domain",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:Perseverance%27s_First_Full-Color_Look_at_Mars.png"
         ),
         PlanetaryLandmark(
             id: "gale-crater", bodyID: "mars", name: "Gale Crater (Curiosity)",
@@ -395,7 +767,9 @@ public enum LandmarkCatalog {
             lat: -4.59, lon: 137.44, elevationMeters: -4_500,
             yearBuilt: "Landed Aug 6, 2012", dimensions: "154 km crater · 5.5 km Mount Sharp",
             summary: "Home to NASA's nuclear-powered Curiosity rover, climbing layered sedimentary rock strata that preserve evidence of ancient habitable lakes.",
-            highlightFact: "Has driven over 30 km on Martian bedrock."
+            highlightFact: "Has driven over 30 km on Martian bedrock.",
+            imageCredit: "NASA/JPL-Caltech", imageLicense: "Public Domain",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:Curiosity_-_Robot_Geologist_and_Chemist_in_One!.jpg"
         ),
         PlanetaryLandmark(
             id: "arcadia-planitia", bodyID: "mars", name: "Arcadia Planitia (SpaceX Target)",
@@ -403,7 +777,9 @@ public enum LandmarkCatalog {
             lat: 47.0, lon: -172.0, elevationMeters: -4_000,
             yearBuilt: "Proposed Starship Base", dimensions: "Flat mid-latitude plains",
             summary: "A smooth, low-elevation volcanic plain rich in shallow buried water ice — ideal for in-situ propellant production (methalox Sabatier synthesis) and Starship landing safety.",
-            highlightFact: "Click the SpaceX Easter Egg (⌥⇧X) to view the Mars Landing Plan!"
+            highlightFact: "Click the SpaceX Easter Egg (⌥⇧X) to view the Mars Landing Plan!",
+            imageCredit: "Chmee2", imageLicense: "CC BY-SA 3.0",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:Arcadia_Planitia_-_topography_map.jpg"
         ),
 
         // Moon Landmarks
@@ -413,7 +789,9 @@ public enum LandmarkCatalog {
             lat: 0.674, lon: 23.473, elevationMeters: -1_900,
             yearBuilt: "July 20, 1969", dimensions: "Tranquility Base",
             summary: "The historic basaltic plain where Neil Armstrong and Buzz Aldrin made humanity's first footsteps on another celestial body.",
-            highlightFact: "Their footprints remain preserved in the airless lunar regolith."
+            highlightFact: "Their footprints remain preserved in the airless lunar regolith.",
+            imageCredit: "Neil A. Armstrong", imageLicense: "Public Domain",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:A_Man_on_the_Moon,_AS11-40-5903_(cropped).jpg"
         ),
         PlanetaryLandmark(
             id: "apollo-17", bodyID: "moon", name: "Taurus-Littrow (Apollo 17)",
@@ -421,7 +799,9 @@ public enum LandmarkCatalog {
             lat: 20.191, lon: 30.772, elevationMeters: -2_500,
             yearBuilt: "December 11, 1972", dimensions: "Deep highland valley",
             summary: "Site of the final Apollo Moon landing, returning 110.5 kg of lunar rocks including ancient orange volcanic glass beads.",
-            highlightFact: "Eugene Cernan remains the most recent human to walk on the Moon."
+            highlightFact: "Eugene Cernan remains the most recent human to walk on the Moon.",
+            imageCredit: "Harrison Schmitt / Apollo 17", imageLicense: "Public Domain",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:Eugene_Cernan_at_the_LM,_Apollo_17,_AS17-134-20378.jpg"
         ),
         PlanetaryLandmark(
             id: "shackleton", bodyID: "moon", name: "Shackleton Crater (Artemis)",
@@ -429,7 +809,9 @@ public enum LandmarkCatalog {
             lat: -89.9, lon: 0.0, elevationMeters: 4_200,
             yearBuilt: "Artemis III Region", dimensions: "21 km wide · 4.2 km deep",
             summary: "A south-polar crater whose sunlit rim provides near-continuous solar power right beside a permanently shadowed floor trapping water ice.",
-            highlightFact: "Temperatures inside the shadowed floor plunge below -180°C."
+            highlightFact: "Temperatures inside the shadowed floor plunge below -180°C.",
+            imageCredit: "NASA / Goddard Space Flight Center", imageLicense: "Public Domain",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:LRO_Shackleton_Center.jpg"
         ),
 
         // Mercury & Jupiter Highlights
@@ -439,7 +821,9 @@ public enum LandmarkCatalog {
             lat: 30.5, lon: -170.2, elevationMeters: -1_000,
             yearBuilt: "~3.9B years ago", dimensions: "1,550 km diameter",
             summary: "One of the largest known impact basins in the Solar System, ringed by mountains rising 2 km high and filled with smooth ancient volcanic plains.",
-            highlightFact: "Shockwaves from the impact created chaotic terrain on the exact opposite side of Mercury."
+            highlightFact: "Shockwaves from the impact created chaotic terrain on the exact opposite side of Mercury.",
+            imageCredit: "NASA", imageLicense: "Public Domain",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:The_Mighty_Caloris_(PIA19213).png"
         ),
         PlanetaryLandmark(
             id: "great-red-spot", bodyID: "jupiter", name: "Great Red Spot",
@@ -447,7 +831,9 @@ public enum LandmarkCatalog {
             lat: -22.0, lon: -45.0, elevationMeters: 0,
             yearBuilt: "Observed since 1665+", dimensions: "~16,000 km wide",
             summary: "A colossal persistent anticyclonic storm spinning counterclockwise roughly every six Earth days with outer wind gusts exceeding 430 km/h.",
-            highlightFact: "Wide enough to swallow Earth whole."
+            highlightFact: "Wide enough to swallow Earth whole.",
+            imageCredit: "Kevin Gill", imageLicense: "CC BY 2.0",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:Jupiter_-_Great_Red_Spot_-_PJ7-60_61_62_-_Balanced_(49803032983).png"
         ),
         PlanetaryLandmark(
             id: "tombaugh-regio", bodyID: "pluto", name: "Tombaugh Regio (Sputnik Planitia)",
@@ -455,7 +841,9 @@ public enum LandmarkCatalog {
             lat: 18.0, lon: 15.0, elevationMeters: -3_000,
             yearBuilt: "Mapped Jul 14, 2015", dimensions: "~1,590 km wide nitrogen-ice heart",
             summary: "A dazzling heart-shaped basin whose western lobe, Sputnik Planitia, is a churning glacier of solid nitrogen, methane, and carbon-monoxide ice constantly erasing craters via slow convection.",
-            highlightFact: "Discovered in New Horizons' iconic 2015 flyby portrait, named after Clyde Tombaugh."
+            highlightFact: "Discovered in New Horizons' iconic 2015 flyby portrait, named after Clyde Tombaugh.",
+            imageCredit: "NASA / JHUAPL / SwRI", imageLicense: "Public Domain",
+            imageSourceURL: "https://commons.wikimedia.org/wiki/File:Pluto_in_True_Color_-_High-Res.jpg"
         )
     ]
 
