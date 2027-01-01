@@ -1292,7 +1292,7 @@ public enum SpaceXFlightSimulator {
             landingDust: dust,
             machCone: 0,
             cameraShake: shake,
-            planetHorizonReveal: f < 0.72 ? 1.0 : lerp(1.0, 0.2, remap(f, 0.72, 0.92)),
+            planetHorizonReveal: 1.0 - smootherstep(remap(f, 0.68, 0.84)),
             groundPadOpacity: f < 0.65 ? 0.0 : smootherstep(remap(f, 0.65, 0.88)),
             directorTarget: dirTarget,
             directorEyeOffset: dirOffset,

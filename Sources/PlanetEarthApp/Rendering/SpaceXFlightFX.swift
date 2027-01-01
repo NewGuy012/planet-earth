@@ -102,8 +102,8 @@ enum SpaceXFlightFX {
     float rawY = _geometry.position.y * targetLen;
     float clipLim = max(0.14, u_groundClip);
     float over = max(0.0, (-rawY) - clipLim);
-    float clampedY = (over > 0.0) ? (-clipLim + 0.04 * exp(-over * 1.2)) : rawY;
-    float splash = 1.0 + min(2.3, over * 0.72) * smoothstep(0.20, 1.0, (-clampedY) / clipLim);
+    float clampedY = (over > 0.0) ? (-clipLim + 0.05 * exp(-over * 1.2)) : rawY;
+    float splash = 1.0 + min(1.45, over * 0.42) * smoothstep(0.35, 1.0, (-clampedY) / clipLim);
     float radial = (vacFlare + flutter) * u_radiusScale * mix(0.76, 1.0, u_throttle) * splash;
     _geometry.position.xz *= radial;
     _geometry.position.y = clampedY;
@@ -132,25 +132,25 @@ enum SpaceXFlightFX {
     float turb = 0.87 + 0.13 * sin(uv.x * 25.132741 + scn_frame.time * 34.0 - d * 18.0);
     float axialFade = smoothstep(0.0, 0.045, d) * pow(1.0 - d, mix(1.55, 2.15, u_core));
 
-    // Methalox: pale-white throat -> electric cyan-blue -> lavender-violet outer shear layer
-    float3 mCore = float3(0.95, 0.96, 1.0);
-    float3 mMid  = float3(0.36, 0.68, 1.0);
-    float3 mTail = float3(0.58, 0.28, 0.94);
-    float3 methalox = mix(mix(mCore, mMid, smoothstep(0.03, 0.30, d)), mTail, smoothstep(0.24, 0.86, d));
-    methalox = mix(methalox, float3(1.0, 0.95, 1.0), clamp(diamond * 0.72, 0.0, 0.85));
+    // Methalox: inner core white-cyan -> electric blue; outer sheath stays saturated cyan-blue -> violet (never grey)
+    float3 mCore = mix(float3(0.38, 0.72, 1.0), float3(0.96, 0.98, 1.0), u_core);
+    float3 mMid  = float3(0.32, 0.66, 1.0);
+    float3 mTail = float3(0.62, 0.26, 0.96);
+    float3 methalox = mix(mix(mCore, mMid, smoothstep(0.04, 0.28, d)), mTail, smoothstep(0.24, 0.86, d));
+    methalox = mix(methalox, float3(1.0, 0.96, 1.0), clamp(diamond * 0.78, 0.0, 0.88));
 
-    // Kerolox: creamy-white core -> luminous golden amber -> deep burnt-orange outer sheath
-    float3 kCore = float3(1.0, 0.96, 0.84);
-    float3 kMid  = float3(1.0, 0.58, 0.16);
-    float3 kTail = float3(0.90, 0.24, 0.05);
+    // Kerolox: inner core hot white-gold; outer sheath stays saturated golden amber -> rich burnt orange (never grey)
+    float3 kCore = mix(float3(1.0, 0.66, 0.16), float3(1.0, 0.96, 0.82), u_core);
+    float3 kMid  = float3(1.0, 0.56, 0.12);
+    float3 kTail = float3(0.94, 0.24, 0.04);
     float3 kerolox = mix(mix(kCore, kMid, smoothstep(0.04, 0.28, d)), kTail, smoothstep(0.22, 0.86, d));
-    kerolox = mix(kerolox, float3(1.0, 0.94, 0.76), clamp(diamond * 0.65, 0.0, 0.80));
+    kerolox = mix(kerolox, float3(1.0, 0.94, 0.76), clamp(diamond * 0.68, 0.0, 0.82));
 
     float3 col = mix(methalox, kerolox, u_propellant);
-    float vacDim = mix(1.0, 0.68, u_vacuum);
-    float impGlow = u_impaction * 0.38 * smoothstep(0.25, 0.88, d);
-    float bright = (mix(0.88, 1.48, u_core) + diamond * 1.15 + impGlow) * turb * vacDim;
-    float alpha = clamp(axialFade * softEdge * u_throttle * mix(0.58, 0.92, u_core) * mix(1.0, 0.72, u_vacuum), 0.0, 0.96);
+    float vacDim = mix(1.0, 0.78, u_vacuum);
+    float impGlow = u_impaction * 0.24 * smoothstep(0.25, 0.88, d);
+    float bright = (mix(1.05, 1.52, u_core) + diamond * 1.25 + impGlow) * turb * vacDim;
+    float alpha = clamp(axialFade * softEdge * u_throttle * mix(0.62, 0.94, u_core) * mix(1.0, 0.74, u_vacuum), 0.0, 0.96);
 
     // Premultiply RGB by alpha for SceneKit Metal additive/transparent compositing
     _output.color = float4(col * bright * alpha, alpha);
@@ -195,29 +195,29 @@ enum SpaceXFlightFX {
     float envFade;
     if (u_wrapMode > 0.5) {
         // 360° aft bow-shock: stagnation peak on blunt aft cap (uv.y = 0), streaming up into wake (uv.y = 1)
-        ridge = pow(1.0 - uv.y, 1.85);
-        float capFade = smoothstep(0.0, 0.07, uv.y);
-        float wakeFade = pow(1.0 - uv.y, mix(1.45, 2.05, u_layer));
-        float fres = pow(ndv, mix(1.35, 1.85, u_layer));
+        ridge = pow(1.0 - uv.y, 1.45);
+        float capFade = smoothstep(0.0, 0.04, uv.y);
+        float wakeFade = pow(1.0 - uv.y, mix(1.15, 1.65, u_layer));
+        float fres = pow(ndv, mix(0.95, 1.40, u_layer));
         envFade = capFade * wakeFade * fres;
     } else {
         // Windward belly + ogive nose: hottest along stagnation centerline (uv.x = 0.5) & nose (uv.y -> 0.85)
         float centerWeight = sin(clamp(uv.x, 0.0, 1.0) * 3.14159265);
-        ridge = pow(centerWeight, 1.35) * (0.72 + 0.28 * smoothstep(0.35, 0.92, uv.y));
-        float flankFade = smoothstep(0.0, 0.20, uv.x) * smoothstep(1.0, 0.80, uv.x);
-        float endFade = smoothstep(0.0, 0.12, uv.y) * smoothstep(1.0, 0.88, uv.y);
-        float fres = pow(ndv, mix(0.85, 1.45, u_layer));
-        envFade = flankFade * endFade * (0.28 + 0.72 * fres);
+        ridge = pow(centerWeight, 1.15) * (0.76 + 0.24 * smoothstep(0.30, 0.92, uv.y));
+        float flankFade = smoothstep(0.0, 0.16, uv.x) * smoothstep(1.0, 0.84, uv.x);
+        float endFade = smoothstep(0.0, 0.10, uv.y) * smoothstep(1.0, 0.88, uv.y);
+        float fres = pow(ndv, mix(0.65, 1.15, u_layer));
+        envFade = flankFade * endFade * (0.36 + 0.64 * fres);
     }
 
-    float3 hot  = float3(1.0, 0.92, 0.72);
-    float3 mid  = float3(1.0, 0.42, 0.10);
-    float3 wake = float3(0.92, 0.16, 0.44);
-    float tempMix = clamp(ridge * 0.85 + turb * 0.28 + u_heatBias * 0.20 - u_layer * 0.35, 0.0, 1.0);
-    float3 col = mix(wake, mix(mid, hot, smoothstep(0.38, 0.92, tempMix)), smoothstep(0.08, 0.75, tempMix));
+    float3 hot  = float3(1.0, 0.90, 0.62);
+    float3 mid  = float3(1.0, 0.40, 0.08);
+    float3 wake = float3(0.96, 0.16, 0.46);
+    float tempMix = clamp(ridge * 0.82 + turb * 0.26 + u_heatBias * 0.18 - u_layer * 0.40, 0.0, 1.0);
+    float3 col = mix(wake, mix(mid, hot, smoothstep(0.42, 0.92, tempMix)), smoothstep(0.10, 0.72, tempMix));
 
-    float bright = mix(1.42, 0.90, u_layer) * (0.76 + 0.34 * turb);
-    float alpha = clamp(u_plasma * envFade * mix(0.84, 0.46, u_layer) * (0.72 + 0.28 * turb), 0.0, 0.88);
+    float bright = mix(1.85, 1.32, u_layer) * (0.80 + 0.30 * turb);
+    float alpha = clamp(u_plasma * envFade * mix(0.90, 0.62, u_layer) * (0.78 + 0.22 * turb), 0.0, 0.90);
 
     _output.color = float4(col * bright * alpha, alpha);
     """
@@ -342,13 +342,13 @@ enum SpaceXFlightFX {
             let yOuter = -length * d
             let swell = 0.90 + 0.30 * sin(pow(d, 0.55) * Float.pi)
             let taper = pow(max(0.0, v), 0.48)
-            let rOuter = max(radius * 0.06, radius * swell * taper)
+            let rOuter = max(0.001, radius * swell * taper)
             outerProfile.append((rOuter, yOuter))
 
             let yInner = -length * 0.76 * d
             let innerSwell = 0.70 + 0.14 * sin(pow(d, 0.65) * Float.pi)
             let innerTaper = pow(max(0.0, v), 0.62)
-            let rInner = max(radius * 0.03, radius * innerSwell * innerTaper)
+            let rInner = max(0.001, radius * innerSwell * innerTaper)
             innerProfile.append((rInner, yInner))
         }
 
@@ -367,13 +367,13 @@ enum SpaceXFlightFX {
         light.type = .omni
         light.intensity = 0
         light.attenuationStartDistance = 0.8
-        light.attenuationEndDistance = 11.5
+        light.attenuationEndDistance = 8.5
         light.color = isMethalox
             ? NSColor(calibratedRed: 0.58, green: 0.74, blue: 1.0, alpha: 1.0)
             : NSColor(calibratedRed: 1.0, green: 0.64, blue: 0.24, alpha: 1.0)
         let lightNode = SCNNode()
         lightNode.light = light
-        lightNode.position = SCNVector3(0, -0.65, 0)
+        lightNode.position = SCNVector3(0, -0.22, 0)
 
         root.addChildNode(outerNode)
         root.addChildNode(innerNode)
@@ -503,11 +503,11 @@ enum SpaceXFlightFX {
             return node
         }
 
-        let innerShell = makeUnifiedWindwardShell(radialOffset: 0.085, startAngle: Float.pi * 0.04, endAngle: Float.pi * 0.96, material: innerMat)
+        let innerShell = makeUnifiedWindwardShell(radialOffset: 0.11, startAngle: Float.pi * 0.03, endAngle: Float.pi * 0.97, material: innerMat)
         innerShell.renderingOrder = 15
         root.addChildNode(innerShell)
 
-        let outerShell = makeUnifiedWindwardShell(radialOffset: 0.19, startAngle: Float.pi * 0.01, endAngle: Float.pi * 0.99, material: outerMat)
+        let outerShell = makeUnifiedWindwardShell(radialOffset: 0.28, startAngle: Float.pi * 0.0, endAngle: Float.pi * 1.0, material: outerMat)
         outerShell.renderingOrder = 16
         root.addChildNode(outerShell)
 
@@ -552,7 +552,7 @@ enum SpaceXFlightFX {
         }
 
         let innerBow = SCNNode(geometry: SpaceXRocketSceneBuilder.makeLatheGeometry(
-            profile: makeBowProfile(scaleR: 1.0, yStart: -0.28, height: 1.18),
+            profile: makeBowProfile(scaleR: 1.08, yStart: -0.44, height: 1.50),
             radialSegments: 32,
             material: innerMat
         ))
@@ -561,7 +561,7 @@ enum SpaceXFlightFX {
         root.addChildNode(innerBow)
 
         let outerBow = SCNNode(geometry: SpaceXRocketSceneBuilder.makeLatheGeometry(
-            profile: makeBowProfile(scaleR: 1.14, yStart: -0.34, height: 1.38),
+            profile: makeBowProfile(scaleR: 1.26, yStart: -0.54, height: 1.82),
             radialSegments: 28,
             material: outerMat
         ))
@@ -664,7 +664,8 @@ final class PlumeEffectRig {
             mat.setValue(NSNumber(value: impaction), forKey: "u_impaction")
         }
         let scaleFactor = min(1.0, 0.45 + 0.55 * radiusScale)
-        light.intensity = CGFloat(clamped * flicker * scaleFactor * (isMethalox ? 1180 : 1320))
+        let groundDamp = 1.0 - 0.35 * impaction
+        light.intensity = CGFloat(clamped * flicker * scaleFactor * groundDamp * (isMethalox ? 960 : 1040))
     }
 }
 
@@ -722,6 +723,6 @@ final class PlasmaEffectRig {
             m.setValue(NSNumber(value: clamped), forKey: "u_plasma")
             m.setValue(NSNumber(value: heatBias), forKey: "u_heatBias")
         }
-        light.intensity = CGFloat(clamped * flicker * 1380)
+        light.intensity = CGFloat(clamped * flicker * 920)
     }
 }

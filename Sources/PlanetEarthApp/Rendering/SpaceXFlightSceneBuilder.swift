@@ -1144,7 +1144,8 @@ enum SpaceXFlightSceneBuilder {
             let a = Float(i) * (Float.pi * 0.5) + Float.pi * 0.25
             let hinge = SCNNode()
             hinge.position = SCNVector3(cos(a) * (coreR + 0.036), finY, sin(a) * (coreR + 0.036))
-            hinge.eulerAngles = SCNVector3(0, -a + Float.pi * 0.5, 0)
+            // Initialize stowed (+0.48*pi) so unarticulated boosters (e.g. expended FH center core) keep fins folded
+            hinge.eulerAngles = SCNVector3(Float.pi * 0.48, -a + Float.pi * 0.5, 0)
             let fin = SpaceXRocketSceneBuilder.makeGridFinNode(width: 0.26, height: 0.24, depth: 0.045, cellsX: 5, cellsY: 5, material: mats.titaniumGrid)
             // Orient fin so -X mounting shaft points radially inward (-Z) and waffle flow axis aligns vertically (Y)
             fin.position = SCNVector3(0, 0, 0.15)
