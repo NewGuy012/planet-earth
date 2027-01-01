@@ -560,15 +560,15 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
             targetPitch = 0.24
             targetDistance = 21.5
         case .solarEclipse:
-            targetCameraTarget = SIMD3<Float>(4.15, 0, 0)
-            targetYaw = -0.32
-            targetPitch = 0.20
-            targetDistance = 2.10
+            targetCameraTarget = SIMD3<Float>(4.10, 0, 0)
+            targetYaw = -0.68
+            targetPitch = 0.18
+            targetDistance = 1.92
         case .lunarEclipse:
-            targetCameraTarget = SIMD3<Float>(4.74, 0, 0)
-            targetYaw = -0.22
-            targetPitch = 0.22
-            targetDistance = 2.20
+            targetCameraTarget = SIMD3<Float>(4.72, 0, 0)
+            targetYaw = -0.26
+            targetPitch = 0.20
+            targetDistance = 2.18
         }
     }
 
@@ -1365,7 +1365,13 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
                 ? lineupSunDir
                 : (spec.orbitRadius > 0 ? heliocentricToSun : SIMD3<Float>(0, 0, 1))
             let spinRate: Double = (isSolarEventActive || isSizeLineupActive) ? Double(spec.spinSpeedDegPerSec) * 0.45 : Double(spec.spinSpeedDegPerSec)
-            let spinDeg = Float((spinClock * spinRate).truncatingRemainder(dividingBy: 360.0))
+            let spinDeg: Float
+            if isSolarEventActive && solarEventState.preset == .solarEclipse && body.id == "earth" {
+                // Orient bright sunlit continents cleanly under the Moon's umbral shadow
+                spinDeg = Float((-105.0 + spinClock * 2.5).truncatingRemainder(dividingBy: 360.0))
+            } else {
+                spinDeg = Float((spinClock * spinRate).truncatingRemainder(dividingBy: 360.0))
+            }
 
             var bu = u
             bu.solarDir = SIMD4(toSun.x, toSun.y, toSun.z, (!body.isStar && overlays.dayNight) ? 1.0 : 0.0)
@@ -1379,8 +1385,8 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
             // Eclipse / Planetary Parade real-time shadow casting
             if isSolarEventActive && !body.isStar {
                 if solarEventState.preset == .solarEclipse, body.id == "earth", let mPos = snapshot.moonPos {
-                    bu.shadowCaster = SIMD4(mPos.x, mPos.y, mPos.z, snapshot.moonRadius)
-                    bu.shadowStyle = SIMD4(0.65, 0.90, 0.0, 0.0)
+                    bu.shadowCaster = SIMD4(mPos.x, mPos.y, mPos.z, snapshot.moonRadius * 1.12)
+                    bu.shadowStyle = SIMD4(0.60, 0.94, 0.0, 0.0)
                 } else if solarEventState.preset == .planetParade && idx > 1 {
                     let caster = bestPlanetaryShadowCaster(for: pos, targetIndex: idx, snapshot: snapshot)
                     if caster.w > 0 {
@@ -1651,6 +1657,10 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
             au.shaderStyle = SIMD4(shaderStyleIndex(for: body), -1, 0, 1)
             au.accentTint = SIMD4(body.accentTint.x, body.accentTint.y, body.accentTint.z, radius)
             au.modelOffset = SIMD4(pos.x, pos.y, pos.z, 0)
+            if isSizeLineupActive && body.isStar {
+                // Keep the giant 1:1 Sun's corona tightly hugging its limb so rocky planets sit in dark space
+                au.shadowStyle.w = 1.0
+            }
             enc.setVertexBytes(&au, length: MemoryLayout<GlobeUniforms>.stride, index: 1)
             enc.setFragmentBytes(&au, length: MemoryLayout<GlobeUniforms>.stride, index: 1)
             enc.drawIndexedPrimitives(type: .triangle, indexCount: bodyIndexCount, indexType: .uint32, indexBuffer: bodyIndexBuffer, indexBufferOffset: 0)
@@ -1696,7 +1706,7 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
             let sunPos = snap.bodyPositions.first ?? .zero
             let sunRadius = snap.bodyRadii.first ?? 1.4
             let rockyStaggerOffsets: [String: CGFloat] = [
-                "mercury": -22, "venus": 20, "earth": -22, "mars": 20
+                "mercury": -34, "venus": 18, "earth": -16, "mars": 36
             ]
 
             for (idx, spec) in SolarSystemCatalog.orrerySpecs.enumerated() {
@@ -1722,10 +1732,10 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
                         } else if sizeLineupFocus != .rockyWorlds, let stagger = rockyStaggerOffsets[body.id] {
                             offsetY = stagger
                         } else {
-                            offsetY = min(110, max(18, radiusPx + 14))
+                            offsetY = min(130, max(18, radiusPx + 14))
                         }
                     } else {
-                        offsetY = body.isStar ? 38 : min(44, max(18, radiusPx + 10))
+                        offsetY = body.isStar ? 38 : min(210, max(18, radiusPx + 14))
                     }
                     list.append(ProjectedMarker(id: "ss-\(body.id)", label: body.name, screenPoint: sp, kind: .solarBody(body), labelOffsetY: offsetY))
                 }

@@ -492,8 +492,12 @@ public enum SphereMath {
             if spec.bodyID == "earth" {
                 return SIMD3<Float>(spec.orbitRadius, 0, 0)
             }
-            // Scenic offset keeps every inner/outer planet at least ~38° off the Sun–Earth eclipse axis
-            let angle = spec.initialPhaseRad + 1.85
+            // Place other planets in scenic clear sectors (+Z / -X) so none photobomb behind the Earth–Moon eclipse close-up
+            let scenicAngles: [String: Float] = [
+                "mercury": 2.60, "venus": 3.40, "mars": 1.55,
+                "jupiter": 2.10, "saturn": 1.25, "uranus": 2.45, "neptune": 1.85
+            ]
+            let angle = scenicAngles[spec.bodyID] ?? (spec.initialPhaseRad + 2.4)
             let inc = spec.inclinationDeg * Float(degToRad)
             let r = spec.orbitRadius
             let x = r * cos(angle)
@@ -555,7 +559,7 @@ public enum SphereMath {
             if body.isStar {
                 entries.append(SizeLineupEntry(
                     bodyID: body.id,
-                    position: SIMD3<Float>(-1.60 - r, 0, 0),
+                    position: SIMD3<Float>(-1.95 - r, 0, 0),
                     visualRadius: r,
                     earthDiameterRatio: dRatio,
                     earthVolumeRatio: vRatio
@@ -603,10 +607,10 @@ public enum SphereMath {
 
         switch focus {
         case .allWithSun:
-            let minX: Float = -4.2
+            let minX: Float = -4.6
             let maxX = lastPlanet.position.x + outerExtent(lastPlanet) + 0.8
             let span = max(4.0, maxX - minX)
-            return (SIMD3<Float>((minX + maxX) * 0.5, 0, 0), span * 1.18)
+            return (SIMD3<Float>((minX + maxX) * 0.5, 0, 0), span * 1.15)
         case .planets:
             let minX = firstPlanet.position.x - outerExtent(firstPlanet) - 0.3
             let maxX = lastPlanet.position.x + outerExtent(lastPlanet) + 0.4

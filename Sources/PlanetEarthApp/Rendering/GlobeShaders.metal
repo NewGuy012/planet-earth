@@ -479,7 +479,8 @@ fragment float4 bodyFragment(
 
 vertex BodyVertexOut atmosphereVertex(BodyVertexIn in [[stage_in]], constant GlobeUniforms& u [[buffer(1)]]) {
     BodyVertexOut out;
-    float haloScale = (u.shaderStyle.x == 1) ? 1.19 : 1.048;
+    float sunHalo = (u.shadowStyle.w > 0.5) ? 1.032 : 1.19;
+    float haloScale = (u.shaderStyle.x == 1) ? sunHalo : 1.048;
     float bodyScale = (u.shaderStyle.w == 1) ? u.accentTint.w : 1.0;
     float3 bodyCenter = (u.shaderStyle.w == 1) ? u.modelOffset.xyz : float3(0.0);
     float3 dir = latLonToSphere(in.latLon.x, in.latLon.y);

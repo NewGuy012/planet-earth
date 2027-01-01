@@ -322,7 +322,7 @@ struct SphereMathAndProjectionTests {
         let expectedJupToMerc = Float(SolarSystemCatalog.body(id: "jupiter").meanRadiusKm / SolarSystemCatalog.body(id: "mercury").meanRadiusKm)
         #expect(abs((sun.visualRadius / earth.visualRadius) - expectedSunToEarth) < 0.05)
         #expect(abs((jupiter.visualRadius / mercury.visualRadius) - expectedJupToMerc) < 0.05)
-        #expect(abs((sun.position.x + sun.visualRadius) - (-1.60)) < 1e-3)
+        #expect(abs((sun.position.x + sun.visualRadius) - (-1.95)) < 1e-3)
 
         // Adjacent worlds never overlap, including Saturn & Uranus rings
         for i in 1..<entries.count {

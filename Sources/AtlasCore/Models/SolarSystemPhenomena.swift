@@ -122,11 +122,11 @@ public enum SolarSystemEventPreset: String, CaseIterable, Identifiable, Sendable
     public var scienceFact: String {
         switch self {
         case .planetParade:
-            "All planets align along one heliocentric ray—a rare planetary parade echoing NASA's 1977 Voyager Grand Tour."
+            "All planets align along one heliocentric ray—a rare parade echoing NASA's 1977 Voyager Grand Tour."
         case .solarEclipse:
-            "The Moon is ~400× smaller than the Sun and ~400× closer, matching its ~0.5° sky width to cast a dark umbra on Earth."
+            "The Moon is ~400× smaller than the Sun and ~400× closer, matching its 0.5° sky width to cast a dark umbra."
         case .lunarEclipse:
-            "Earth blocks direct sunlight while its atmosphere refracts long red wavelengths into the umbra, turning the Moon copper-red."
+            "Earth blocks direct sunlight while its atmosphere bends red light into the umbra, painting the Moon red."
         }
     }
 }

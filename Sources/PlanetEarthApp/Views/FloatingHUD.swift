@@ -1310,7 +1310,7 @@ struct SolarEventHUD: View {
                         .fixedSize(horizontal: true, vertical: false)
                 }
 
-                Spacer(minLength: 10)
+                Spacer(minLength: 14)
 
                 HStack(spacing: 4) {
                     ForEach(SolarSystemEventPreset.allCases) { preset in
@@ -1388,9 +1388,10 @@ struct SolarEventHUD: View {
                     .font(.system(size: 10))
                     .foregroundStyle(.white.opacity(0.76))
                     .lineLimit(2)
-                    .frame(maxWidth: 310, alignment: .leading)
+                    .frame(width: 308, alignment: .leading)
             }
         }
+        .fixedSize(horizontal: true, vertical: false)
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .atlasGlassCard(cornerRadius: 16)
@@ -1477,6 +1478,7 @@ struct SizeLineupHUD: View {
             .buttonStyle(.plain)
             .help("Exit Size Lineup")
         }
+        .fixedSize()
         .padding(.horizontal, 14)
         .padding(.vertical, 9)
         .atlasGlassCard(cornerRadius: 16)
