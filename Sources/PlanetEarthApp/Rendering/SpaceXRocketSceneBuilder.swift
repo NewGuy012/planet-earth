@@ -15,16 +15,22 @@ final class SpaceXMaterialLibrary {
     let stainlessBrushedDark: SCNMaterial
     let heatShieldTiles: SCNMaterial
     let falconWhite: SCNMaterial
+    let falconCoastBand: SCNMaterial
     let fairingWhite: SCNMaterial
+    let dragonHull: SCNMaterial
     let carbonComposite: SCNMaterial
+    let carbonInterior: SCNMaterial
     let titaniumGrid: SCNMaterial
     let raptorBell: SCNMaterial
     let raptorInner: SCNMaterial
     let niobiumVac: SCNMaterial
     let solarPanel: SCNMaterial
+    let thermalRadiator: SCNMaterial
     let cabinWindow: SCNMaterial
     let dockingAccent: SCNMaterial
+    let goldFoil: SCNMaterial
     let studioFloor: SCNMaterial
+    let turntableDisc: SCNMaterial
 
     private init() {
         studioEnvironment = Self.makeStudioEnvironmentMap()
@@ -37,108 +43,172 @@ final class SpaceXMaterialLibrary {
             doubleSided: true
         )
         stainlessSteel.normal.contents = steelNormal
-        stainlessSteel.normal.intensity = 0.55
+        stainlessSteel.normal.intensity = 0.62
         stainlessSteel.roughness.contents = steelRough
         stainlessSteel.diffuse.mipFilter = .linear
         stainlessSteel.normal.mipFilter = .linear
         stainlessSteel.roughness.mipFilter = .linear
 
         stainlessBrushedDark = Self.pbrMaterial(
-            diffuse: NSColor(calibratedRed: 0.48, green: 0.52, blue: 0.60, alpha: 1),
+            diffuse: NSColor(calibratedRed: 0.44, green: 0.48, blue: 0.56, alpha: 1),
             metalness: 0.88,
-            roughness: 0.27,
+            roughness: 0.28,
             doubleSided: true
         )
 
         let (hexDiff, hexBump, hexRough) = Self.makeHexTileTextures()
         heatShieldTiles = Self.pbrMaterial(
             diffuse: hexDiff,
-            metalness: 0.16,
+            metalness: 0.22,
             roughness: 1.0,
             doubleSided: true
         )
         heatShieldTiles.normal.contents = hexBump
-        heatShieldTiles.normal.intensity = 1.15
+        heatShieldTiles.normal.intensity = 1.25
         heatShieldTiles.roughness.contents = hexRough
         heatShieldTiles.diffuse.mipFilter = .linear
         heatShieldTiles.normal.mipFilter = .linear
+        heatShieldTiles.roughness.mipFilter = .linear
 
-        let (falconDiff, falconNormal) = Self.makeFalconHullTextures()
+        let (falconDiff, falconNormal, falconRough) = Self.makeFalconHullTextures()
         falconWhite = Self.pbrMaterial(
             diffuse: falconDiff,
-            metalness: 0.08,
-            roughness: 0.36,
+            metalness: 0.06,
+            roughness: 1.0,
             doubleSided: false
         )
         falconWhite.normal.contents = falconNormal
-        falconWhite.normal.intensity = 0.45
+        falconWhite.normal.intensity = 0.55
+        falconWhite.roughness.contents = falconRough
         falconWhite.diffuse.mipFilter = .linear
+        falconWhite.normal.mipFilter = .linear
+        falconWhite.roughness.mipFilter = .linear
 
-        fairingWhite = Self.pbrMaterial(
-            diffuse: NSColor(calibratedRed: 0.78, green: 0.80, blue: 0.84, alpha: 1),
-            metalness: 0.08,
-            roughness: 0.36,
-            doubleSided: true
+        falconCoastBand = Self.pbrMaterial(
+            diffuse: NSColor(calibratedRed: 0.20, green: 0.22, blue: 0.26, alpha: 1),
+            metalness: 0.14,
+            roughness: 0.54,
+            doubleSided: false
         )
 
-        carbonComposite = Self.pbrMaterial(
-            diffuse: Self.makeCarbonWeaveTexture(),
-            metalness: 0.26,
+        let (fairDiff, fairNorm) = Self.makeFairingTextures()
+        fairingWhite = Self.pbrMaterial(
+            diffuse: fairDiff,
+            metalness: 0.05,
             roughness: 0.44,
             doubleSided: true
         )
+        fairingWhite.normal.contents = fairNorm
+        fairingWhite.normal.intensity = 0.45
+        fairingWhite.diffuse.mipFilter = .linear
+
+        let (dragonDiff, dragonNorm, dragonRough) = Self.makeDragonHullTextures()
+        dragonHull = Self.pbrMaterial(
+            diffuse: dragonDiff,
+            metalness: 0.06,
+            roughness: 1.0,
+            doubleSided: true
+        )
+        dragonHull.normal.contents = dragonNorm
+        dragonHull.normal.intensity = 0.65
+        dragonHull.roughness.contents = dragonRough
+        dragonHull.diffuse.mipFilter = .linear
+
+        let (carbonDiff, carbonNorm) = Self.makeCarbonWeaveTextures()
+        carbonComposite = Self.pbrMaterial(
+            diffuse: carbonDiff,
+            metalness: 0.24,
+            roughness: 0.44,
+            doubleSided: true
+        )
+        carbonComposite.normal.contents = carbonNorm
+        carbonComposite.normal.intensity = 0.55
         carbonComposite.diffuse.contentsTransform = SCNMatrix4MakeScale(4.5, 4.5, 1)
+        carbonComposite.normal.contentsTransform = SCNMatrix4MakeScale(4.5, 4.5, 1)
+
+        carbonInterior = Self.pbrMaterial(
+            diffuse: NSColor(calibratedRed: 0.06, green: 0.07, blue: 0.09, alpha: 1),
+            metalness: 0.18,
+            roughness: 0.72,
+            doubleSided: true
+        )
 
         titaniumGrid = Self.pbrMaterial(
-            diffuse: NSColor(calibratedRed: 0.31, green: 0.35, blue: 0.41, alpha: 1),
+            diffuse: NSColor(calibratedRed: 0.34, green: 0.38, blue: 0.44, alpha: 1),
             metalness: 0.84,
             roughness: 0.32,
             doubleSided: true
         )
 
+        let bellNorm = Self.makeNozzleRibNormalTexture()
         raptorBell = Self.pbrMaterial(
-            diffuse: NSColor(calibratedRed: 0.20, green: 0.26, blue: 0.39, alpha: 1),
+            diffuse: NSColor(calibratedRed: 0.23, green: 0.29, blue: 0.42, alpha: 1),
             metalness: 0.88,
-            roughness: 0.22,
+            roughness: 0.24,
             doubleSided: true
         )
-        raptorBell.emission.contents = NSColor(calibratedRed: 0.02, green: 0.04, blue: 0.09, alpha: 1)
+        raptorBell.normal.contents = bellNorm
+        raptorBell.normal.intensity = 0.55
+        raptorBell.emission.contents = NSColor(calibratedRed: 0.01, green: 0.02, blue: 0.04, alpha: 1)
 
         raptorInner = Self.pbrMaterial(
-            diffuse: NSColor(calibratedRed: 0.12, green: 0.17, blue: 0.28, alpha: 1),
-            metalness: 0.75,
-            roughness: 0.38,
+            diffuse: NSColor(calibratedRed: 0.09, green: 0.12, blue: 0.20, alpha: 1),
+            metalness: 0.72,
+            roughness: 0.42,
             doubleSided: true
         )
 
         niobiumVac = Self.pbrMaterial(
-            diffuse: NSColor(calibratedRed: 0.28, green: 0.30, blue: 0.36, alpha: 1),
+            diffuse: NSColor(calibratedRed: 0.30, green: 0.32, blue: 0.38, alpha: 1),
             metalness: 0.86,
-            roughness: 0.27,
-            doubleSided: true
-        )
-
-        solarPanel = Self.pbrMaterial(
-            diffuse: Self.makeSolarPanelTexture(),
-            metalness: 0.48,
-            roughness: 0.18,
-            doubleSided: false
-        )
-
-        cabinWindow = Self.pbrMaterial(
-            diffuse: NSColor(calibratedRed: 0.06, green: 0.12, blue: 0.22, alpha: 1),
-            metalness: 0.30,
-            roughness: 0.06,
-            doubleSided: false
-        )
-        cabinWindow.emission.contents = NSColor(calibratedRed: 0.08, green: 0.18, blue: 0.32, alpha: 1)
-
-        dockingAccent = Self.pbrMaterial(
-            diffuse: NSColor(calibratedRed: 0.76, green: 0.68, blue: 0.48, alpha: 1),
-            metalness: 0.82,
             roughness: 0.28,
             doubleSided: true
         )
+        niobiumVac.normal.contents = bellNorm
+        niobiumVac.normal.intensity = 0.45
+
+        let (solarDiff, solarNorm) = Self.makeSolarArrayTextures()
+        solarPanel = Self.pbrMaterial(
+            diffuse: solarDiff,
+            metalness: 0.42,
+            roughness: 0.18,
+            doubleSided: true
+        )
+        solarPanel.normal.contents = solarNorm
+        solarPanel.normal.intensity = 0.50
+        solarPanel.diffuse.mipFilter = .linear
+
+        thermalRadiator = Self.pbrMaterial(
+            diffuse: Self.makeRadiatorTexture(),
+            metalness: 0.06,
+            roughness: 0.52,
+            doubleSided: true
+        )
+        thermalRadiator.diffuse.mipFilter = .linear
+
+        cabinWindow = Self.pbrMaterial(
+            diffuse: NSColor(calibratedRed: 0.04, green: 0.09, blue: 0.18, alpha: 1),
+            metalness: 0.36,
+            roughness: 0.06,
+            doubleSided: false
+        )
+        cabinWindow.emission.contents = NSColor(calibratedRed: 0.05, green: 0.12, blue: 0.24, alpha: 1)
+
+        dockingAccent = Self.pbrMaterial(
+            diffuse: NSColor(calibratedRed: 0.78, green: 0.66, blue: 0.38, alpha: 1),
+            metalness: 0.88,
+            roughness: 0.26,
+            doubleSided: true
+        )
+
+        goldFoil = Self.pbrMaterial(
+            diffuse: NSColor(calibratedRed: 0.84, green: 0.64, blue: 0.22, alpha: 1),
+            metalness: 0.92,
+            roughness: 0.28,
+            doubleSided: true
+        )
+        goldFoil.normal.contents = Self.makeFoilCrinkleNormal()
+        goldFoil.normal.intensity = 0.85
 
         studioFloor = Self.pbrMaterial(
             diffuse: Self.makeStudioGridTexture(),
@@ -146,7 +216,15 @@ final class SpaceXMaterialLibrary {
             roughness: 0.78,
             doubleSided: false
         )
-        studioFloor.transparency = 0.65
+        studioFloor.transparency = 0.58
+
+        turntableDisc = Self.pbrMaterial(
+            diffuse: Self.makeTurntableTexture(),
+            metalness: 0.35,
+            roughness: 0.52,
+            doubleSided: false
+        )
+        turntableDisc.diffuse.mipFilter = .linear
     }
 
     static func pbrMaterial(diffuse: Any, metalness: CGFloat, roughness: CGFloat, doubleSided: Bool) -> SCNMaterial {
@@ -192,13 +270,13 @@ final class SpaceXMaterialLibrary {
             let h = size.height
             let cs = CGColorSpaceCreateDeviceRGB()
 
-            // Base vertical gradient (cool zenith -> bright atmospheric horizon -> dark ground bounce)
+            // Base vertical gradient (cool zenith -> balanced mid-horizon -> dark ground bounce)
             let bgColors: [CGColor] = [
-                CGColor(red: 0.16, green: 0.21, blue: 0.30, alpha: 1),
-                CGColor(red: 0.34, green: 0.41, blue: 0.52, alpha: 1),
-                CGColor(red: 0.48, green: 0.54, blue: 0.64, alpha: 1),
-                CGColor(red: 0.16, green: 0.19, blue: 0.26, alpha: 1),
-                CGColor(red: 0.07, green: 0.09, blue: 0.13, alpha: 1)
+                CGColor(red: 0.14, green: 0.18, blue: 0.25, alpha: 1),
+                CGColor(red: 0.24, green: 0.29, blue: 0.37, alpha: 1),
+                CGColor(red: 0.32, green: 0.37, blue: 0.45, alpha: 1),
+                CGColor(red: 0.12, green: 0.15, blue: 0.20, alpha: 1),
+                CGColor(red: 0.05, green: 0.07, blue: 0.10, alpha: 1)
             ]
             if let grad = CGGradient(colorsSpace: cs, colors: bgColors as CFArray, locations: [0, 0.36, 0.49, 0.56, 1]) {
                 ctx.drawLinearGradient(grad, start: CGPoint(x: 0, y: h), end: CGPoint(x: 0, y: 0), options: [])
@@ -207,25 +285,25 @@ final class SpaceXMaterialLibrary {
             // Crisp horizon reflection band for curved polished steel & chrome bells
             let horizonBand: [CGColor] = [
                 CGColor(red: 0.90, green: 0.95, blue: 1.0, alpha: 0),
-                CGColor(red: 0.95, green: 0.98, blue: 1.0, alpha: 0.42),
+                CGColor(red: 0.95, green: 0.98, blue: 1.0, alpha: 0.34),
                 CGColor(red: 1.0, green: 0.96, blue: 0.90, alpha: 0)
             ]
             if let hg = CGGradient(colorsSpace: cs, colors: horizonBand as CFArray, locations: [0, 0.5, 1]) {
                 ctx.drawLinearGradient(hg, start: CGPoint(x: 0, y: h * 0.44), end: CGPoint(x: 0, y: h * 0.56), options: [])
             }
 
-            // Overhead diffused softbox
-            let topBox = CGRect(x: w * 0.10, y: h * 0.72, width: w * 0.80, height: h * 0.22)
-            ctx.setFillColor(CGColor(red: 0.96, green: 0.98, blue: 1.0, alpha: 0.90))
+            // Overhead diffused softbox (kept controlled so nose tips keep shading)
+            let topBox = CGRect(x: w * 0.14, y: h * 0.74, width: w * 0.72, height: h * 0.18)
+            ctx.setFillColor(CGColor(red: 0.84, green: 0.88, blue: 0.94, alpha: 0.68))
             ctx.fill(topBox)
 
             // Warm solar key softbox + cool vertical rim strip lights
             let strips: [(CGFloat, CGFloat, CGFloat, CGFloat, CGFloat, CGFloat)] = [
-                (0.15, 0.085, 0.98, 1.00, 0.96, 0.90),
-                (0.32, 0.032, 0.60, 0.85, 0.93, 1.00),
-                (0.47, 0.055, 0.78, 0.92, 0.96, 1.00),
-                (0.75, 0.110, 0.96, 0.88, 0.94, 1.00),
-                (0.91, 0.045, 0.65, 0.98, 0.94, 0.88)
+                (0.15, 0.080, 0.88, 1.00, 0.96, 0.90),
+                (0.32, 0.030, 0.52, 0.84, 0.92, 1.00),
+                (0.47, 0.050, 0.66, 0.92, 0.96, 1.00),
+                (0.75, 0.100, 0.86, 0.86, 0.94, 1.00),
+                (0.91, 0.042, 0.56, 0.98, 0.94, 0.88)
             ]
             for (cx, widthFrac, alpha, r, g, b) in strips {
                 let x0 = (cx - widthFrac * 0.5) * w
@@ -413,8 +491,8 @@ final class SpaceXMaterialLibrary {
         return p
     }
 
-    /// 1024×2048 Falcon Al-Li satin white hull with realistic soot weathering, panel seams & normal map.
-    private static func makeFalconHullTextures() -> (NSImage, NSImage) {
+    /// 1024×2048 Falcon Al-Li satin white hull with realistic soot weathering, panel seams, normal & roughness maps.
+    private static func makeFalconHullTextures() -> (NSImage, NSImage, NSImage) {
         let w = 1024
         let h = 2048
         let seamFracs: [CGFloat] = [0.16, 0.30, 0.45, 0.62, 0.78, 0.89]
@@ -422,31 +500,33 @@ final class SpaceXMaterialLibrary {
         let diff = drawImage(width: w, height: h) { ctx, size in
             let cs = CGColorSpaceCreateDeviceRGB()
             let colors: [CGColor] = [
-                CGColor(red: 0.46, green: 0.47, blue: 0.50, alpha: 1), // aft reentry kerolox soot
-                CGColor(red: 0.66, green: 0.68, blue: 0.72, alpha: 1),
-                CGColor(red: 0.81, green: 0.83, blue: 0.86, alpha: 1),
-                CGColor(red: 0.85, green: 0.87, blue: 0.90, alpha: 1)
+                CGColor(red: 0.38, green: 0.39, blue: 0.42, alpha: 1), // aft reentry kerolox soot
+                CGColor(red: 0.59, green: 0.61, blue: 0.65, alpha: 1),
+                CGColor(red: 0.74, green: 0.76, blue: 0.79, alpha: 1),
+                CGColor(red: 0.79, green: 0.81, blue: 0.84, alpha: 1)
             ]
             if let g = CGGradient(colorsSpace: cs, colors: colors as CFArray, locations: [0, 0.18, 0.55, 1]) {
                 ctx.drawLinearGradient(g, start: CGPoint(x: 0, y: 0), end: CGPoint(x: 0, y: size.height), options: [])
             }
             // Subtle longitudinal reentry streak weathering
-            for i in 0..<18 {
+            for i in 0..<24 {
                 let x = CGFloat((i * 71) % w)
-                ctx.setFillColor(CGColor(red: 0.25, green: 0.26, blue: 0.29, alpha: 0.06))
-                ctx.fill(CGRect(x: x, y: 0, width: 16, height: size.height * 0.48))
+                ctx.setFillColor(CGColor(red: 0.20, green: 0.21, blue: 0.24, alpha: 0.08))
+                ctx.fill(CGRect(x: x, y: 0, width: 14, height: size.height * 0.52))
             }
-            // Crisp panel seams
-            ctx.setFillColor(CGColor(red: 0.46, green: 0.49, blue: 0.54, alpha: 0.42))
+            // Crisp panel seams & fastener dots
+            ctx.setFillColor(CGColor(red: 0.40, green: 0.43, blue: 0.48, alpha: 0.52))
             for frac in seamFracs {
                 ctx.fill(CGRect(x: 0, y: size.height * frac, width: size.width, height: 3.5))
             }
             // Black vertical avionics raceway cable channel
-            ctx.setFillColor(CGColor(red: 0.12, green: 0.14, blue: 0.18, alpha: 0.96))
+            ctx.setFillColor(CGColor(red: 0.10, green: 0.12, blue: 0.16, alpha: 0.98))
             ctx.fill(CGRect(x: size.width * 0.48, y: 0, width: size.width * 0.04, height: size.height))
-            // SpaceX vertical dark livery stripe
-            ctx.setFillColor(CGColor(red: 0.16, green: 0.19, blue: 0.24, alpha: 0.84))
+            // SpaceX vertical dark livery stripe + thin twin accent
+            ctx.setFillColor(CGColor(red: 0.14, green: 0.17, blue: 0.22, alpha: 0.88))
             ctx.fill(CGRect(x: size.width * 0.16, y: size.height * 0.34, width: size.width * 0.032, height: size.height * 0.42))
+            ctx.setFillColor(CGColor(red: 0.18, green: 0.22, blue: 0.28, alpha: 0.55))
+            ctx.fill(CGRect(x: size.width * 0.82, y: size.height * 0.28, width: size.width * 0.018, height: size.height * 0.48))
         }
 
         let normal = drawImage(width: w, height: h) { ctx, size in
@@ -454,49 +534,288 @@ final class SpaceXMaterialLibrary {
             ctx.fill(CGRect(origin: .zero, size: size))
             for frac in seamFracs {
                 let y = size.height * frac
-                ctx.setFillColor(CGColor(red: 0.5, green: 0.34, blue: 0.88, alpha: 1))
-                ctx.fill(CGRect(x: 0, y: y, width: size.width, height: 2.5))
-                ctx.setFillColor(CGColor(red: 0.5, green: 0.66, blue: 0.88, alpha: 1))
-                ctx.fill(CGRect(x: 0, y: y + 2.5, width: size.width, height: 2.5))
+                ctx.setFillColor(CGColor(red: 0.5, green: 0.30, blue: 0.88, alpha: 1))
+                ctx.fill(CGRect(x: 0, y: y, width: size.width, height: 3.0))
+                ctx.setFillColor(CGColor(red: 0.5, green: 0.70, blue: 0.88, alpha: 1))
+                ctx.fill(CGRect(x: 0, y: y + 3.0, width: size.width, height: 3.0))
             }
-            // Slight raised bevel for avionics raceway
-            ctx.setFillColor(CGColor(red: 0.28, green: 0.5, blue: 0.90, alpha: 1))
-            ctx.fill(CGRect(x: size.width * 0.478, y: 0, width: 4, height: size.height))
-            ctx.setFillColor(CGColor(red: 0.72, green: 0.5, blue: 0.90, alpha: 1))
-            ctx.fill(CGRect(x: size.width * 0.52, y: 0, width: 4, height: size.height))
+            // Raised bevel for avionics raceway
+            ctx.setFillColor(CGColor(red: 0.25, green: 0.5, blue: 0.90, alpha: 1))
+            ctx.fill(CGRect(x: size.width * 0.478, y: 0, width: 5, height: size.height))
+            ctx.setFillColor(CGColor(red: 0.75, green: 0.5, blue: 0.90, alpha: 1))
+            ctx.fill(CGRect(x: size.width * 0.52, y: 0, width: 5, height: size.height))
         }
-        return (diff, normal)
+
+        let rough = drawImage(width: w, height: h) { ctx, size in
+            let cs = CGColorSpaceCreateDeviceGray()
+            let colors: [CGColor] = [
+                CGColor(gray: 0.66, alpha: 1), // matte soot aft
+                CGColor(gray: 0.50, alpha: 1),
+                CGColor(gray: 0.38, alpha: 1)  // satin painted forward
+            ]
+            if let g = CGGradient(colorsSpace: cs, colors: colors as CFArray, locations: [0, 0.28, 1]) {
+                ctx.drawLinearGradient(g, start: CGPoint(x: 0, y: 0), end: CGPoint(x: 0, y: size.height), options: [])
+            }
+            // Matte carbon raceway strip
+            ctx.setFillColor(CGColor(gray: 0.52, alpha: 1))
+            ctx.fill(CGRect(x: size.width * 0.48, y: 0, width: size.width * 0.04, height: size.height))
+        }
+        return (diff, normal, rough)
     }
 
-    private static func makeCarbonWeaveTexture() -> NSImage {
-        drawImage(width: 64, height: 64) { ctx, size in
-            ctx.setFillColor(CGColor(red: 0.13, green: 0.15, blue: 0.19, alpha: 1))
+    /// 512×512 composite fairing shell with calibrated off-white albedo, acoustic panel seams & vent ports.
+    private static func makeFairingTextures() -> (NSImage, NSImage) {
+        let w = 512
+        let h = 512
+        let seams: [CGFloat] = [0.22, 0.48, 0.74]
+
+        let diff = drawImage(width: w, height: h) { ctx, size in
+            ctx.setFillColor(CGColor(red: 0.77, green: 0.79, blue: 0.82, alpha: 1))
+            ctx.fill(CGRect(origin: .zero, size: size))
+            // Subtle parting edge framing
+            ctx.setFillColor(CGColor(red: 0.46, green: 0.49, blue: 0.54, alpha: 0.55))
+            ctx.fill(CGRect(x: 0, y: 0, width: 6, height: size.height))
+            ctx.fill(CGRect(x: size.width - 6, y: 0, width: 6, height: size.height))
+            // Horizontal acoustic/composite seam rings
+            ctx.setFillColor(CGColor(red: 0.55, green: 0.58, blue: 0.63, alpha: 0.36))
+            for f in seams {
+                ctx.fill(CGRect(x: 0, y: size.height * f, width: size.width, height: 2.0))
+            }
+            // Faint cold-gas thruster & vent ports
+            ctx.setFillColor(CGColor(red: 0.22, green: 0.25, blue: 0.30, alpha: 0.75))
+            ctx.fillEllipse(in: CGRect(x: size.width * 0.49, y: size.height * 0.62, width: 8, height: 8))
+            ctx.fillEllipse(in: CGRect(x: size.width * 0.49, y: size.height * 0.32, width: 6, height: 6))
+        }
+
+        let norm = drawImage(width: w, height: h) { ctx, size in
+            ctx.setFillColor(CGColor(red: 0.5, green: 0.5, blue: 1.0, alpha: 1))
+            ctx.fill(CGRect(origin: .zero, size: size))
+            for f in seams {
+                let y = size.height * f
+                ctx.setFillColor(CGColor(red: 0.5, green: 0.36, blue: 0.88, alpha: 1))
+                ctx.fill(CGRect(x: 0, y: y, width: size.width, height: 2.0))
+                ctx.setFillColor(CGColor(red: 0.5, green: 0.64, blue: 0.88, alpha: 1))
+                ctx.fill(CGRect(x: 0, y: y + 2.0, width: size.width, height: 2.0))
+            }
+        }
+        return (diff, norm)
+    }
+
+    /// 1024×512 Dragon 2 capsule skin: off-white thermal blankets, panel seams, hatch outline, Draco ports & aft char.
+    private static func makeDragonHullTextures() -> (NSImage, NSImage, NSImage) {
+        let w = 1024
+        let h = 512
+        let diff = drawImage(width: w, height: h) { ctx, size in
+            let cs = CGColorSpaceCreateDeviceRGB()
+            let colors: [CGColor] = [
+                CGColor(red: 0.40, green: 0.39, blue: 0.38, alpha: 1), // subtle lower reentry scorch
+                CGColor(red: 0.68, green: 0.69, blue: 0.72, alpha: 1),
+                CGColor(red: 0.78, green: 0.80, blue: 0.83, alpha: 1),
+                CGColor(red: 0.76, green: 0.78, blue: 0.81, alpha: 1)
+            ]
+            if let g = CGGradient(colorsSpace: cs, colors: colors as CFArray, locations: [0, 0.14, 0.48, 1]) {
+                ctx.drawLinearGradient(g, start: CGPoint(x: 0, y: 0), end: CGPoint(x: 0, y: size.height), options: [])
+            }
+            // Panel seams & thermal blanket tile lines
+            ctx.setStrokeColor(CGColor(red: 0.44, green: 0.47, blue: 0.52, alpha: 0.42))
+            ctx.setLineWidth(2.0)
+            for yFrac in [0.18, 0.38, 0.60, 0.80] as [CGFloat] {
+                ctx.move(to: CGPoint(x: 0, y: size.height * yFrac))
+                ctx.addLine(to: CGPoint(x: size.width, y: size.height * yFrac))
+            }
+            for xFrac in stride(from: CGFloat(0), to: 1.0, by: 0.125) {
+                ctx.move(to: CGPoint(x: size.width * xFrac, y: 0))
+                ctx.addLine(to: CGPoint(x: size.width * xFrac, y: size.height))
+            }
+            ctx.strokePath()
+            // Crew hatch rounded outline on +Z front sector
+            ctx.setStrokeColor(CGColor(red: 0.24, green: 0.27, blue: 0.32, alpha: 0.78))
+            ctx.setLineWidth(3.5)
+            ctx.stroke(CGRect(x: size.width * 0.20, y: size.height * 0.28, width: size.width * 0.10, height: size.height * 0.30))
+            // Recessed Draco RCS thruster dark dots around upper shoulder
+            ctx.setFillColor(CGColor(red: 0.12, green: 0.14, blue: 0.18, alpha: 0.92))
+            for k in 0..<8 {
+                let cx = size.width * (0.06 + CGFloat(k) * 0.125)
+                ctx.fillEllipse(in: CGRect(x: cx - 5, y: size.height * 0.73, width: 10, height: 10))
+            }
+        }
+        let norm = drawImage(width: w, height: h) { ctx, size in
+            ctx.setFillColor(CGColor(red: 0.5, green: 0.5, blue: 1.0, alpha: 1))
+            ctx.fill(CGRect(origin: .zero, size: size))
+            ctx.setStrokeColor(CGColor(red: 0.42, green: 0.36, blue: 0.85, alpha: 1))
+            ctx.setLineWidth(3.0)
+            for yFrac in [0.18, 0.38, 0.60, 0.80] as [CGFloat] {
+                ctx.move(to: CGPoint(x: 0, y: size.height * yFrac))
+                ctx.addLine(to: CGPoint(x: size.width, y: size.height * yFrac))
+            }
+            for xFrac in stride(from: CGFloat(0), to: 1.0, by: 0.125) {
+                ctx.move(to: CGPoint(x: size.width * xFrac, y: 0))
+                ctx.addLine(to: CGPoint(x: size.width * xFrac, y: size.height))
+            }
+            ctx.strokePath()
+        }
+        let rough = drawImage(width: w, height: h) { ctx, size in
+            let cs = CGColorSpaceCreateDeviceGray()
+            let colors: [CGColor] = [CGColor(gray: 0.72, alpha: 1), CGColor(gray: 0.46, alpha: 1)]
+            if let g = CGGradient(colorsSpace: cs, colors: colors as CFArray, locations: [0, 0.35]) {
+                ctx.drawLinearGradient(g, start: CGPoint(x: 0, y: 0), end: CGPoint(x: 0, y: size.height), options: [])
+            }
+        }
+        return (diff, norm, rough)
+    }
+
+    private static func makeCarbonWeaveTextures() -> (NSImage, NSImage) {
+        let diff = drawImage(width: 128, height: 128) { ctx, size in
+            ctx.setFillColor(CGColor(red: 0.12, green: 0.14, blue: 0.18, alpha: 1))
             ctx.fill(CGRect(origin: .zero, size: size))
             let step: CGFloat = 8
             for y in stride(from: CGFloat(0), to: size.height, by: step) {
                 for x in stride(from: CGFloat(0), to: size.width, by: step) {
                     let alt = (Int(x / step) + Int(y / step)) % 2 == 0
-                    ctx.setFillColor(CGColor(red: alt ? 0.19 : 0.15, green: alt ? 0.21 : 0.17, blue: alt ? 0.26 : 0.21, alpha: 1))
+                    ctx.setFillColor(CGColor(red: alt ? 0.21 : 0.13, green: alt ? 0.23 : 0.15, blue: alt ? 0.28 : 0.19, alpha: 1))
                     ctx.fill(CGRect(x: x + 0.5, y: y + 0.5, width: step - 1, height: step - 1))
+                }
+            }
+        }
+        let norm = drawImage(width: 128, height: 128) { ctx, size in
+            ctx.setFillColor(CGColor(red: 0.5, green: 0.5, blue: 1.0, alpha: 1))
+            ctx.fill(CGRect(origin: .zero, size: size))
+            let step: CGFloat = 8
+            for y in stride(from: CGFloat(0), to: size.height, by: step) {
+                for x in stride(from: CGFloat(0), to: size.width, by: step) {
+                    let alt = (Int(x / step) + Int(y / step)) % 2 == 0
+                    ctx.setFillColor(CGColor(red: alt ? 0.58 : 0.42, green: alt ? 0.44 : 0.56, blue: 0.90, alpha: 1))
+                    ctx.fill(CGRect(x: x + 1, y: y + 1, width: step - 2, height: step - 2))
+                }
+            }
+        }
+        return (diff, norm)
+    }
+
+    /// Vertical regenerative-cooling channel striations for rocket nozzle bells.
+    private static func makeNozzleRibNormalTexture() -> NSImage {
+        drawImage(width: 256, height: 256) { ctx, size in
+            ctx.setFillColor(CGColor(red: 0.5, green: 0.5, blue: 1.0, alpha: 1))
+            ctx.fill(CGRect(origin: .zero, size: size))
+            for x in stride(from: CGFloat(0), to: size.width, by: 6) {
+                ctx.setFillColor(CGColor(red: 0.36, green: 0.5, blue: 0.92, alpha: 1))
+                ctx.fill(CGRect(x: x, y: 0, width: 2.5, height: size.height))
+                ctx.setFillColor(CGColor(red: 0.64, green: 0.5, blue: 0.92, alpha: 1))
+                ctx.fill(CGRect(x: x + 2.5, y: 0, width: 2.5, height: size.height))
+            }
+            for y in [size.height * 0.28, size.height * 0.56, size.height * 0.80] {
+                ctx.setFillColor(CGColor(red: 0.5, green: 0.30, blue: 0.90, alpha: 1))
+                ctx.fill(CGRect(x: 0, y: y, width: size.width, height: 3))
+                ctx.setFillColor(CGColor(red: 0.5, green: 0.70, blue: 0.90, alpha: 1))
+                ctx.fill(CGRect(x: 0, y: y + 3, width: size.width, height: 3))
+            }
+        }
+    }
+
+    /// Deep photovoltaic navy-blue solar cells with fine silver busbars (Dragon 2 trunk).
+    private static func makeSolarArrayTextures() -> (NSImage, NSImage) {
+        let w = 512
+        let h = 512
+        let diff = drawImage(width: w, height: h) { ctx, size in
+            ctx.setFillColor(CGColor(red: 0.04, green: 0.10, blue: 0.24, alpha: 1))
+            ctx.fill(CGRect(origin: .zero, size: size))
+            let cw: CGFloat = 32
+            let ch: CGFloat = 24
+            for row in 0..<Int(size.height / ch) {
+                for col in 0..<Int(size.width / cw) {
+                    let shade = CGFloat(((row * 17 ^ col * 31) & 7)) * 0.008
+                    ctx.setFillColor(CGColor(red: 0.04 + shade, green: 0.11 + shade * 1.4, blue: 0.27 + shade * 2.2, alpha: 1))
+                    ctx.fill(CGRect(x: CGFloat(col) * cw + 1.5, y: CGFloat(row) * ch + 1.5, width: cw - 3, height: ch - 3))
+                }
+            }
+            ctx.setStrokeColor(CGColor(red: 0.55, green: 0.68, blue: 0.88, alpha: 0.52))
+            ctx.setLineWidth(1.2)
+            for x in stride(from: CGFloat(0), through: size.width, by: cw) {
+                ctx.move(to: CGPoint(x: x, y: 0)); ctx.addLine(to: CGPoint(x: x, y: size.height))
+            }
+            ctx.setStrokeColor(CGColor(red: 0.35, green: 0.50, blue: 0.72, alpha: 0.42))
+            ctx.setLineWidth(0.9)
+            for y in stride(from: CGFloat(0), through: size.height, by: ch) {
+                ctx.move(to: CGPoint(x: 0, y: y)); ctx.addLine(to: CGPoint(x: size.width, y: y))
+            }
+            ctx.strokePath()
+        }
+        let norm = drawImage(width: w, height: h) { ctx, size in
+            ctx.setFillColor(CGColor(red: 0.5, green: 0.5, blue: 1.0, alpha: 1))
+            ctx.fill(CGRect(origin: .zero, size: size))
+            ctx.setStrokeColor(CGColor(red: 0.36, green: 0.36, blue: 0.88, alpha: 1))
+            ctx.setLineWidth(2.0)
+            for x in stride(from: CGFloat(0), through: size.width, by: 32) {
+                ctx.move(to: CGPoint(x: x, y: 0)); ctx.addLine(to: CGPoint(x: x, y: size.height))
+            }
+            for y in stride(from: CGFloat(0), through: size.height, by: 24) {
+                ctx.move(to: CGPoint(x: 0, y: y)); ctx.addLine(to: CGPoint(x: size.width, y: y))
+            }
+            ctx.strokePath()
+        }
+        return (diff, norm)
+    }
+
+    /// Calibrated satin light-gray thermal radiator side of Dragon 2 trunk (never clips white).
+    private static func makeRadiatorTexture() -> NSImage {
+        drawImage(width: 256, height: 256) { ctx, size in
+            ctx.setFillColor(CGColor(red: 0.72, green: 0.75, blue: 0.79, alpha: 1))
+            ctx.fill(CGRect(origin: .zero, size: size))
+            ctx.setStrokeColor(CGColor(red: 0.46, green: 0.50, blue: 0.56, alpha: 0.45))
+            ctx.setLineWidth(1.5)
+            for x in stride(from: CGFloat(0), through: size.width, by: 32) {
+                ctx.move(to: CGPoint(x: x, y: 0)); ctx.addLine(to: CGPoint(x: x, y: size.height))
+            }
+            for y in stride(from: CGFloat(0), through: size.height, by: 64) {
+                ctx.move(to: CGPoint(x: 0, y: y)); ctx.addLine(to: CGPoint(x: size.width, y: y))
+            }
+            ctx.strokePath()
+        }
+    }
+
+    private static func makeFoilCrinkleNormal() -> NSImage {
+        drawImage(width: 128, height: 128) { ctx, size in
+            ctx.setFillColor(CGColor(red: 0.5, green: 0.5, blue: 1.0, alpha: 1))
+            ctx.fill(CGRect(origin: .zero, size: size))
+            let step: CGFloat = 16
+            for row in 0..<8 {
+                for col in 0..<8 {
+                    let h1 = CGFloat(((row * 73 ^ col * 137) & 31)) / 31.0
+                    let h2 = CGFloat(((row * 31 ^ col * 97) & 31)) / 31.0
+                    ctx.setFillColor(CGColor(red: 0.25 + h1 * 0.5, green: 0.25 + h2 * 0.5, blue: 0.85, alpha: 1))
+                    ctx.fill(CGRect(x: CGFloat(col) * step, y: CGFloat(row) * step, width: step, height: step))
                 }
             }
         }
     }
 
-    private static func makeSolarPanelTexture() -> NSImage {
-        drawImage(width: 256, height: 256) { ctx, size in
-            ctx.setFillColor(CGColor(red: 0.07, green: 0.15, blue: 0.32, alpha: 1))
-            ctx.fill(CGRect(origin: .zero, size: size))
-            // White thermal radiator half + blue solar array half (accurate to Dragon 2 trunk)
-            ctx.setFillColor(CGColor(red: 0.91, green: 0.92, blue: 0.95, alpha: 1))
-            ctx.fill(CGRect(x: size.width * 0.52, y: 0, width: size.width * 0.48, height: size.height))
-            ctx.setStrokeColor(CGColor(red: 0.45, green: 0.65, blue: 0.92, alpha: 0.48))
-            ctx.setLineWidth(1.0)
-            for x in stride(from: CGFloat(0), through: size.width * 0.52, by: 16) {
-                ctx.move(to: CGPoint(x: x, y: 0)); ctx.addLine(to: CGPoint(x: x, y: size.height))
+    /// Sleek radial dark brushed-graphite studio turntable disc texture.
+    private static func makeTurntableTexture() -> NSImage {
+        drawImage(width: 512, height: 512) { ctx, size in
+            let center = CGPoint(x: size.width * 0.5, y: size.height * 0.5)
+            let cs = CGColorSpaceCreateDeviceRGB()
+            let colors: [CGColor] = [
+                CGColor(red: 0.14, green: 0.16, blue: 0.21, alpha: 0.95),
+                CGColor(red: 0.09, green: 0.11, blue: 0.15, alpha: 0.82),
+                CGColor(red: 0.05, green: 0.06, blue: 0.08, alpha: 0.0)
+            ]
+            if let g = CGGradient(colorsSpace: cs, colors: colors as CFArray, locations: [0, 0.58, 1.0]) {
+                ctx.drawRadialGradient(g, startCenter: center, startRadius: 8, endCenter: center, endRadius: size.width * 0.5, options: [])
             }
-            for y in stride(from: CGFloat(0), through: size.height, by: 12) {
-                ctx.move(to: CGPoint(x: 0, y: y)); ctx.addLine(to: CGPoint(x: size.width * 0.52, y: y))
+            // Concentric technical reference rings
+            ctx.setStrokeColor(CGColor(red: 0.58, green: 0.70, blue: 0.90, alpha: 0.22))
+            ctx.setLineWidth(1.2)
+            for rad in [72, 138, 198] as [CGFloat] {
+                ctx.strokeEllipse(in: CGRect(x: center.x - rad, y: center.y - rad, width: rad * 2, height: rad * 2))
+            }
+            // Radial degree tick marks
+            ctx.setStrokeColor(CGColor(red: 0.62, green: 0.74, blue: 0.92, alpha: 0.18))
+            ctx.setLineWidth(1.0)
+            for k in 0..<24 {
+                let a = CGFloat(k) * (.pi / 12.0)
+                let inner: CGFloat = (k % 6 == 0) ? 174 : 188
+                ctx.move(to: CGPoint(x: center.x + cos(a) * inner, y: center.y + sin(a) * inner))
+                ctx.addLine(to: CGPoint(x: center.x + cos(a) * 198, y: center.y + sin(a) * 198))
             }
             ctx.strokePath()
         }
@@ -547,7 +866,31 @@ struct SubPartMotion {
     }
 }
 
+enum CalloutSide: Int {
+    case left = -1
+    case right = 1
+}
+
 final class RocketPartRig {
+    private static let rimFragmentModifier = """
+    #pragma arguments
+    float uRimStrength;
+    float uSelectAmount;
+    float uHoverAmount;
+    float uDimAmount;
+    #pragma body
+    float3 N = normalize(_surface.normal);
+    float3 V = normalize(_surface.view);
+    float ndotv = clamp(abs(dot(N, V)), 0.0, 1.0);
+    float rim = pow(1.0 - ndotv, 2.75);
+    float selEdge = pow(1.0 - ndotv, 1.85);
+    float a = _output.color.a;
+    float3 studioRim = float3(0.56, 0.72, 0.96) * (rim * uRimStrength);
+    float3 selGlow = float3(0.30, 0.66, 1.0) * (selEdge * 0.78 + 0.08) * uSelectAmount;
+    float3 hovGlow = float3(0.62, 0.84, 1.0) * (selEdge * 0.42 + 0.04) * uHoverAmount;
+    _output.color.rgb = _output.color.rgb * mix(1.0, 0.56, uDimAmount) + (studioRim + selGlow + hovGlow) * a;
+    """
+
     let id: String
     let label: String
     let rootNode: SCNNode
@@ -561,8 +904,11 @@ final class RocketPartRig {
     let isolatedEuler: SIMD3<Float>
     let arcOffset: SIMD3<Float>
     let labelOffsetY: Float
+    let calloutAnchorOffset: SIMD3<Float>
+    let calloutSide: CalloutSide
+    let focusDistance: Float
     let subParts: [SubPartMotion]
-    let highlightMaterials: [(material: SCNMaterial, baseEmission: Any?)]
+    let highlightMaterials: [SCNMaterial]
 
     init(
         id: String,
@@ -578,6 +924,9 @@ final class RocketPartRig {
         isolatedEuler: SIMD3<Float>? = nil,
         arcOffset: SIMD3<Float> = .zero,
         labelOffsetY: Float = -0.95,
+        calloutAnchorOffset: SIMD3<Float> = .zero,
+        calloutSide: CalloutSide = .right,
+        focusDistance: Float = 6.5,
         subParts: [SubPartMotion] = []
     ) {
         self.id = id
@@ -593,10 +942,13 @@ final class RocketPartRig {
         self.isolatedEuler = isolatedEuler ?? explodedEuler
         self.arcOffset = arcOffset
         self.labelOffsetY = labelOffsetY
+        self.calloutAnchorOffset = calloutAnchorOffset
+        self.calloutSide = calloutSide
+        self.focusDistance = focusDistance
         self.subParts = subParts
 
-        // Tag entire subtree with partID and clone materials so selection/hover highlighting is isolated per part
-        var cloned: [(material: SCNMaterial, baseEmission: Any?)] = []
+        // Tag entire subtree with partID and clone materials with Fresnel rim/selection Metal shader modifier
+        var cloned: [SCNMaterial] = []
         Self.tagAndCloneMaterials(node: rootNode, partID: id, collector: &cloned)
         self.highlightMaterials = cloned
     }
@@ -604,13 +956,18 @@ final class RocketPartRig {
     private static func tagAndCloneMaterials(
         node: SCNNode,
         partID: String,
-        collector: inout [(material: SCNMaterial, baseEmission: Any?)]
+        collector: inout [SCNMaterial]
     ) {
         node.name = "part:\(partID)"
         if let geom = node.geometry, !geom.materials.isEmpty {
             let copies = geom.materials.map { mat -> SCNMaterial in
                 let c = mat.copy() as! SCNMaterial
-                collector.append((material: c, baseEmission: c.emission.contents))
+                c.shaderModifiers = [.fragment: rimFragmentModifier]
+                c.setValue(NSNumber(value: Float(0.18)), forKey: "uRimStrength")
+                c.setValue(NSNumber(value: Float(0.0)), forKey: "uSelectAmount")
+                c.setValue(NSNumber(value: Float(0.0)), forKey: "uHoverAmount")
+                c.setValue(NSNumber(value: Float(0.0)), forKey: "uDimAmount")
+                collector.append(c)
                 return c
             }
             geom.materials = copies
@@ -620,17 +977,16 @@ final class RocketPartRig {
         }
     }
 
-    func applyVisualState(isSelected: Bool, isHovered: Bool) {
-        let overrideTint: NSColor?
-        if isSelected {
-            overrideTint = NSColor(calibratedRed: 0.16, green: 0.34, blue: 0.62, alpha: 1)
-        } else if isHovered {
-            overrideTint = NSColor(calibratedRed: 0.10, green: 0.16, blue: 0.28, alpha: 1)
-        } else {
-            overrideTint = nil
-        }
-        for entry in highlightMaterials {
-            entry.material.emission.contents = overrideTint ?? entry.baseEmission ?? NSColor.black
+    func applyVisualState(isSelected: Bool, isHovered: Bool, dimAmount: Float = 0.0) {
+        let sel: Float = isSelected ? 1.0 : 0.0
+        let hov: Float = (!isSelected && isHovered) ? 1.0 : 0.0
+        let dim: Float = (isSelected || isHovered) ? 0.0 : dimAmount
+        let rim: Float = isSelected ? 0.34 : 0.18
+        for mat in highlightMaterials {
+            mat.setValue(NSNumber(value: rim), forKey: "uRimStrength")
+            mat.setValue(NSNumber(value: sel), forKey: "uSelectAmount")
+            mat.setValue(NSNumber(value: hov), forKey: "uHoverAmount")
+            mat.setValue(NSNumber(value: dim), forKey: "uDimAmount")
         }
     }
 }
@@ -638,6 +994,7 @@ final class RocketPartRig {
 struct BuiltRocketScene {
     let scene: SCNScene
     let parts: [RocketPartRig]
+    let stageFloorNode: SCNNode?
     let assembledCameraDist: Float
     let explodedCameraDist: Float
     let isolatedCameraDist: Float
@@ -661,51 +1018,85 @@ enum SpaceXRocketSceneBuilder {
         let assembledDist: Float
         let explodedDist: Float
         let isolatedDist: Float
+        let defaultYaw: Float
+        let floorRadius: Float
 
         switch rocket.id {
         case .starship:
             parts = buildStarshipParts(hotspots: rocket.hotspots)
-            assembledDist = 17.6
-            explodedDist = 16.8
+            assembledDist = 18.2
+            explodedDist = 17.0
             isolatedDist = 5.4
+            defaultYaw = -0.82
+            floorRadius = 2.6
         case .starshipMars:
             parts = buildStarshipMarsParts(hotspots: rocket.hotspots)
-            assembledDist = 13.8
-            explodedDist = 15.0
+            assembledDist = 14.0
+            explodedDist = 15.2
             isolatedDist = 5.2
+            defaultYaw = -0.92
+            floorRadius = 2.8
         case .falcon9:
             parts = buildFalcon9Parts(hotspots: rocket.hotspots)
-            assembledDist = 16.8
-            explodedDist = 14.8
+            assembledDist = 17.2
+            explodedDist = 15.0
             isolatedDist = 5.2
+            defaultYaw = -0.34
+            floorRadius = 2.2
         case .falconHeavy:
             parts = buildFalconHeavyParts(hotspots: rocket.hotspots)
-            assembledDist = 17.2
-            explodedDist = 15.2
+            assembledDist = 17.4
+            explodedDist = 15.4
             isolatedDist = 5.6
+            defaultYaw = -0.32
+            floorRadius = 2.8
         case .dragon2:
             parts = buildDragon2Parts(hotspots: rocket.hotspots)
-            assembledDist = 11.2
+            assembledDist = 10.6
             explodedDist = 12.2
             isolatedDist = 4.8
+            defaultYaw = -0.36
+            floorRadius = 2.8
         case .falcon1:
             parts = buildFalcon1Parts(hotspots: rocket.hotspots)
-            assembledDist = 15.0
-            explodedDist = 12.4
+            assembledDist = 15.4
+            explodedDist = 12.6
             isolatedDist = 4.8
+            defaultYaw = -0.34
+            floorRadius = 2.0
         }
 
         for part in parts {
+            part.rootNode.position = SCNVector3(part.assembledPos.x, part.assembledPos.y, part.assembledPos.z)
+            part.rootNode.eulerAngles = SCNVector3(part.assembledEuler.x, part.assembledEuler.y, part.assembledEuler.z)
+            part.rootNode.scale = SCNVector3(part.assembledScale, part.assembledScale, part.assembledScale)
+            for sub in part.subParts {
+                sub.node.position = SCNVector3(sub.assembledPos.x, sub.assembledPos.y, sub.assembledPos.z)
+                sub.node.eulerAngles = SCNVector3(sub.assembledEuler.x, sub.assembledEuler.y, sub.assembledEuler.z)
+                sub.node.scale = SCNVector3(sub.assembledScale, sub.assembledScale, sub.assembledScale)
+            }
             vehicleRoot.addChildNode(part.rootNode)
         }
+
+        // Subtle turntable disc & soft contact shadow plane flush beneath the assembled vehicle
+        let (vMin, _) = vehicleRoot.boundingBox
+        let mats = SpaceXMaterialLibrary.shared
+        let floorPlane = SCNPlane(width: CGFloat(floorRadius * 2.2), height: CGFloat(floorRadius * 2.2))
+        floorPlane.materials = [mats.turntableDisc]
+        let stageFloorNode = SCNNode(geometry: floorPlane)
+        stageFloorNode.eulerAngles = SCNVector3(-Float.pi * 0.5, 0, 0)
+        stageFloorNode.position = SCNVector3(0, Float(vMin.y) - 0.015, 0)
+        stageFloorNode.castsShadow = false
+        scene.rootNode.addChildNode(stageFloorNode)
 
         return BuiltRocketScene(
             scene: scene,
             parts: parts,
+            stageFloorNode: stageFloorNode,
             assembledCameraDist: assembledDist,
             explodedCameraDist: explodedDist,
             isolatedCameraDist: isolatedDist,
-            defaultYaw: -0.34,
+            defaultYaw: defaultYaw,
             defaultPitch: 0.14
         )
     }
@@ -781,13 +1172,24 @@ enum SpaceXRocketSceneBuilder {
         let mats = SpaceXMaterialLibrary.shared
         scene.background.contents = NSColor.clear
         scene.lightingEnvironment.contents = mats.studioEnvironment
-        scene.lightingEnvironment.intensity = 1.15
+        scene.lightingEnvironment.intensity = 0.68
 
-        func addDirectional(intensity: CGFloat, color: NSColor, pos: SIMD3<Float>) {
+        func addDirectional(intensity: CGFloat, color: NSColor, pos: SIMD3<Float>, castsShadow: Bool = false) {
             let light = SCNLight()
             light.type = .directional
             light.intensity = intensity
             light.color = color
+            if castsShadow {
+                light.castsShadow = true
+                light.shadowMode = .forward
+                light.shadowMapSize = CGSize(width: 2048, height: 2048)
+                light.shadowRadius = 4.0
+                light.shadowSampleCount = 16
+                light.shadowColor = NSColor(calibratedWhite: 0, alpha: 0.42)
+                light.orthographicScale = 6.5
+                light.zNear = 1.0
+                light.zFar = 40.0
+            }
             let node = SCNNode()
             node.light = light
             node.position = SCNVector3(pos.x, pos.y, pos.z)
@@ -795,16 +1197,16 @@ enum SpaceXRocketSceneBuilder {
             scene.rootNode.addChildNode(node)
         }
 
-        // Studio 3-point + under-bounce rig (balanced so satin white & dark ceramics both show crisp 3D form)
-        addDirectional(intensity: 960, color: NSColor(calibratedRed: 1.0, green: 0.99, blue: 0.97, alpha: 1), pos: SIMD3(7, 10, 11))
-        addDirectional(intensity: 500, color: NSColor(calibratedRed: 0.85, green: 0.91, blue: 1.0, alpha: 1), pos: SIMD3(-9, 4, 7))
-        addDirectional(intensity: 880, color: NSColor(calibratedRed: 0.88, green: 0.94, blue: 1.0, alpha: 1), pos: SIMD3(-3, 7, -11))
-        addDirectional(intensity: 340, color: NSColor(calibratedRed: 0.65, green: 0.78, blue: 0.96, alpha: 1), pos: SIMD3(0, -8, 7))
+        // Calibrated 3-point + soft bounce rig (preserves satin white shading AND separates black ceramics/carbon)
+        addDirectional(intensity: 760, color: NSColor(calibratedRed: 1.0, green: 0.98, blue: 0.95, alpha: 1), pos: SIMD3(8, 11, 10), castsShadow: true)
+        addDirectional(intensity: 260, color: NSColor(calibratedRed: 0.78, green: 0.86, blue: 1.0, alpha: 1), pos: SIMD3(-9, 3, 6))
+        addDirectional(intensity: 520, color: NSColor(calibratedRed: 0.84, green: 0.92, blue: 1.0, alpha: 1), pos: SIMD3(-4, 7, -11))
+        addDirectional(intensity: 140, color: NSColor(calibratedRed: 0.62, green: 0.72, blue: 0.88, alpha: 1), pos: SIMD3(0, -8, 5))
 
         let ambient = SCNLight()
         ambient.type = .ambient
-        ambient.intensity = 180
-        ambient.color = NSColor(calibratedRed: 0.75, green: 0.82, blue: 0.92, alpha: 1)
+        ambient.intensity = 75
+        ambient.color = NSColor(calibratedRed: 0.72, green: 0.80, blue: 0.92, alpha: 1)
         let ambNode = SCNNode()
         ambNode.light = ambient
         scene.rootNode.addChildNode(ambNode)
@@ -826,14 +1228,17 @@ enum SpaceXRocketSceneBuilder {
         let colX: [Float] = [-3.35, 0.0, 3.35]
         let rowY: [Float] = [2.75, 0.0, -2.75]
 
-        // 1. Nose & Payload (ogive stainless steel nosecone, height 1.50, y = +3.10 .. +4.60)
+        // 1. Nose & Payload (ogive stainless steel nosecone + windward ceramic nose tiles)
         let noseRoot = SCNNode()
         let noseMesh = makeOgiveGeometry(radius: r, height: 1.50, segments: 24, radialSegments: 40, material: mats.stainlessSteel)
         let noseNode = SCNNode(geometry: noseMesh)
         noseNode.position = SCNVector3(0, -0.75, 0)
         noseRoot.addChildNode(noseNode)
+        let noseTps = SCNNode(geometry: makeOgiveShellGeometry(radius: r + 0.012, height: 1.48, startAngle: 0.04 * .pi, endAngle: 0.96 * .pi, segments: 20, radialSegments: 24, material: mats.heatShieldTiles))
+        noseTps.position = SCNVector3(0, -0.74, 0)
+        noseRoot.addChildNode(noseTps)
         // Subtle payload bay door seam collar + header tip cap
-        let noseCollar = SCNNode(geometry: makeRingGeometry(radius: r * 1.006, tube: 0.012, material: mats.stainlessBrushedDark))
+        let noseCollar = SCNNode(geometry: makeRingGeometry(radius: r * 1.008, tube: 0.012, material: mats.stainlessBrushedDark))
         noseCollar.position = SCNVector3(0, -0.72, 0)
         noseRoot.addChildNode(noseCollar)
 
@@ -845,7 +1250,10 @@ enum SpaceXRocketSceneBuilder {
             explodedScale: 1.32,
             isolatedScale: 2.05,
             arcOffset: SIMD3(-0.6, 0.9, 0.4),
-            labelOffsetY: -1.08
+            labelOffsetY: -1.08,
+            calloutAnchorOffset: SIMD3(-0.22, -0.05, 0.0),
+            calloutSide: .left,
+            focusDistance: 5.8
         )
 
         // 2. Body Flaps (2 forward + 2 aft beveled flaps with dark TPS leading edges)
@@ -874,6 +1282,9 @@ enum SpaceXRocketSceneBuilder {
             isolatedScale: 1.72,
             arcOffset: SIMD3(0, 0.7, 0.7),
             labelOffsetY: -1.08,
+            calloutAnchorOffset: SIMD3(0.54, 1.15, 0.0),
+            calloutSide: .right,
+            focusDistance: 7.4,
             subParts: flapsSub
         )
 
@@ -920,6 +1331,9 @@ enum SpaceXRocketSceneBuilder {
             isolatedScale: 1.75,
             arcOffset: SIMD3(0.9, 0.5, 0.8),
             labelOffsetY: -1.08,
+            calloutAnchorOffset: SIMD3(0.0, 0.15, r + 0.02),
+            calloutSide: .right,
+            focusDistance: 6.4,
             subParts: tpsSub
         )
 
@@ -957,6 +1371,9 @@ enum SpaceXRocketSceneBuilder {
             isolatedScale: 1.50,
             arcOffset: SIMD3(-1.0, 0.1, 0.3),
             labelOffsetY: -1.16,
+            calloutAnchorOffset: SIMD3(-r, -0.1, 0.0),
+            calloutSide: .left,
+            focusDistance: 6.6,
             subParts: shipTankSub
         )
 
@@ -991,30 +1408,36 @@ enum SpaceXRocketSceneBuilder {
         }
         let shipEngRig = RocketPartRig(
             id: "ss-shipeng", label: label("ss-shipeng", in: hotspots), rootNode: shipEngRoot,
-            assembledPos: SIMD3(0, 0.80, 0),
+            assembledPos: SIMD3(0, 0.90, 0),
             explodedPos: SIMD3(colX[1], rowY[1], 0.15),
             explodedEuler: SIMD3(0.22, 0.0, 0),
             explodedScale: 1.78,
             isolatedScale: 2.75,
             arcOffset: SIMD3(0, -0.2, 0.9),
             labelOffsetY: -0.62,
+            calloutAnchorOffset: SIMD3(-0.24, 0.0, 0.0),
+            calloutSide: .left,
+            focusDistance: 4.5,
             subParts: shipEngSub
         )
 
-        // 6. Hot-Stage Ring (iconic vented stainless diagonal-truss interstage)
-        let hsRoot = makeHotStageRingNode(radius: r * 1.01, height: 0.34, strutPairs: 14)
+        // 6. Hot-Stage Ring (flush between Super Heavy y=+0.42 and Ship y=+0.86 -> height 0.44)
+        let hsRoot = makeHotStageRingNode(radius: r * 1.01, height: 0.44, strutPairs: 14)
         let hsRig = RocketPartRig(
             id: "ss-hotstage", label: label("ss-hotstage", in: hotspots), rootNode: hsRoot,
-            assembledPos: SIMD3(0, 0.62, 0),
+            assembledPos: SIMD3(0, 0.64, 0),
             explodedPos: SIMD3(colX[2], rowY[1], 0.12),
             explodedEuler: SIMD3(0.36, 0.22, 0),
             explodedScale: 2.08,
             isolatedScale: 3.15,
             arcOffset: SIMD3(0.9, 0.0, 0.7),
-            labelOffsetY: -0.54
+            labelOffsetY: -0.54,
+            calloutAnchorOffset: SIMD3(r, 0.0, 0.0),
+            calloutSide: .right,
+            focusDistance: 4.4
         )
 
-        // 7. Grid Fins (4 real perforated titanium/steel waffle grid fins)
+        // 7. Grid Fins & Catch Pins (4 real perforated steel waffle grid fins + twin Mechazilla catch lugs)
         let finsRoot = SCNNode()
         var finsSub: [SubPartMotion] = []
         let finAngles: [Float] = [Float.pi * 0.25, Float.pi * 0.75, Float.pi * 1.25, Float.pi * 1.75]
@@ -1037,15 +1460,25 @@ enum SpaceXRocketSceneBuilder {
                 explodedScale: 1.25
             ))
         }
+        for s in [-1.0, 1.0] as [Float] {
+            let lug = SCNNode(geometry: SCNCylinder(radius: 0.042, height: 0.11))
+            lug.geometry?.materials = [mats.stainlessBrushedDark]
+            lug.eulerAngles = SCNVector3(0, 0, Float.pi * 0.5)
+            lug.position = SCNVector3(s * (r + 0.055), -0.18, 0)
+            finsRoot.addChildNode(lug)
+        }
         let finsRig = RocketPartRig(
             id: "ss-fins", label: label("ss-fins", in: hotspots), rootNode: finsRoot,
-            assembledPos: SIMD3(0, 0.22, 0),
+            assembledPos: SIMD3(0, 0.20, 0),
             explodedPos: SIMD3(colX[0], rowY[2] + 0.06, 0.15),
             explodedEuler: SIMD3(0.08, 0.08, 0),
             explodedScale: 1.56,
             isolatedScale: 2.45,
             arcOffset: SIMD3(-0.9, -0.4, 0.8),
             labelOffsetY: -0.68,
+            calloutAnchorOffset: SIMD3(0.45, 0.0, 0.0),
+            calloutSide: .right,
+            focusDistance: 4.8,
             subParts: finsSub
         )
 
@@ -1086,6 +1519,9 @@ enum SpaceXRocketSceneBuilder {
             isolatedScale: 1.38,
             arcOffset: SIMD3(0, -0.5, 0.4),
             labelOffsetY: -1.35,
+            calloutAnchorOffset: SIMD3(-r, -0.2, 0.0),
+            calloutSide: .left,
+            focusDistance: 9.8,
             subParts: boosterSub
         )
 
@@ -1101,7 +1537,10 @@ enum SpaceXRocketSceneBuilder {
             isolatedScale: 3.70,
             isolatedEuler: SIMD3(-1.18, 0.22, 0),
             arcOffset: SIMD3(0.9, -0.8, 0.9),
-            labelOffsetY: -0.46
+            labelOffsetY: -0.46,
+            calloutAnchorOffset: SIMD3(r * 0.85, -0.02, 0.0),
+            calloutSide: .right,
+            focusDistance: 4.5
         )
 
         return [noseRig, flapsRig, tpsRig, shipTankRig, shipEngRig, hsRig, finsRig, boosterRig, bEngRig]
@@ -1116,13 +1555,16 @@ enum SpaceXRocketSceneBuilder {
         let colX: [Float] = [-3.15, 0.0, 3.15]
         let rowY: [Float] = [1.85, -1.75]
 
-        // 1. Habitation Deck (stainless ogive + panoramic crew observation windows)
+        // 1. Habitation Deck (stainless ogive + leeward +Z panoramic windows + windward -Z ceramic nose TPS)
         let habRoot = SCNNode()
         let noseNode = SCNNode(geometry: makeOgiveGeometry(radius: r, height: 2.25, segments: 24, radialSegments: 40, material: mats.stainlessSteel))
         noseNode.position = SCNVector3(0, -1.125, 0)
         habRoot.addChildNode(noseNode)
+        let habTps = SCNNode(geometry: makeOgiveShellGeometry(radius: r + 0.016, height: 2.24, startAngle: -0.96 * .pi, endAngle: -0.04 * .pi, segments: 20, radialSegments: 24, material: mats.heatShieldTiles))
+        habTps.position = SCNVector3(0, -1.12, 0)
+        habRoot.addChildNode(habTps)
 
-        // Panoramic arched observation window array on leeward front (+Z)
+        // Panoramic arched observation window array with dark metallic frames on leeward front (+Z)
         for rowIdx in 0..<2 {
             let yPos: Float = rowIdx == 0 ? -0.18 : -0.44
             let localR = r * (rowIdx == 0 ? 0.78 : 0.90)
@@ -1130,22 +1572,28 @@ enum SpaceXRocketSceneBuilder {
             for k in 0..<count {
                 let frac = Float(k) / Float(max(1, count - 1)) - 0.5
                 let a = frac * 0.85
-                let win = SCNNode(geometry: SCNBox(width: 0.085, height: 0.14, length: 0.03, chamferRadius: 0.01))
+                let frame = SCNNode(geometry: SCNBox(width: 0.105, height: 0.16, length: 0.025, chamferRadius: 0.012))
+                frame.geometry?.materials = [mats.stainlessBrushedDark]
+                let win = SCNNode(geometry: SCNBox(width: 0.082, height: 0.132, length: 0.032, chamferRadius: 0.01))
                 win.geometry?.materials = [mats.cabinWindow]
-                win.position = SCNVector3(sin(a) * localR, yPos, cos(a) * localR)
-                win.eulerAngles = SCNVector3(rowIdx == 0 ? -0.24 : -0.14, a, 0)
-                habRoot.addChildNode(win)
+                frame.addChildNode(win)
+                frame.position = SCNVector3(sin(a) * localR, yPos, cos(a) * localR)
+                frame.eulerAngles = SCNVector3(rowIdx == 0 ? -0.24 : -0.14, a, 0)
+                habRoot.addChildNode(frame)
             }
         }
         let habRig = RocketPartRig(
             id: "sm-cab", label: label("sm-cab", in: hotspots), rootNode: habRoot,
-            assembledPos: SIMD3(0, 2.38, 0),
+            assembledPos: SIMD3(0, 2.375, 0),
             explodedPos: SIMD3(colX[0], rowY[0], 0.1),
             explodedEuler: SIMD3(0.08, -0.24, 0),
             explodedScale: 0.95,
             isolatedScale: 1.50,
             arcOffset: SIMD3(-0.7, 0.7, 0.5),
-            labelOffsetY: -1.32
+            labelOffsetY: -1.32,
+            calloutAnchorOffset: SIMD3(0.28, -0.22, 0.35),
+            calloutSide: .right,
+            focusDistance: 6.2
         )
 
         // 2. Body Flaps (2 forward + 2 aft)
@@ -1169,21 +1617,24 @@ enum SpaceXRocketSceneBuilder {
             isolatedScale: 1.32,
             arcOffset: SIMD3(0, 0.6, 0.8),
             labelOffsetY: -1.45,
+            calloutAnchorOffset: SIMD3(-0.78, 1.80, 0.0),
+            calloutSide: .left,
+            focusDistance: 8.6,
             subParts: flapsSub
         )
 
-        // 3. Heat Shield (4 curved hex-tile ceramic panels)
+        // 3. Heat Shield (4 curved hex-tile ceramic panels on windward -Z belly, opposite leeward windows)
         let tpsRoot = SCNNode()
         var tpsSub: [SubPartMotion] = []
-        let angles: [(Float, Float)] = [(-Float.pi * 0.45, 0), (0, Float.pi * 0.45)]
+        let angles: [(Float, Float)] = [(-Float.pi * 0.48, 0), (0, Float.pi * 0.48)]
         let ys: [Float] = [0.78, -0.78]
         let exXY: [(Float, Float)] = [(-0.56, 0.56), (0.56, 0.56), (-0.56, -0.56), (0.56, -0.56)]
         for row in 0..<2 {
             for col in 0..<2 {
                 let idx = row * 2 + col
                 let shell = SCNNode(geometry: makeCurvedShellGeometry(
-                    radius: r + 0.028, height: 1.44,
-                    startAngle: angles[col].0 + Float.pi * 0.5, endAngle: angles[col].1 + Float.pi * 0.5,
+                    radius: r + 0.024, height: 1.60,
+                    startAngle: angles[col].0 - Float.pi * 0.5, endAngle: angles[col].1 - Float.pi * 0.5,
                     radialSegments: 16, material: mats.heatShieldTiles
                 ))
                 tpsRoot.addChildNode(shell)
@@ -1206,13 +1657,24 @@ enum SpaceXRocketSceneBuilder {
             isolatedScale: 1.50,
             arcOffset: SIMD3(0.9, 0.4, 0.8),
             labelOffsetY: -1.32,
+            calloutAnchorOffset: SIMD3(-0.20, 0.35, -(r + 0.02)),
+            calloutSide: .left,
+            focusDistance: 7.4,
             subParts: tpsSub
         )
 
-        // 4. Methalox Tanks (split stainless barrels + ISRU quick-disconnect manifold)
+        // 4. Methalox Tanks (split stainless barrels + ISRU quick-disconnect manifold on leeward lower flank)
         let tankRoot = SCNNode()
         let topTank = makeRingedBarrelNode(radius: r, height: 1.60, rings: 3, material: mats.stainlessSteel)
         let botTank = makeRingedBarrelNode(radius: r, height: 1.60, rings: 3, material: mats.stainlessSteel)
+        let isruPanel = SCNNode(geometry: SCNBox(width: 0.22, height: 0.34, length: 0.055, chamferRadius: 0.015))
+        isruPanel.geometry?.materials = [mats.carbonComposite]
+        isruPanel.position = SCNVector3(0, -0.32, r + 0.015)
+        let qdPort = SCNNode(geometry: SCNCylinder(radius: 0.032, height: 0.06))
+        qdPort.geometry?.materials = [mats.dockingAccent]
+        qdPort.eulerAngles = SCNVector3(Float.pi * 0.5, 0, 0)
+        qdPort.position = SCNVector3(0, -0.32, r + 0.042)
+        botTank.addChildNode(isruPanel); botTank.addChildNode(qdPort)
         let dome = SCNNode(geometry: SCNSphere(radius: CGFloat(r * 0.94)))
         dome.geometry?.materials = [mats.stainlessBrushedDark]
         dome.scale = SCNVector3(1, 0.46, 1)
@@ -1232,6 +1694,9 @@ enum SpaceXRocketSceneBuilder {
             isolatedScale: 1.38,
             arcOffset: SIMD3(-0.8, -0.4, 0.4),
             labelOffsetY: -1.20,
+            calloutAnchorOffset: SIMD3(r, -0.1, 0.08),
+            calloutSide: .right,
+            focusDistance: 7.4,
             subParts: tankSub
         )
 
@@ -1252,13 +1717,16 @@ enum SpaceXRocketSceneBuilder {
         }
         let legsRig = RocketPartRig(
             id: "sm-leg", label: label("sm-leg", in: hotspots), rootNode: legsRoot,
-            assembledPos: SIMD3(0, -2.05, 0),
+            assembledPos: SIMD3(0, -2.02, 0),
             explodedPos: SIMD3(colX[1], rowY[1], 0.12),
             explodedEuler: SIMD3(0.28, 0.25, 0),
             explodedScale: 0.92,
             isolatedScale: 1.48,
             arcOffset: SIMD3(0, -0.6, 0.7),
             labelOffsetY: -1.15,
+            calloutAnchorOffset: SIMD3(-(r + 0.12), -0.1, 0.0),
+            calloutSide: .left,
+            focusDistance: 5.8,
             subParts: legsSub
         )
 
@@ -1285,13 +1753,16 @@ enum SpaceXRocketSceneBuilder {
         }
         let engRig = RocketPartRig(
             id: "sm-eng", label: label("sm-eng", in: hotspots), rootNode: engRoot,
-            assembledPos: SIMD3(0, -2.35, 0),
+            assembledPos: SIMD3(0, -2.18, 0),
             explodedPos: SIMD3(colX[2], rowY[1], 0.18),
             explodedEuler: SIMD3(-1.18, 0.12, 0),
             explodedScale: 1.48,
             isolatedScale: 2.30,
             arcOffset: SIMD3(0.8, -0.7, 0.8),
             labelOffsetY: -0.75,
+            calloutAnchorOffset: SIMD3(0.32, -0.1, 0.0),
+            calloutSide: .right,
+            focusDistance: 5.0,
             subParts: engSub
         )
 
@@ -1314,25 +1785,27 @@ enum SpaceXRocketSceneBuilder {
         let rightHalf = SCNNode(geometry: makeFairingHalfGeometry(coreR: coreR, maxR: fairingR, height: 1.72, startAngle: -Float.pi * 0.5, endAngle: Float.pi * 0.5, material: mats.fairingWhite))
         leftHalf.position = SCNVector3(0, -0.86, 0)
         rightHalf.position = SCNVector3(0, -0.86, 0)
-        // Small payload satellite core inside fairing revealed when clamshell splits!
-        let satBus = SCNNode(geometry: SCNBox(width: 0.24, height: 0.42, length: 0.24, chamferRadius: 0.02))
-        satBus.geometry?.materials = [mats.dockingAccent]
+        // Small satellite payload inside fairing revealed when clamshell splits!
+        let satBus = makeSatellitePayloadNode(scale: 1.0)
         fairRoot.addChildNode(leftHalf); fairRoot.addChildNode(rightHalf); fairRoot.addChildNode(satBus)
 
         let fairSub: [SubPartMotion] = [
             SubPartMotion(node: leftHalf, assembledPos: SIMD3(0, -0.86, 0), explodedPos: SIMD3(-0.34, -0.86, 0), explodedEuler: SIMD3(0, 0, 0.08)),
             SubPartMotion(node: rightHalf, assembledPos: SIMD3(0, -0.86, 0), explodedPos: SIMD3(+0.34, -0.86, 0), explodedEuler: SIMD3(0, 0, -0.08)),
-            SubPartMotion(node: satBus, assembledPos: SIMD3(0, -0.15, 0), explodedPos: SIMD3(0, -0.10, 0.08), assembledScale: 0.85, explodedScale: 1.0)
+            SubPartMotion(node: satBus, assembledPos: SIMD3(0, -0.15, 0), explodedPos: SIMD3(0, -0.08, 0.08), assembledScale: 0.78, explodedScale: 1.0)
         ]
         let fairRig = RocketPartRig(
             id: "f9-fair", label: label("f9-fair", in: hotspots), rootNode: fairRoot,
-            assembledPos: SIMD3(0, 3.36, 0),
+            assembledPos: SIMD3(0, 3.44, 0),
             explodedPos: SIMD3(colX[0], rowY[0], 0.1),
             explodedEuler: SIMD3(0.10, -0.22, 0),
             explodedScale: 1.18,
             isolatedScale: 1.90,
             arcOffset: SIMD3(-0.7, 0.7, 0.5),
             labelOffsetY: -1.08,
+            calloutAnchorOffset: SIMD3(-fairingR, 0.05, 0.0),
+            calloutSide: .left,
+            focusDistance: 6.2,
             subParts: fairSub
         )
 
@@ -1346,20 +1819,27 @@ enum SpaceXRocketSceneBuilder {
 
         let s2Rig = RocketPartRig(
             id: "f9-s2", label: label("f9-s2", in: hotspots), rootNode: s2Root,
-            assembledPos: SIMD3(0, 1.64, 0),
+            assembledPos: SIMD3(0, 1.70, 0),
             explodedPos: SIMD3(colX[1], rowY[0], 0.06),
             explodedEuler: SIMD3(0.12, 0.16, 0),
             explodedScale: 1.06,
             isolatedScale: 1.85,
             arcOffset: SIMD3(0, 0.5, 0.7),
-            labelOffsetY: -1.14
+            labelOffsetY: -1.14,
+            calloutAnchorOffset: SIMD3(coreR, 0.20, 0.0),
+            calloutSide: .right,
+            focusDistance: 5.8
         )
 
-        // 3. Interstage & 4 Titanium Grid Fins
+        // 3. Interstage & 4 Titanium Grid Fins (+ pneumatic pusher rod ring inside)
         let interRoot = SCNNode()
-        let interCyl = SCNNode(geometry: SCNCylinder(radius: CGFloat(coreR * 1.01), height: 0.76))
-        interCyl.geometry?.materials = [mats.carbonComposite]
+        let interCyl = SCNNode(geometry: SCNTube(innerRadius: CGFloat(coreR * 0.90), outerRadius: CGFloat(coreR * 1.01), height: 0.76))
+        interCyl.geometry?.materials = [mats.carbonComposite, mats.carbonInterior, mats.stainlessBrushedDark, mats.stainlessBrushedDark]
         interRoot.addChildNode(interCyl)
+        let pusher = SCNNode(geometry: SCNCylinder(radius: 0.032, height: 0.24))
+        pusher.geometry?.materials = [mats.stainlessBrushedDark]
+        pusher.position = SCNVector3(0, 0.24, 0)
+        interRoot.addChildNode(pusher)
         var interSub: [SubPartMotion] = []
         let angles: [Float] = [0, Float.pi * 0.5, Float.pi, Float.pi * 1.5]
         for i in 0..<4 {
@@ -1385,6 +1865,9 @@ enum SpaceXRocketSceneBuilder {
             isolatedScale: 2.38,
             arcOffset: SIMD3(0.8, 0.3, 0.8),
             labelOffsetY: -0.78,
+            calloutAnchorOffset: SIMD3(-coreR, 0.0, 0.0),
+            calloutSide: .left,
+            focusDistance: 4.8,
             subParts: interSub
         )
 
@@ -1406,6 +1889,9 @@ enum SpaceXRocketSceneBuilder {
             isolatedScale: 1.45,
             arcOffset: SIMD3(-0.8, -0.4, 0.4),
             labelOffsetY: -1.32,
+            calloutAnchorOffset: SIMD3(coreR, 0.15, 0.0),
+            calloutSide: .right,
+            focusDistance: 9.2,
             subParts: bTankSub
         )
 
@@ -1426,28 +1912,34 @@ enum SpaceXRocketSceneBuilder {
         }
         let legsRig = RocketPartRig(
             id: "f9-legs", label: label("f9-legs", in: hotspots), rootNode: legsRoot,
-            assembledPos: SIMD3(0, -3.45, 0),
+            assembledPos: SIMD3(0, -3.41, 0),
             explodedPos: SIMD3(colX[1], rowY[1], 0.12),
             explodedEuler: SIMD3(0.24, 0.24, 0),
             explodedScale: 1.05,
             isolatedScale: 1.75,
             arcOffset: SIMD3(0, -0.6, 0.7),
             labelOffsetY: -1.05,
+            calloutAnchorOffset: SIMD3(-(coreR + 0.08), -0.05, 0.0),
+            calloutSide: .left,
+            focusDistance: 5.4,
             subParts: legsSub
         )
 
-        // 6. 9× Merlin 1D Octaweb (negative X tilt brings all 9 Merlin bells straight toward viewer!)
+        // 6. 9× Merlin 1D Octaweb (flush with Stage 1 bottom at -4.00)
         let octRoot = makeOctaweb9Node(radius: coreR * 1.02)
         let octRig = RocketPartRig(
             id: "f9-eng", label: label("f9-eng", in: hotspots), rootNode: octRoot,
-            assembledPos: SIMD3(0, -4.18, 0),
+            assembledPos: SIMD3(0, -4.11, 0),
             explodedPos: SIMD3(colX[2], rowY[1], 0.18),
             explodedEuler: SIMD3(-1.38, 0, 0),
             explodedScale: 2.75,
             isolatedScale: 4.10,
             isolatedEuler: SIMD3(-1.16, 0.22, 0),
             arcOffset: SIMD3(0.9, -0.8, 0.9),
-            labelOffsetY: -0.44
+            labelOffsetY: -0.44,
+            calloutAnchorOffset: SIMD3(coreR * 0.9, 0.0, 0.0),
+            calloutSide: .right,
+            focusDistance: 4.2
         )
 
         return [fairRig, s2Rig, interRig, bTankRig, legsRig, octRig]
@@ -1464,14 +1956,18 @@ enum SpaceXRocketSceneBuilder {
         let colX: [Float] = [-3.25, 0.0, 3.25]
         let rowY: [Float] = [1.85, -1.80]
 
-        // 1. Payload Fairing (split clamshell)
+        // 1. Payload Fairing (split clamshell + deep-space satellite payload inside)
         let fairRoot = SCNNode()
         let lh = SCNNode(geometry: makeFairingHalfGeometry(coreR: coreR, maxR: fairingR, height: 1.66, startAngle: Float.pi * 0.5, endAngle: Float.pi * 1.5, material: mats.fairingWhite))
         let rh = SCNNode(geometry: makeFairingHalfGeometry(coreR: coreR, maxR: fairingR, height: 1.66, startAngle: -Float.pi * 0.5, endAngle: Float.pi * 0.5, material: mats.fairingWhite))
-        fairRoot.addChildNode(lh); fairRoot.addChildNode(rh)
+        let fhSat = makeSatellitePayloadNode(scale: 0.94)
+        let baseCollar = SCNNode(geometry: makeRingGeometry(radius: coreR * 1.03, tube: 0.012, material: mats.carbonComposite))
+        baseCollar.position = SCNVector3(0, -0.82, 0)
+        fairRoot.addChildNode(lh); fairRoot.addChildNode(rh); fairRoot.addChildNode(fhSat); fairRoot.addChildNode(baseCollar)
         let fairSub: [SubPartMotion] = [
-            SubPartMotion(node: lh, assembledPos: SIMD3(0, -0.83, 0), explodedPos: SIMD3(-0.32, -0.83, 0), explodedEuler: SIMD3(0, 0, 0.08)),
-            SubPartMotion(node: rh, assembledPos: SIMD3(0, -0.83, 0), explodedPos: SIMD3(+0.32, -0.83, 0), explodedEuler: SIMD3(0, 0, -0.08))
+            SubPartMotion(node: lh, assembledPos: SIMD3(0, -0.83, 0), explodedPos: SIMD3(-0.34, -0.83, 0), explodedEuler: SIMD3(0, 0, 0.08)),
+            SubPartMotion(node: rh, assembledPos: SIMD3(0, -0.83, 0), explodedPos: SIMD3(+0.34, -0.83, 0), explodedEuler: SIMD3(0, 0, -0.08)),
+            SubPartMotion(node: fhSat, assembledPos: SIMD3(0, -0.16, 0), explodedPos: SIMD3(0, -0.08, 0.06), assembledScale: 0.78, explodedScale: 1.0)
         ]
         let fairRig = RocketPartRig(
             id: "fh-fair", label: label("fh-fair", in: hotspots), rootNode: fairRoot,
@@ -1482,16 +1978,22 @@ enum SpaceXRocketSceneBuilder {
             isolatedScale: 1.85,
             arcOffset: SIMD3(-0.7, 0.7, 0.5),
             labelOffsetY: -1.06,
+            calloutAnchorOffset: SIMD3(-fairingR, 0.05, 0.0),
+            calloutSide: .left,
+            focusDistance: 6.2,
             subParts: fairSub
         )
 
-        // 2. Upper Stage & MVac
+        // 2. Upper Stage & MVac (with Falcon Heavy dark gray thermal coast-band coating!)
         let s2Root = SCNNode()
         let s2Tank = makeRingedBarrelNode(radius: coreR, height: 1.28, rings: 2, material: mats.falconWhite)
         s2Tank.position = SCNVector3(0, 0.22, 0)
+        let coastBand = SCNNode(geometry: SCNCylinder(radius: CGFloat(coreR * 1.006), height: 0.76))
+        coastBand.geometry?.materials = [mats.falconCoastBand]
+        coastBand.position = SCNVector3(0, -0.02, 0)
         let mvac = makeEngineBellNode(throatR: 0.058, exitR: 0.19, height: 0.54, outerMat: mats.niobiumVac, innerMat: mats.raptorInner)
         mvac.position = SCNVector3(0, -0.66, 0)
-        s2Root.addChildNode(s2Tank); s2Root.addChildNode(mvac)
+        s2Root.addChildNode(s2Tank); s2Root.addChildNode(coastBand); s2Root.addChildNode(mvac)
         let s2Rig = RocketPartRig(
             id: "fh-s2", label: label("fh-s2", in: hotspots), rootNode: s2Root,
             assembledPos: SIMD3(0, 1.56, 0),
@@ -1500,7 +2002,10 @@ enum SpaceXRocketSceneBuilder {
             explodedScale: 1.06,
             isolatedScale: 1.80,
             arcOffset: SIMD3(0, 0.5, 0.7),
-            labelOffsetY: -1.14
+            labelOffsetY: -1.14,
+            calloutAnchorOffset: SIMD3(coreR, 0.15, 0.0),
+            calloutSide: .right,
+            focusDistance: 5.8
         )
 
         // 3. Dual Side Boosters (complete left & right F9 boosters with aerodynamic nosecones & struts)
@@ -1513,13 +2018,16 @@ enum SpaceXRocketSceneBuilder {
             let collar = SCNNode(geometry: SCNCylinder(radius: CGFloat(coreR * 1.02), height: 0.34))
             collar.geometry?.materials = [mats.carbonComposite]
             collar.position = SCNVector3(0, 2.02, 0)
-            // Structural separation struts facing center core
+            // Structural separation struts facing center core (forward + twin aft tie-downs)
             let strutTop = SCNNode(geometry: SCNBox(width: 0.14, height: 0.05, length: 0.05, chamferRadius: 0.01))
             strutTop.geometry?.materials = [mats.carbonComposite]
-            strutTop.position = SCNVector3(-dir * (coreR + 0.06), 1.85, 0)
-            let strutBot = strutTop.clone()
-            strutBot.position = SCNVector3(-dir * (coreR + 0.06), -1.85, 0)
-            n.addChildNode(tank); n.addChildNode(nose); n.addChildNode(collar); n.addChildNode(strutTop); n.addChildNode(strutBot)
+            strutTop.position = SCNVector3(-dir * (coreR + 0.06), 1.98, 0)
+            let strutBotL = SCNNode(geometry: SCNBox(width: 0.14, height: 0.045, length: 0.04, chamferRadius: 0.01))
+            strutBotL.geometry?.materials = [mats.carbonComposite]
+            strutBotL.position = SCNVector3(-dir * (coreR + 0.06), -1.85, 0.06)
+            let strutBotR = strutBotL.clone()
+            strutBotR.position = SCNVector3(-dir * (coreR + 0.06), -1.85, -0.06)
+            n.addChildNode(tank); n.addChildNode(nose); n.addChildNode(collar); n.addChildNode(strutTop); n.addChildNode(strutBotL); n.addChildNode(strutBotR)
             return n
         }
         let leftB = makeSideBooster(dir: -1)
@@ -1538,14 +2046,17 @@ enum SpaceXRocketSceneBuilder {
             isolatedScale: 0.86,
             arcOffset: SIMD3(1.1, 0.3, 0.6),
             labelOffsetY: -2.42,
+            calloutAnchorOffset: SIMD3(sideOffset + coreR, 0.35, 0.0),
+            calloutSide: .right,
+            focusDistance: 10.2,
             subParts: sideSub
         )
 
-        // 4. Center Core (reinforced tank + black composite interstage)
+        // 4. Center Core (reinforced tank + hollow carbon composite interstage)
         let centerRoot = SCNNode()
         let cTank = makeRingedBarrelNode(radius: coreR, height: 4.45, rings: 4, material: mats.falconWhite)
-        let cInter = SCNNode(geometry: SCNCylinder(radius: CGFloat(coreR * 1.01), height: 0.72))
-        cInter.geometry?.materials = [mats.carbonComposite]
+        let cInter = SCNNode(geometry: SCNTube(innerRadius: CGFloat(coreR * 0.90), outerRadius: CGFloat(coreR * 1.01), height: 0.72))
+        cInter.geometry?.materials = [mats.carbonComposite, mats.carbonInterior, mats.stainlessBrushedDark, mats.stainlessBrushedDark]
         cInter.position = SCNVector3(0, 2.58, 0)
         centerRoot.addChildNode(cTank); centerRoot.addChildNode(cInter)
         let centerRig = RocketPartRig(
@@ -1556,51 +2067,64 @@ enum SpaceXRocketSceneBuilder {
             explodedScale: 0.46,
             isolatedScale: 0.88,
             arcOffset: SIMD3(-0.8, -0.3, 0.4),
-            labelOffsetY: -2.42
+            labelOffsetY: -2.42,
+            calloutAnchorOffset: SIMD3(-coreR * 0.2, 0.65, coreR),
+            calloutSide: .left,
+            focusDistance: 9.8
         )
 
-        // 5. Recovery Hardware (grid fins + landing legs across cores)
+        // 5. Recovery Hardware: ALL 12 landing legs + 12 forged titanium grid fins mounted at 45° quadrants (zero collisions!)
         let recRoot = SCNNode()
         var recSub: [SubPartMotion] = []
         let coreOffsets: [Float] = [-sideOffset, 0, sideOffset]
+        let diagAngles: [Float] = [Float.pi * 0.25, Float.pi * 0.75, Float.pi * 1.25, Float.pi * 1.75]
         for (cIdx, cx) in coreOffsets.enumerated() {
-            for legIdx in 0..<2 {
-                let sign: Float = legIdx == 0 ? -1 : 1
-                let leg = makeLandingLegNode(length: 1.08, width: 0.12)
+            let groupX = Float(cIdx - 1) * 0.95
+            let finY: Float = (cIdx == 1) ? 3.72 : 3.04 // center interstage top vs side-booster black collar
+            for (qIdx, a) in diagAngles.enumerated() {
+                let leg = makeLandingLegNode(length: 1.08, width: 0.105)
                 recRoot.addChildNode(leg)
-                let exX = Float(cIdx - 1) * 0.56 + sign * 0.16
+                let exX = groupX + cos(a) * 0.30
+                let exZ = sin(a) * 0.22
                 recSub.append(SubPartMotion(
                     node: leg,
-                    assembledPos: SIMD3(cx + sign * (coreR + 0.02), -0.62, sign * 0.05),
-                    assembledEuler: SIMD3(0, sign > 0 ? 0 : Float.pi, 0.06),
-                    explodedPos: SIMD3(exX, -0.32, 0),
-                    explodedEuler: SIMD3(0, sign > 0 ? 0 : Float.pi, 0.58)
+                    assembledPos: SIMD3(cx + cos(a) * (coreR + 0.025), -0.68, sin(a) * (coreR + 0.025)),
+                    assembledEuler: SIMD3(0, -a + Float.pi * 0.5, 0.05),
+                    explodedPos: SIMD3(exX, -0.32, exZ),
+                    explodedEuler: SIMD3(0, -a + Float.pi * 0.5, 0.62)
+                ))
+
+                let fin = makeGridFinNode(width: 0.20, height: 0.24, depth: 0.038, cellsX: 5, cellsY: 5, material: mats.titaniumGrid)
+                recRoot.addChildNode(fin)
+                let fRow: Float = qIdx < 2 ? 0.66 : 0.34
+                let fCol: Float = (qIdx % 2 == 0) ? -0.18 : 0.18
+                recSub.append(SubPartMotion(
+                    node: fin,
+                    assembledPos: SIMD3(cx + cos(a) * (coreR + 0.035), finY, sin(a) * (coreR + 0.035)),
+                    assembledEuler: SIMD3(0, -a + Float.pi * 0.5, 0),
+                    explodedPos: SIMD3(groupX + fCol, fRow, 0.06),
+                    explodedEuler: SIMD3(0.28, -0.12, 0),
+                    assembledScale: 1.0,
+                    explodedScale: 1.24
                 ))
             }
-            let fin = makeGridFinNode(width: 0.22, height: 0.26, depth: 0.04, cellsX: 5, cellsY: 5, material: mats.titaniumGrid)
-            recRoot.addChildNode(fin)
-            recSub.append(SubPartMotion(
-                node: fin,
-                assembledPos: SIMD3(cx, 2.75, coreR + 0.04),
-                explodedPos: SIMD3(Float(cIdx - 1) * 0.62, 0.62, 0.05),
-                explodedEuler: SIMD3(0.18, 0.15, 0),
-                assembledScale: 1.0,
-                explodedScale: 1.38
-            ))
         }
         let recRig = RocketPartRig(
             id: "fh-recovery", label: label("fh-recovery", in: hotspots), rootNode: recRoot,
             assembledPos: SIMD3(0, -2.78, 0),
             explodedPos: SIMD3(colX[1], rowY[1], 0.12),
             explodedEuler: SIMD3(0.16, 0.15, 0),
-            explodedScale: 0.96,
-            isolatedScale: 1.56,
+            explodedScale: 0.84,
+            isolatedScale: 1.38,
             arcOffset: SIMD3(0, -0.6, 0.8),
             labelOffsetY: -1.10,
+            calloutAnchorOffset: SIMD3(-(sideOffset + coreR + 0.05), -0.68, 0.0),
+            calloutSide: .left,
+            focusDistance: 6.2,
             subParts: recSub
         )
 
-        // 6. 27× Merlin 1D (3 side-by-side 9-engine Octaweb clusters -> tilts face-on!)
+        // 6. 27× Merlin 1D (3 side-by-side 9-engine Octaweb clusters flush at -4.00)
         let engRoot = SCNNode()
         var engSub: [SubPartMotion] = []
         for (idx, cx) in coreOffsets.enumerated() {
@@ -1614,7 +2138,7 @@ enum SpaceXRocketSceneBuilder {
         }
         let engRig = RocketPartRig(
             id: "fh-eng", label: label("fh-eng", in: hotspots), rootNode: engRoot,
-            assembledPos: SIMD3(0, -4.16, 0),
+            assembledPos: SIMD3(0, -4.11, 0),
             explodedPos: SIMD3(colX[2], rowY[1], 0.18),
             explodedEuler: SIMD3(-1.38, 0, 0),
             explodedScale: 1.42,
@@ -1622,6 +2146,9 @@ enum SpaceXRocketSceneBuilder {
             isolatedEuler: SIMD3(-1.16, 0.20, 0),
             arcOffset: SIMD3(0.9, -0.8, 0.9),
             labelOffsetY: -0.78,
+            calloutAnchorOffset: SIMD3(sideOffset + coreR * 0.6, 0.0, 0.0),
+            calloutSide: .right,
+            focusDistance: 4.8,
             subParts: engSub
         )
 
@@ -1637,77 +2164,90 @@ enum SpaceXRocketSceneBuilder {
         let colX: [Float] = [-2.55, 2.55]
         let rowY: [Float] = [1.55, -1.55]
 
-        // 1. Hinged Nosecone & IDSA Docking Ring
+        // 1. Hinged Nosecone & IDSS Docking Ring (flush closed seam hiding gold ring until exploded!)
         let noseRoot = SCNNode()
-        let cap = SCNNode(geometry: makeOgiveGeometry(radius: 0.44, height: 0.54, segments: 14, radialSegments: 32, material: mats.fairingWhite))
-        let dockRing = SCNNode(geometry: makeRingGeometry(radius: 0.36, tube: 0.055, material: mats.dockingAccent))
-        let dockCollar = SCNNode(geometry: SCNCylinder(radius: 0.34, height: 0.16))
+        let cap = SCNNode(geometry: makeOgiveGeometry(radius: 0.448, height: 0.56, segments: 16, radialSegments: 36, material: mats.dragonHull))
+        let sealRing = SCNNode(geometry: makeRingGeometry(radius: 0.446, tube: 0.018, material: mats.carbonComposite))
+        sealRing.position = SCNVector3(0, 0.005, 0)
+        let dockGroup = SCNNode()
+        let dockRing = SCNNode(geometry: makeRingGeometry(radius: 0.31, tube: 0.042, material: mats.dockingAccent))
+        let dockCollar = SCNNode(geometry: SCNCylinder(radius: 0.30, height: 0.14))
         dockCollar.geometry?.materials = [mats.stainlessBrushedDark]
-        noseRoot.addChildNode(cap); noseRoot.addChildNode(dockRing); noseRoot.addChildNode(dockCollar)
+        dockCollar.position = SCNVector3(0, -0.07, 0)
+        dockGroup.addChildNode(dockRing); dockGroup.addChildNode(dockCollar)
+        for pIdx in 0..<3 {
+            let pa = Float(pIdx) * (Float.pi * 2 / 3)
+            let petal = SCNNode(geometry: SCNBox(width: 0.10, height: 0.07, length: 0.025, chamferRadius: 0.008))
+            petal.geometry?.materials = [mats.titaniumGrid]
+            petal.position = SCNVector3(cos(pa) * 0.27, 0.06, sin(pa) * 0.27)
+            petal.eulerAngles = SCNVector3(-0.42, -pa + Float.pi * 0.5, 0)
+            dockGroup.addChildNode(petal)
+        }
+        noseRoot.addChildNode(cap); noseRoot.addChildNode(sealRing); noseRoot.addChildNode(dockGroup)
         let noseSub: [SubPartMotion] = [
-            SubPartMotion(node: cap, assembledPos: SIMD3(0, 0.04, 0), explodedPos: SIMD3(-0.34, 0.32, 0), explodedEuler: SIMD3(0, 0, 0.95)),
-            SubPartMotion(node: dockRing, assembledPos: SIMD3(0, 0.02, 0), explodedPos: SIMD3(0.08, -0.14, 0)),
-            SubPartMotion(node: dockCollar, assembledPos: SIMD3(0, -0.06, 0), explodedPos: SIMD3(0.08, -0.22, 0))
+            SubPartMotion(node: cap, assembledPos: SIMD3(0, 0.0, 0), explodedPos: SIMD3(-0.34, 0.34, 0), explodedEuler: SIMD3(0, 0, 0.95)),
+            SubPartMotion(node: sealRing, assembledPos: SIMD3(0, 0.005, 0), explodedPos: SIMD3(0.06, -0.04, 0)),
+            SubPartMotion(node: dockGroup, assembledPos: SIMD3(0, -0.10, 0), explodedPos: SIMD3(0.06, -0.14, 0), assembledScale: 0.88, explodedScale: 1.0)
         ]
         let noseRig = RocketPartRig(
             id: "d2-nose", label: label("d2-nose", in: hotspots), rootNode: noseRoot,
-            assembledPos: SIMD3(0, 2.26, 0),
+            assembledPos: SIMD3(0, 1.99, 0),
             explodedPos: SIMD3(colX[0], rowY[0], 0.15),
             explodedEuler: SIMD3(0.28, -0.22, 0),
             explodedScale: 1.42,
             isolatedScale: 2.25,
             arcOffset: SIMD3(-0.6, 0.6, 0.5),
             labelOffsetY: -0.78,
+            calloutAnchorOffset: SIMD3(-0.28, 0.18, 0.0),
+            calloutSide: .left,
+            focusDistance: 4.8,
             subParts: noseSub
         )
 
-        // 2. Pressurized Crew Capsule + PICA-X Heat Shield + Crew Windows
+        // 2. Pressurized Crew Capsule + PICA-X Heat Shield + Framed Crew Windows (flush onto trunk y = 0.0!)
         let capRoot = SCNNode()
-        let hull = SCNNode(geometry: makeDragonCapsuleGeometry(bottomR: baseR, topR: 0.44, height: 1.98, material: mats.fairingWhite))
+        let hull = SCNNode(geometry: makeDragonCapsuleGeometry(bottomR: baseR, topR: 0.44, height: 1.98, material: mats.dragonHull))
         hull.position = SCNVector3(0, -0.99, 0)
-        // PICA-X charcoal heat shield base
-        let pica = SCNNode(geometry: SCNCylinder(radius: CGFloat(baseR * 1.005), height: 0.20))
+        // PICA-X charcoal ablative heat shield collar (meets trunk seamlessly at y = 0.0)
+        let pica = SCNNode(geometry: SCNCylinder(radius: CGFloat(baseR * 1.006), height: 0.16))
         pica.geometry?.materials = [mats.heatShieldTiles]
         pica.position = SCNVector3(0, -0.96, 0)
-        // Crew windows & hatch accent (mounted cleanly proud of the capsule taper)
+        // Crew windows with metallic chamfered bezels seated cleanly on the taper
         for a in [-0.36, 0.36] as [Float] {
-            let win = SCNNode(geometry: SCNBox(width: 0.20, height: 0.13, length: 0.06, chamferRadius: 0.03))
-            win.geometry?.materials = [mats.cabinWindow]
-            win.position = SCNVector3(sin(a) * 0.76, 0.14, cos(a) * 0.76)
-            win.eulerAngles = SCNVector3(-0.27, a, 0)
-            capRoot.addChildNode(win)
+            let bezel = SCNNode(geometry: SCNBox(width: 0.23, height: 0.16, length: 0.05, chamferRadius: 0.032))
+            bezel.geometry?.materials = [mats.stainlessBrushedDark]
+            let glass = SCNNode(geometry: SCNBox(width: 0.175, height: 0.108, length: 0.062, chamferRadius: 0.02))
+            glass.geometry?.materials = [mats.cabinWindow]
+            bezel.addChildNode(glass)
+            bezel.position = SCNVector3(sin(a) * 0.74, 0.18, cos(a) * 0.74)
+            bezel.eulerAngles = SCNVector3(-0.28, a, 0)
+            capRoot.addChildNode(bezel)
         }
         capRoot.addChildNode(hull); capRoot.addChildNode(pica)
         let capRig = RocketPartRig(
             id: "d2-cap", label: label("d2-cap", in: hotspots), rootNode: capRoot,
-            assembledPos: SIMD3(0, 1.24, 0),
+            assembledPos: SIMD3(0, 1.00, 0),
             explodedPos: SIMD3(colX[1], rowY[0], 0.08),
             explodedEuler: SIMD3(0.14, -0.24, 0),
             explodedScale: 0.88,
             isolatedScale: 1.48,
             arcOffset: SIMD3(0.7, 0.4, 0.6),
-            labelOffsetY: -1.16
+            labelOffsetY: -1.16,
+            calloutAnchorOffset: SIMD3(0.68, 0.20, 0.22),
+            calloutSide: .right,
+            focusDistance: 5.6
         )
 
-        // 3. SuperDraco Launch Escape Pods (4 paired thruster nacelles = 8 engines)
+        // 3. SuperDraco Launch Escape Pods (4 sculpted aerodynamic nacelles = 8 Inconel engines)
         let sdRoot = SCNNode()
         var sdSub: [SubPartMotion] = []
         for i in 0..<4 {
             let a = Float(i) * (Float.pi * 0.5) + Float.pi * 0.25
-            let pod = SCNNode()
-            let fairing = SCNNode(geometry: SCNBox(width: 0.28, height: 0.62, length: 0.18, chamferRadius: 0.06))
-            fairing.geometry?.materials = [mats.carbonComposite]
-            pod.addChildNode(fairing)
-            for s in [-0.075, 0.075] as [Float] {
-                let noz = makeEngineBellNode(throatR: 0.024, exitR: 0.052, height: 0.16, outerMat: mats.raptorBell, innerMat: mats.raptorInner)
-                noz.position = SCNVector3(s, -0.34, 0.04)
-                noz.eulerAngles = SCNVector3(0.22, 0, 0)
-                pod.addChildNode(noz)
-            }
+            let pod = makeDragonSuperDracoPodNode()
             sdRoot.addChildNode(pod)
             sdSub.append(SubPartMotion(
                 node: pod,
-                assembledPos: SIMD3(cos(a) * (baseR * 0.90), 0, sin(a) * (baseR * 0.90)),
+                assembledPos: SIMD3(cos(a) * (baseR * 0.89), 0, sin(a) * (baseR * 0.89)),
                 assembledEuler: SIMD3(0.24, -a + Float.pi * 0.5, 0),
                 explodedPos: SIMD3(cos(a) * 0.92, 0, sin(a) * 0.92),
                 explodedEuler: SIMD3(0.18, -a + Float.pi * 0.5, 0)
@@ -1715,40 +2255,54 @@ enum SpaceXRocketSceneBuilder {
         }
         let sdRig = RocketPartRig(
             id: "d2-sd", label: label("d2-sd", in: hotspots), rootNode: sdRoot,
-            assembledPos: SIMD3(0, 0.80, 0),
+            assembledPos: SIMD3(0, 0.66, 0),
             explodedPos: SIMD3(colX[0], rowY[1], 0.14),
             explodedEuler: SIMD3(0.28, 0.28, 0),
             explodedScale: 0.96,
             isolatedScale: 1.56,
             arcOffset: SIMD3(-0.7, -0.5, 0.7),
             labelOffsetY: -0.96,
+            calloutAnchorOffset: SIMD3(-0.74, -0.05, 0.60),
+            calloutSide: .left,
+            focusDistance: 5.2,
             subParts: sdSub
         )
 
-        // 4. Service Trunk & Wrapped Solar Arrays + 4 Aero Fins
+        // 4. Hollow Service Trunk: navy photovoltaic solar arrays + satin gray radiators + dark carbon bay + 4 aero fins
         let trunkRoot = SCNNode()
-        let trunkCyl = SCNNode(geometry: SCNCylinder(radius: CGFloat(baseR), height: 1.92))
-        trunkCyl.geometry?.materials = [mats.solarPanel]
-        let topCollar = SCNNode(geometry: makeRingGeometry(radius: baseR * 1.005, tube: 0.032, material: mats.stainlessBrushedDark))
-        topCollar.position = SCNVector3(0, 0.95, 0)
-        trunkRoot.addChildNode(trunkCyl); trunkRoot.addChildNode(topCollar)
+        let innerTube = SCNNode(geometry: SCNTube(innerRadius: CGFloat(baseR * 0.945), outerRadius: CGFloat(baseR * 0.992), height: 1.92))
+        innerTube.geometry?.materials = [mats.carbonInterior, mats.carbonInterior, mats.stainlessBrushedDark, mats.stainlessBrushedDark]
+        let solarHalf = SCNNode(geometry: makeCurvedShellGeometry(radius: baseR, height: 1.90, startAngle: 0.0, endAngle: Float.pi, radialSegments: 24, material: mats.solarPanel))
+        let radHalf = SCNNode(geometry: makeCurvedShellGeometry(radius: baseR, height: 1.90, startAngle: Float.pi, endAngle: Float.pi * 2.0, radialSegments: 24, material: mats.thermalRadiator))
+        let bayFloor = SCNNode(geometry: SCNCylinder(radius: CGFloat(baseR * 0.94), height: 0.06))
+        bayFloor.geometry?.materials = [mats.carbonInterior]
+        bayFloor.position = SCNVector3(0, -0.62, 0)
+        let topCollar = SCNNode(geometry: makeRingGeometry(radius: baseR * 1.004, tube: 0.028, material: mats.stainlessBrushedDark))
+        topCollar.position = SCNVector3(0, 0.94, 0)
+        let botCollar = topCollar.clone()
+        botCollar.position = SCNVector3(0, -0.94, 0)
+        trunkRoot.addChildNode(innerTube); trunkRoot.addChildNode(solarHalf); trunkRoot.addChildNode(radHalf)
+        trunkRoot.addChildNode(bayFloor); trunkRoot.addChildNode(topCollar); trunkRoot.addChildNode(botCollar)
         for i in 0..<4 {
             let a = Float(i) * (Float.pi * 0.5)
-            let fin = SCNNode(geometry: SCNBox(width: 0.04, height: 1.72, length: 0.22, chamferRadius: 0.01))
-            fin.geometry?.materials = [mats.fairingWhite]
-            fin.position = SCNVector3(cos(a) * (baseR + 0.09), 0, sin(a) * (baseR + 0.09))
+            let fin = SCNNode(geometry: SCNBox(width: 0.036, height: 1.70, length: 0.22, chamferRadius: 0.01))
+            fin.geometry?.materials = [mats.thermalRadiator]
+            fin.position = SCNVector3(cos(a) * (baseR + 0.095), 0, sin(a) * (baseR + 0.095))
             fin.eulerAngles = SCNVector3(0, -a + Float.pi * 0.5, 0)
             trunkRoot.addChildNode(fin)
         }
         let trunkRig = RocketPartRig(
             id: "d2-trunk", label: label("d2-trunk", in: hotspots), rootNode: trunkRoot,
-            assembledPos: SIMD3(0, -1.04, 0),
+            assembledPos: SIMD3(0, -0.96, 0),
             explodedPos: SIMD3(colX[1], rowY[1], 0.08),
             explodedEuler: SIMD3(0.16, 0.52, 0),
             explodedScale: 0.84,
             isolatedScale: 1.40,
             arcOffset: SIMD3(0.7, -0.6, 0.5),
-            labelOffsetY: -1.16
+            labelOffsetY: -1.16,
+            calloutAnchorOffset: SIMD3(baseR + 0.12, -0.05, 0.0),
+            calloutSide: .right,
+            focusDistance: 5.8
         )
 
         return [noseRig, capRig, sdRig, trunkRig]
@@ -1763,10 +2317,10 @@ enum SpaceXRocketSceneBuilder {
         let colX: [Float] = [-2.55, 2.55]
         let rowY: [Float] = [1.55, -1.55]
 
-        // 1. Payload Fairing (split 1.5m clamshell)
+        // 1. Payload Fairing (authentic tapered 1.5 m clamshell relative to 1.67 m core!)
         let fairRoot = SCNNode()
-        let lh = SCNNode(geometry: makeFairingHalfGeometry(coreR: coreR, maxR: coreR * 1.12, height: 1.45, startAngle: Float.pi * 0.5, endAngle: Float.pi * 1.5, material: mats.fairingWhite))
-        let rh = SCNNode(geometry: makeFairingHalfGeometry(coreR: coreR, maxR: coreR * 1.12, height: 1.45, startAngle: -Float.pi * 0.5, endAngle: Float.pi * 0.5, material: mats.fairingWhite))
+        let lh = SCNNode(geometry: makeFairingHalfGeometry(coreR: coreR, maxR: coreR * 0.90, height: 1.45, startAngle: Float.pi * 0.5, endAngle: Float.pi * 1.5, material: mats.fairingWhite))
+        let rh = SCNNode(geometry: makeFairingHalfGeometry(coreR: coreR, maxR: coreR * 0.90, height: 1.45, startAngle: -Float.pi * 0.5, endAngle: Float.pi * 0.5, material: mats.fairingWhite))
         fairRoot.addChildNode(lh); fairRoot.addChildNode(rh)
         let fairSub: [SubPartMotion] = [
             SubPartMotion(node: lh, assembledPos: SIMD3(0, -0.725, 0), explodedPos: SIMD3(-0.28, -0.725, 0), explodedEuler: SIMD3(0, 0, 0.08)),
@@ -1774,17 +2328,20 @@ enum SpaceXRocketSceneBuilder {
         ]
         let fairRig = RocketPartRig(
             id: "f1-fairing", label: label("f1-fairing", in: hotspots), rootNode: fairRoot,
-            assembledPos: SIMD3(0, 3.10, 0),
+            assembledPos: SIMD3(0, 3.165, 0),
             explodedPos: SIMD3(colX[0], rowY[0], 0.1),
             explodedEuler: SIMD3(0.10, -0.22, 0),
             explodedScale: 1.25,
             isolatedScale: 2.0,
             arcOffset: SIMD3(-0.6, 0.6, 0.4),
             labelOffsetY: -0.98,
+            calloutAnchorOffset: SIMD3(-coreR * 0.9, 0.05, 0.0),
+            calloutSide: .left,
+            focusDistance: 5.2,
             subParts: fairSub
         )
 
-        // 2. Stage 2 & Kestrel Engine
+        // 2. Stage 2 & Kestrel Engine (Al 2014 tank + niobium nozzle flush on interstage)
         let s2Root = SCNNode()
         let s2Tank = makeRingedBarrelNode(radius: coreR, height: 1.28, rings: 2, material: mats.stainlessSteel)
         s2Tank.position = SCNVector3(0, 0.20, 0)
@@ -1793,16 +2350,19 @@ enum SpaceXRocketSceneBuilder {
         s2Root.addChildNode(s2Tank); s2Root.addChildNode(kestrel)
         let s2Rig = RocketPartRig(
             id: "f1-s2", label: label("f1-s2", in: hotspots), rootNode: s2Root,
-            assembledPos: SIMD3(0, 1.56, 0),
+            assembledPos: SIMD3(0, 1.60, 0),
             explodedPos: SIMD3(colX[1], rowY[0], 0.08),
             explodedEuler: SIMD3(0.12, 0.22, 0),
             explodedScale: 1.08,
             isolatedScale: 1.75,
             arcOffset: SIMD3(0.7, 0.4, 0.6),
-            labelOffsetY: -1.10
+            labelOffsetY: -1.10,
+            calloutAnchorOffset: SIMD3(coreR, 0.18, 0.0),
+            calloutSide: .right,
+            focusDistance: 5.2
         )
 
-        // 3. Stage 1 Al-Li Tank + Black Interstage Collar
+        // 3. Stage 1 Al 2219 Tank + Black Interstage Collar
         let s1Root = SCNNode()
         let s1Tank = makeRingedBarrelNode(radius: coreR, height: 3.70, rings: 4, material: mats.falconWhite)
         let inter = SCNNode(geometry: SCNCylinder(radius: CGFloat(coreR * 1.015), height: 0.56))
@@ -1817,10 +2377,13 @@ enum SpaceXRocketSceneBuilder {
             explodedScale: 0.55,
             isolatedScale: 1.02,
             arcOffset: SIMD3(-0.7, -0.5, 0.4),
-            labelOffsetY: -2.05
+            labelOffsetY: -2.05,
+            calloutAnchorOffset: SIMD3(-coreR, 0.0, 0.0),
+            calloutSide: .left,
+            focusDistance: 7.8
         )
 
-        // 4. Merlin 1C Engine + Turbopump Roll-Control Exhaust Pipe
+        // 4. Merlin 1C Engine + Turbopump Roll-Control Exhaust Pipe (flush at -3.10)
         let engRoot = SCNNode()
         let bell = makeEngineBellNode(throatR: 0.065, exitR: 0.175, height: 0.54, outerMat: mats.raptorBell, innerMat: mats.raptorInner)
         let exhaust = SCNNode(geometry: SCNCylinder(radius: 0.032, height: 0.42))
@@ -1833,13 +2396,16 @@ enum SpaceXRocketSceneBuilder {
         engRoot.addChildNode(bell); engRoot.addChildNode(exhaust); engRoot.addChildNode(skirt)
         let engRig = RocketPartRig(
             id: "f1-eng", label: label("f1-eng", in: hotspots), rootNode: engRoot,
-            assembledPos: SIMD3(0, -3.45, 0),
+            assembledPos: SIMD3(0, -3.47, 0),
             explodedPos: SIMD3(colX[1], rowY[1], 0.16),
             explodedEuler: SIMD3(0.32, -0.35, 0),
             explodedScale: 2.25,
             isolatedScale: 3.45,
             arcOffset: SIMD3(0.7, -0.6, 0.8),
-            labelOffsetY: -0.52
+            labelOffsetY: -0.52,
+            calloutAnchorOffset: SIMD3(0.18, 0.0, 0.0),
+            calloutSide: .right,
+            focusDistance: 4.0
         )
 
         return [fairRig, s2Rig, s1Rig, engRig]
@@ -1915,15 +2481,73 @@ enum SpaceXRocketSceneBuilder {
     }
 
     static func makeOgiveGeometry(radius: Float, height: Float, segments: Int, radialSegments: Int, material: SCNMaterial) -> SCNGeometry {
+        makeOgiveShellGeometry(radius: radius, height: height, startAngle: 0, endAngle: Float.pi * 2, segments: segments, radialSegments: radialSegments, material: material)
+    }
+
+    static func makeOgiveShellGeometry(radius: Float, height: Float, startAngle: Float, endAngle: Float, segments: Int, radialSegments: Int, material: SCNMaterial) -> SCNGeometry {
         var profile: [(Float, Float)] = []
         for i in 0...segments {
             let t = Float(i) / Float(segments) // 0 = base, 1 = tip
             let y = t * height
-            // Smooth tangent-ogive aerospace curve
             let r = max(0.004, radius * pow(max(0, 1 - pow(t, 1.85)), 0.52))
             profile.append((r, y))
         }
-        return makeLatheGeometry(profile: profile, radialSegments: radialSegments, material: material)
+        return makeLatheGeometry(profile: profile, startAngle: startAngle, endAngle: endAngle, radialSegments: radialSegments, material: material)
+    }
+
+    /// Gold-foil satellite bus with folded solar wings and dish revealed inside Falcon 9/Heavy fairings.
+    private static func makeSatellitePayloadNode(scale: Float) -> SCNNode {
+        let mats = SpaceXMaterialLibrary.shared
+        let root = SCNNode()
+        let bus = SCNNode(geometry: SCNBox(width: 0.22, height: 0.36, length: 0.22, chamferRadius: 0.02))
+        bus.geometry?.materials = [mats.goldFoil]
+        let adapter = SCNNode(geometry: SCNCone(topRadius: 0.11, bottomRadius: 0.16, height: 0.10))
+        adapter.geometry?.materials = [mats.carbonComposite]
+        adapter.position = SCNVector3(0, -0.23, 0)
+        let dish = SCNNode(geometry: SCNCylinder(radius: 0.11, height: 0.025))
+        dish.geometry?.materials = [mats.fairingWhite]
+        dish.position = SCNVector3(0, 0.22, 0.04)
+        dish.eulerAngles = SCNVector3(0.45, 0, 0)
+        for s in [-1.0, 1.0] as [Float] {
+            let wing = SCNNode(geometry: SCNBox(width: 0.02, height: 0.30, length: 0.16, chamferRadius: 0.005))
+            wing.geometry?.materials = [mats.solarPanel]
+            wing.position = SCNVector3(s * 0.13, 0, 0)
+            root.addChildNode(wing)
+        }
+        root.addChildNode(bus); root.addChildNode(adapter); root.addChildNode(dish)
+        root.scale = SCNVector3(scale, scale, scale)
+        return root
+    }
+
+    /// Sculpted tapered aerodynamic SuperDraco launch-escape nacelle housing twin recessed Inconel nozzles.
+    private static func makeDragonSuperDracoPodNode() -> SCNNode {
+        let mats = SpaceXMaterialLibrary.shared
+        let root = SCNNode()
+        // Tapered teardrop fairing matching Crew Dragon's outer mold line
+        let path = NSBezierPath()
+        path.move(to: CGPoint(x: -0.15, y: -0.34))
+        path.line(to: CGPoint(x: 0.15, y: -0.34))
+        path.curve(to: CGPoint(x: 0.09, y: 0.28), controlPoint1: CGPoint(x: 0.16, y: -0.02), controlPoint2: CGPoint(x: 0.12, y: 0.18))
+        path.curve(to: CGPoint(x: -0.09, y: 0.28), controlPoint1: CGPoint(x: 0.05, y: 0.38), controlPoint2: CGPoint(x: -0.05, y: 0.38))
+        path.curve(to: CGPoint(x: -0.15, y: -0.34), controlPoint1: CGPoint(x: -0.12, y: 0.18), controlPoint2: CGPoint(x: -0.16, y: -0.02))
+        path.close()
+        let shell = SCNShape(path: path, extrusionDepth: 0.16)
+        shell.chamferRadius = 0.05
+        shell.materials = [mats.dragonHull, mats.carbonComposite, mats.dragonHull]
+        let shellNode = SCNNode(geometry: shell)
+        shellNode.position = SCNVector3(0, 0, 0.02)
+        // Dark carbon aft nozzle shroud collar
+        let shroud = SCNNode(geometry: SCNBox(width: 0.27, height: 0.14, length: 0.18, chamferRadius: 0.04))
+        shroud.geometry?.materials = [mats.carbonComposite]
+        shroud.position = SCNVector3(0, -0.30, 0.04)
+        root.addChildNode(shellNode); root.addChildNode(shroud)
+        for s in [-0.072, 0.072] as [Float] {
+            let noz = makeEngineBellNode(throatR: 0.024, exitR: 0.052, height: 0.17, outerMat: mats.raptorBell, innerMat: mats.raptorInner)
+            noz.position = SCNVector3(s, -0.37, 0.04)
+            noz.eulerAngles = SCNVector3(0.24, 0, 0)
+            root.addChildNode(noz)
+        }
+        return root
     }
 
     static func makeFairingHalfGeometry(
