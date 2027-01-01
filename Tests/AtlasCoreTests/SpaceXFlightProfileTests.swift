@@ -113,4 +113,170 @@ struct SpaceXFlightProfileTests {
             }
         }
     }
+
+    @Test("Separating stages and side boosters maintain positive 3D capsule clearance without colliding")
+    func stageSeparationClearance() {
+        let steps = 400
+        for i in 0...steps {
+            let t = Double(i) / Double(steps)
+
+            // Starship vs Super Heavy right after hot-stage separation (f = 0.39)
+            let ss = SpaceXFlightSimulator.evaluate(vehicle: .starship, progress: t)
+            if t >= 0.395 && ss.upperStage.visible {
+                let gap = capsuleClearance(
+                    a: ss.booster, aLow: -2.25, aHigh: 3.11, aRadius: 0.38,
+                    b: ss.upperStage, bLow: -1.54, bHigh: 2.20, bRadius: 0.38
+                )
+                #expect(gap > 0.15, "Starship/Super Heavy overlap at t=\(t): clearance=\(gap)")
+            }
+
+            // Falcon 9 Stage 1 vs Stage 2 once MVac slides clear of hollow interstage (t >= 0.315), including T+00:03:06 (t ≈ 0.38)
+            let f9 = SpaceXFlightSimulator.evaluate(vehicle: .falcon9, progress: t)
+            if t >= 0.315 && f9.upperStage.visible {
+                let gap = capsuleClearance(
+                    a: f9.booster, aLow: -2.50, aHigh: 3.01, aRadius: 0.25,
+                    b: f9.upperStage, bLow: -0.94, bHigh: 2.58, bRadius: 0.25
+                )
+                #expect(gap > 0.10, "Falcon 9 Stage 1/2 overlap at t=\(t): clearance=\(gap)")
+                if abs(t - 0.38) < 0.004 {
+                    #expect(gap > 4.0, "Falcon 9 Stage 1/2 too close at T+00:03:06: clearance=\(gap)")
+                }
+            }
+
+            // Falcon Heavy: side boosters vs center core after BECO (0.28) and center core vs Stage 2 after MECO (0.42)
+            let fh = SpaceXFlightSimulator.evaluate(vehicle: .falconHeavy, progress: t)
+            if t >= 0.290 {
+                let gapLR = capsuleClearance(
+                    a: fh.leftBooster, aLow: -2.50, aHigh: 2.97, aRadius: 0.24,
+                    b: fh.rightBooster, bLow: -2.50, bHigh: 2.97, bRadius: 0.24
+                )
+                #expect(gapLR > 0.30, "Falcon Heavy side boosters overlap at t=\(t): clearance=\(gapLR)")
+
+                if fh.booster.visible {
+                    let gapLC = capsuleClearance(
+                        a: fh.leftBooster, aLow: -2.50, aHigh: 2.97, aRadius: 0.24,
+                        b: fh.booster, bLow: -2.50, bHigh: 3.01, bRadius: 0.24
+                    )
+                    let gapRC = capsuleClearance(
+                        a: fh.rightBooster, aLow: -2.50, aHigh: 2.97, aRadius: 0.24,
+                        b: fh.booster, bLow: -2.50, bHigh: 3.01, bRadius: 0.24
+                    )
+                    #expect(gapLC > 0.15, "Falcon Heavy left/center overlap at t=\(t): clearance=\(gapLC)")
+                    #expect(gapRC > 0.15, "Falcon Heavy right/center overlap at t=\(t): clearance=\(gapRC)")
+                }
+            }
+            if t >= 0.428 && fh.booster.visible && fh.upperStage.visible {
+                let gapS2 = capsuleClearance(
+                    a: fh.booster, aLow: -2.50, aHigh: 3.01, aRadius: 0.24,
+                    b: fh.upperStage, bLow: -0.92, bHigh: 2.50, bRadius: 0.24
+                )
+                #expect(gapS2 > 0.15, "Falcon Heavy center/Stage 2 overlap at t=\(t): clearance=\(gapS2)")
+            }
+        }
+    }
+
+    @Test("RTLS boostback moves westward, Super Heavy plasma clears tower height, and no stage clips below ground")
+    func rtlsBoostbackAndTowerSafety() {
+        // Falcon 9 & Falcon Heavy boosters genuinely reverse westward (-X) during boostback burn
+        let f9Start = SpaceXFlightSimulator.evaluate(vehicle: .falcon9, progress: 0.36)
+        let f9End = SpaceXFlightSimulator.evaluate(vehicle: .falcon9, progress: 0.45)
+        #expect(f9End.booster.position.x < f9Start.booster.position.x - 4.0)
+
+        let fhStart = SpaceXFlightSimulator.evaluate(vehicle: .falconHeavy, progress: 0.36)
+        let fhEnd = SpaceXFlightSimulator.evaluate(vehicle: .falconHeavy, progress: 0.45)
+        #expect(fhEnd.leftBooster.position.x < fhStart.leftBooster.position.x - 4.0)
+        #expect(fhEnd.rightBooster.position.x < fhStart.rightBooster.position.x - 3.5)
+
+        // Starship reentry plasma is strictly off near the 10.6-unit Mechazilla tower, and ground fades completely at peak plasma
+        for step in 0...400 {
+            let t = Double(step) / 400.0
+            let ss = SpaceXFlightSimulator.evaluate(vehicle: .starship, progress: t)
+            if ss.booster.position.y < 15.0 {
+                #expect(ss.reentryPlasma == 0.0, "Starship reentry plasma active near tower at t=\(t), y=\(ss.booster.position.y)")
+            }
+            if ss.reentryPlasma > 0.01 {
+                #expect(ss.groundPadOpacity == 0.0, "Ground/tower visible during Starship reentry plasma at t=\(t)")
+            }
+
+            // Ground non-penetration across all 4 vehicles
+            for vehicle in SpaceXFlightVehicle.allCases {
+                let s = SpaceXFlightSimulator.evaluate(vehicle: vehicle, progress: t)
+                #expect(s.booster.position.y >= 2.5, "\(vehicle) booster dipped below ground clearance at t=\(t): y=\(s.booster.position.y)")
+                if s.leftBooster.visible {
+                    #expect(s.leftBooster.position.y >= 2.5)
+                }
+                if s.rightBooster.visible {
+                    #expect(s.rightBooster.position.y >= 2.5)
+                }
+            }
+        }
+    }
+
+    @Test("Director cameras transition smoothly without abrupt single-step jumps")
+    func directorCameraContinuity() {
+        let steps = 400
+        for vehicle in SpaceXFlightVehicle.allCases {
+            var prev = SpaceXFlightSimulator.evaluate(vehicle: vehicle, progress: 0.0)
+            for i in 1...steps {
+                let cur = SpaceXFlightSimulator.evaluate(vehicle: vehicle, progress: Double(i) / Double(steps))
+                let dTarget = simd_distance(cur.directorTarget, prev.directorTarget)
+                let dOffset = simd_distance(cur.directorEyeOffset, prev.directorEyeOffset)
+                let dFOV = abs(cur.directorFOV - prev.directorFOV)
+                #expect(dTarget < 3.5, "\(vehicle) directorTarget jumped \(dTarget) at step \(i)")
+                #expect(dOffset < 2.2, "\(vehicle) directorEyeOffset jumped \(dOffset) at step \(i)")
+                #expect(dFOV < 1.5, "\(vehicle) directorFOV jumped \(dFOV) at step \(i)")
+                prev = cur
+            }
+        }
+    }
+
+    // MARK: - 3D Capsule Clearance Geometry Helpers
+
+    private func capsuleClearance(
+        a: SpaceXStageTransform, aLow: Float, aHigh: Float, aRadius: Float,
+        b: SpaceXStageTransform, bLow: Float, bHigh: Float, bRadius: Float
+    ) -> Float {
+        let aUp = SIMD3<Float>(-sin(a.euler.z), cos(a.euler.z), 0)
+        let bUp = SIMD3<Float>(-sin(b.euler.z), cos(b.euler.z), 0)
+        // Inset capsule spine by radius so rounded endcaps match the exact physical [low, high] stage bounds
+        let dist = segmentDistance(
+            a.position + aUp * (aLow + aRadius), a.position + aUp * (aHigh - aRadius),
+            b.position + bUp * (bLow + bRadius), b.position + bUp * (bHigh - bRadius)
+        )
+        return dist - (aRadius + bRadius)
+    }
+
+    private func segmentDistance(_ p1: SIMD3<Float>, _ q1: SIMD3<Float>, _ p2: SIMD3<Float>, _ q2: SIMD3<Float>) -> Float {
+        let d1 = q1 - p1
+        let d2 = q2 - p2
+        let r = p1 - p2
+        let a = simd_dot(d1, d1)
+        let e = simd_dot(d2, d2)
+        let f = simd_dot(d2, r)
+        var s: Float = 0
+        var t: Float = 0
+
+        if a <= 1e-6 && e <= 1e-6 { return simd_length(r) }
+        if a <= 1e-6 {
+            t = max(0, min(1, f / e))
+        } else {
+            let c = simd_dot(d1, r)
+            if e <= 1e-6 {
+                s = max(0, min(1, -c / a))
+            } else {
+                let b = simd_dot(d1, d2)
+                let denom = a * e - b * b
+                s = denom != 0 ? max(0, min(1, (b * f - c * e) / denom)) : 0
+                t = (b * s + f) / e
+                if t < 0 {
+                    t = 0
+                    s = max(0, min(1, -c / a))
+                } else if t > 1 {
+                    t = 1
+                    s = max(0, min(1, (b - c) / a))
+                }
+            }
+        }
+        return simd_length((p1 + d1 * s) - (p2 + d2 * t))
+    }
 }
