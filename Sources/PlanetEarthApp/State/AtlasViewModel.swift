@@ -47,6 +47,12 @@ public final class AtlasViewModel {
     public var quizTypedAnswer: String = ""
 
     // Sheets / Easter Eggs / Time Scrubber
+    public struct UnlockToast: Equatable, Sendable {
+        public let title: String
+        public let subtitle: String
+        public let icon: String
+    }
+
     public var showSearch: Bool = false
     public var showSolarScrubber: Bool = false
     public var showSpaceX: Bool = false
@@ -54,8 +60,15 @@ public final class AtlasViewModel {
     public var activeSpaceXMission: SpaceXMission = SpaceXCatalog.missions[0]
     public var activeSpaceXRocket: SpaceXRocket = SpaceXCatalog.rocket(id: .starship)
     public var activeSpaceXFlightVehicle: SpaceXFlightVehicle = .starship
+    public var highlightedInteriorLayerIndex: Int? {
+        didSet { renderer.highlightedInteriorLayerIndex = Int32(highlightedInteriorLayerIndex ?? -1) }
+    }
+    public var selectedInstrumentID: String?
+    public var marsTransferState: MarsTransferState = MarsTransferState()
+    public var unlockToast: UnlockToast?
     public var isSolarPlaying: Bool = false
     private var solarPlayTask: Task<Void, Never>?
+    private var toastTask: Task<Void, Never>?
     private var weatherTask: Task<Void, Never>?
     private var capitalWeatherTask: Task<Void, Never>?
     private var elevationTask: Task<Void, Never>?
@@ -81,9 +94,14 @@ public final class AtlasViewModel {
         self.progress = loaded
         self.overlays = loaded.overlays
         self.renderer.overlays = loaded.overlays
+        self.renderer.plutoUnlocked = loaded.plutoUnlocked
+        self.renderer.halleyUnlocked = loaded.halleyUnlocked
         self.renderer.activeBody = SolarSystemCatalog.earth
         self.renderer.onMarkersUpdated = { [weak self] newMarkers in
             self?.markers = newMarkers
+        }
+        self.renderer.onMarsTransferUpdated = { [weak self] state in
+            self?.marsTransferState = state
         }
         syncAutoRotate()
         if overlays.weather {
@@ -112,6 +130,8 @@ public final class AtlasViewModel {
         renderer.hoveredCountryID = 0
         renderer.selectedConstellationID = nil
         renderer.hoveredConstellationID = nil
+        renderer.selectedMissionID = nil
+        highlightedInteriorLayerIndex = nil
         renderer.enterSolarSystemView()
     }
 
@@ -162,13 +182,24 @@ public final class AtlasViewModel {
             renderer.hoveredCountryID = 0
         }
         selection = .body(body)
+        highlightedInteriorLayerIndex = nil
+        selectedInstrumentID = nil
+        renderer.selectedMissionID = nil
         renderer.hoveredMoonID = nil
         renderer.resetView()
+        if overlays.interiorCutaway && projection == .globe3D {
+            renderer.frameInteriorCutaway()
+        }
     }
 
     public func setProjection(_ newProjection: MapProjection) {
         guard activeBody.supportsFlatProjections || newProjection == .globe3D else { return }
         projection = newProjection
+        if newProjection != .globe3D && overlays.interiorCutaway {
+            overlays.interiorCutaway = false
+            highlightedInteriorLayerIndex = nil
+            syncOverlays()
+        }
         if newProjection == .azimuthalEquidistant, let origin = measureWaypoints.first {
             renderer.azimuthalOrigin = origin
         }
@@ -204,6 +235,8 @@ public final class AtlasViewModel {
         renderer.selectedCountryID = 0
         renderer.selectedConstellationID = nil
         renderer.selectedSolarBodyID = nil
+        renderer.selectedMissionID = nil
+        highlightedInteriorLayerIndex = nil
     }
 
     // MARK: - Layer Toggles
@@ -216,6 +249,59 @@ public final class AtlasViewModel {
         overlays.moons.toggle()
         if !overlays.moons { renderer.hoveredMoonID = nil }
         syncOverlays()
+    }
+    public func toggleMissions() {
+        overlays.missions.toggle()
+        if !overlays.missions {
+            renderer.hoveredMissionID = nil
+            renderer.selectedMissionID = nil
+        }
+        syncOverlays()
+    }
+    public func toggleInteriorCutaway() {
+        if isSolarSystemView {
+            switchBody(activeBody)
+        }
+        if !overlays.interiorCutaway && projection != .globe3D {
+            setProjection(.globe3D)
+        }
+        overlays.interiorCutaway.toggle()
+        highlightedInteriorLayerIndex = nil
+        if overlays.interiorCutaway {
+            selection = .body(activeBody)
+            renderer.selectedCountryID = 0
+            renderer.frameInteriorCutaway()
+        }
+        syncOverlays()
+    }
+    public func toggleSolarZones() {
+        if !isSolarSystemView { enterSolarSystemView() }
+        overlays.solarZones.toggle()
+        syncOverlays()
+    }
+    public func toggleMarsLaunchWindow() {
+        if !isSolarSystemView { enterSolarSystemView() }
+        overlays.marsLaunchWindow.toggle()
+        if !overlays.marsLaunchWindow {
+            renderer.resetMarsTransferProbe()
+        }
+        syncOverlays()
+    }
+    public func alignMarsLaunchWindow() {
+        if !isSolarSystemView { enterSolarSystemView() }
+        if !overlays.marsLaunchWindow {
+            overlays.marsLaunchWindow = true
+            syncOverlays()
+        }
+        renderer.snapToMarsOptimalWindow()
+    }
+    public func launchMarsTransfer() {
+        isSolarSystemPaused = false
+        renderer.isSolarSystemPaused = false
+        renderer.launchMarsTransferProbe()
+    }
+    public func resetMarsTransfer() {
+        renderer.resetMarsTransferProbe()
     }
     public func toggleConstellations() { overlays.constellations.toggle(); syncOverlays() }
     public func toggleDayNight() { overlays.dayNight.toggle(); syncOverlays() }
@@ -278,7 +364,7 @@ public final class AtlasViewModel {
         let hasPinnedSurfaceTarget: Bool = {
             switch selection {
             case .country, .landmark, .mission: true
-            case .body, .constellation, nil: false
+            case .body, .constellation, .solarZone, .halleyComet, nil: false
             }
         }()
         renderer.isAutoRotatePaused = !overlays.autoRotate || !isExplore || hasPinnedSurfaceTarget
@@ -402,6 +488,10 @@ public final class AtlasViewModel {
                 }
                 return
             }
+            if renderer.isHalleyCometAtViewPoint(viewPoint, viewSize: viewSize) {
+                selectHalleyComet()
+                return
+            }
             if overlays.constellations {
                 let ray = renderer.rayFromViewPoint(viewPoint, viewSize: viewSize)
                 if let c = BodyHitTest.hitConstellation(rayDir: ray.dir, constellations: repository.constellations) {
@@ -484,11 +574,20 @@ public final class AtlasViewModel {
             else { selectLandmark(lm) }
         case .moon(let moon):
             switchBody(moon)
+        case .mission(let mission):
+            selectMission(mission)
+        case .solarZone(let zone):
+            selectSolarZone(zone)
+        case .halleyComet:
+            selectHalleyComet()
+        case .hiddenSignal(let id):
+            if id == "pluto" { unlockAndVisitPluto(visitBody: false) }
+            else if id == "halley" { unlockAndInspectHalley(jumpToPerihelion: true) }
         case .constellation(let c):
             selectConstellation(c)
         case .spaceXPad(let missionID):
             openSpaceX(missionID: missionID)
-        case .solarBody, .measurePoint:
+        case .solarBody, .transferProbe, .measurePoint:
             break
         }
     }
@@ -525,15 +624,117 @@ public final class AtlasViewModel {
     }
 
     public func selectMission(_ mission: SpaceMission) {
-        if isSolarSystemView || activeBody.id != mission.bodyID {
+        if mission.bodyID == "pluto" && !progress.plutoUnlocked {
+            unlockAndVisitPluto(visitBody: false)
+        } else if mission.bodyID == "halley" && !progress.halleyUnlocked {
+            unlockAndInspectHalley(jumpToPerihelion: false)
+        }
+
+        let isEscaping: Bool = { if case .escaping = mission.orbitSpec { return true } else { return false } }()
+        if mission.bodyID == "halley" {
+            if !isSolarSystemView { enterSolarSystemView() }
+        } else if isEscaping && isSolarSystemView {
+            // Keep escaping Voyager probes framed in the orrery
+        } else if isSolarSystemView || activeBody.id != mission.bodyID {
             switchBody(SolarSystemCatalog.body(id: mission.bodyID))
         }
         selection = .mission(mission)
+        selectedInstrumentID = mission.instruments.first?.id
+        renderer.selectedMissionID = mission.id
         renderer.selectedCountryID = 0
         progress.visitedMissionIDs.insert(mission.id)
         saveProgress()
-        if let coord = mission.surfaceCoord {
+        if let coord = mission.surfaceCoord, !isSolarSystemView {
             renderer.flyTo(point: coord, distance: 1.95)
+        }
+    }
+
+    public func stepMission(delta: Int) {
+        guard case .mission(let current) = selection else { return }
+        let list = SpaceMissionCatalog.visibleMissions(plutoUnlocked: progress.plutoUnlocked, halleyUnlocked: progress.halleyUnlocked)
+        guard let idx = list.firstIndex(of: current) else { return }
+        let next = list[(idx + delta + list.count) % list.count]
+        selectMission(next)
+    }
+
+    public func selectSolarZone(_ zone: SolarSystemZone) {
+        if !isSolarSystemView { enterSolarSystemView() }
+        if !overlays.solarZones {
+            overlays.solarZones = true
+            syncOverlays()
+        }
+        selection = .solarZone(zone)
+        renderer.selectedSolarBodyID = nil
+        renderer.selectedMissionID = nil
+    }
+
+    public func selectHalleyComet() {
+        if !progress.halleyUnlocked {
+            unlockAndInspectHalley(jumpToPerihelion: false)
+            return
+        }
+        if !isSolarSystemView { enterSolarSystemView() }
+        selection = .halleyComet
+        renderer.selectedSolarBodyID = nil
+        renderer.selectedMissionID = nil
+    }
+
+    public func jumpHalleyToPerihelion() {
+        if !progress.halleyUnlocked { unlockAndInspectHalley(jumpToPerihelion: true); return }
+        if !isSolarSystemView { enterSolarSystemView() }
+        selection = .halleyComet
+        renderer.jumpHalleyToPerihelion()
+    }
+
+    // MARK: - Hidden Easter Eggs: Pluto & Halley's Comet
+
+    public func unlockAndVisitPluto(visitBody: Bool = false) {
+        let isFirstDiscovery = !progress.plutoUnlocked
+        if isFirstDiscovery {
+            progress.plutoUnlocked = true
+            renderer.plutoUnlocked = true
+            saveProgress()
+            showUnlockToast(
+                title: "Pluto & Charon Unlocked",
+                subtitle: "9th in our hearts · Added to Solar System picker & orrery",
+                icon: "sparkles"
+            )
+        }
+        if visitBody {
+            switchBody(SolarSystemCatalog.pluto)
+        } else {
+            enterSolarSystemView()
+            inspectSolarSystemBody(SolarSystemCatalog.pluto)
+            renderer.focusPlutoInOrrery()
+        }
+    }
+
+    public func unlockAndInspectHalley(jumpToPerihelion: Bool = false) {
+        let isFirstDiscovery = !progress.halleyUnlocked
+        if isFirstDiscovery {
+            progress.halleyUnlocked = true
+            renderer.halleyUnlocked = true
+            saveProgress()
+            showUnlockToast(
+                title: "1P/Halley Unlocked",
+                subtitle: "Next perihelion: Jul 28, 2061 · Retrograde dual-tail orbit added",
+                icon: "sparkle"
+            )
+        }
+        enterSolarSystemView()
+        selection = .halleyComet
+        if jumpToPerihelion {
+            renderer.jumpHalleyToPerihelion()
+        }
+    }
+
+    private func showUnlockToast(title: String, subtitle: String, icon: String) {
+        toastTask?.cancel()
+        unlockToast = UnlockToast(title: title, subtitle: subtitle, icon: icon)
+        toastTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(4.2))
+            guard !Task.isCancelled else { return }
+            self?.unlockToast = nil
         }
     }
 

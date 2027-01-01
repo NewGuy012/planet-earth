@@ -27,7 +27,14 @@ struct GlobeUniforms {
     uint4 highlightIDs;      // x = selectedID, y = hoveredID, z = quizCorrectID, w = quizWrongID
     int4 shaderStyle;        // x = style (0 tex, 1 sun, 2..8 moon), y = hoveredTZByte, z = hasCountryMask, w = isSubSphere
     float4 accentTint;       // rgb = moon/body tint, w = modelScale
-    float4 modelOffset;      // xyz = translation for sub-sphere, w = axial spin deg
+    float4 modelOffset;      // xyz = translation for sub-sphere, w = axial spin deg (or solarSystemTime for belts)
+    float4 cutawayParams;    // x = progress (0..1), y = highlightedLayerIdx, z = layerCount, w = innerCoreR
+};
+
+struct InteriorUniforms {
+    float4 layerColorOuterR[5]; // rgb = albedo, w = outerRadiusFraction
+    float4 layerMeta[5];        // x = innerRadiusFraction, y = emissive, z = isHighlighted, w = seed
+    int4 counts;                // x = layerCount, y = highlightedIndex, z = isStar, w = 0
 };
 
 struct BodyVertexIn {
@@ -233,6 +240,15 @@ fragment float4 bodyFragment(
     float flatFade = u.projectionParams.w;
     int style = u.shaderStyle.x;
 
+    // Animated octant cutaway discard on primary 3D body
+    if (u.cutawayParams.x > 0.005 && flatFade < 0.05 && u.shaderStyle.w == 0) {
+        float cutAngle = u.cutawayParams.x * (PI * 0.5);
+        if (in.localDir.y > 0.0 && in.localDir.z > -0.001 && in.localDir.x > -0.001) {
+            float phi = atan2(max(0.0, in.localDir.x), max(0.0, in.localDir.z));
+            if (phi < cutAngle) discard_fragment();
+        }
+    }
+
     // 1. Living Solar Plasma Shader for the Sun
     if (style == 1) {
         float2 uv1 = float2(in.uv.x + time * 0.008, in.uv.y);
@@ -280,6 +296,27 @@ fragment float4 bodyFragment(
         float stripes = smoothstep(0.14, 0.0, abs(sin(in.localDir.x * 22.0 + n1 * 4.0)));
         albedo = mix(float3(0.84, 0.89, 0.94), float3(0.96, 0.98, 1.0), n1);
         albedo = mix(albedo, float3(0.32, 0.64, 0.96), southMask * stripes * 0.85);
+    } else if (style == 9) { // Procedural Pluto with Tombaugh Regio heart & Cthulhu Macula
+        float n1 = fbm(in.localDir * 5.2);
+        float n2 = fbm(in.localDir * 11.0 + 4.3);
+        float latDeg = asin(clamp(in.localDir.y, -1.0, 1.0)) * (180.0 / PI);
+        float lonDeg = atan2(in.localDir.x, in.localDir.z) * (180.0 / PI);
+        // Warm pale tan/ochre nitrogen & methane plains
+        albedo = mix(float3(0.68, 0.56, 0.46), float3(0.86, 0.77, 0.68), n1);
+        // Dark reddish-brown Cthulhu Macula equatorial band
+        float dLonBand = lonDeg + 72.0;
+        float cthulhu = smoothstep(55.0, 18.0, abs(dLonBand)) * smoothstep(22.0, 6.0, abs(latDeg + 4.0));
+        albedo = mix(albedo, float3(0.28, 0.16, 0.12) * (0.8 + 0.35 * n2), cthulhu * 0.85);
+        // Heart-shaped Tombaugh Regio (Sputnik Planitia) centered near (lat 18°, lon 15°)
+        float hx = (lonDeg - 15.0) / 18.0;
+        float hy = (latDeg - 14.0) / 16.5;
+        float a = hx * hx + hy * hy - 1.0;
+        float heartVal = a * a * a - hx * hx * hy * hy * hy;
+        float heartMask = smoothstep(0.18, -0.08, heartVal);
+        float3 leftLobe = float3(0.95, 0.92, 0.86);
+        float3 rightLobe = float3(0.88, 0.82, 0.74);
+        float3 heartCol = mix(leftLobe, rightLobe, smoothstep(-0.3, 0.4, hx)) * (0.94 + 0.08 * n2);
+        albedo = mix(albedo, heartCol, heartMask * 0.94);
     } else { // Procedural Rocky Moon
         float n1 = fbm(in.localDir * 5.8);
         float craters = smoothstep(0.68, 0.86, noise3(in.localDir * 16.0));
@@ -560,4 +597,175 @@ fragment float4 starFragment(StarOut in [[stage_in]], float2 pointCoord [[point_
     if (d > 1.0) discard_fragment();
     float alpha = pow(1.0 - d, 2.2) * in.color.a;
     return float4(in.color.rgb, alpha);
+}
+
+// MARK: - Planetary Interior Cutaway Faces
+
+struct CutawayIn {
+    float3 localPos [[attribute(0)]];
+    float3 localNormal [[attribute(1)]];
+    float planeTag [[attribute(2)]]; // 0 = equatorial floor, 1 = meridian wall, 2 = sweeping wall
+};
+
+struct CutawayOut {
+    float4 position [[position]];
+    float3 localPos;
+    float3 worldPos;
+    float3 worldNormal;
+};
+
+static float3 rotateYVec(float3 v, float rad) {
+    float c = cos(rad);
+    float s = sin(rad);
+    return float3(v.x * c + v.z * s, v.y, -v.x * s + v.z * c);
+}
+
+vertex CutawayOut cutawayFaceVertex(CutawayIn in [[stage_in]], constant GlobeUniforms& u [[buffer(1)]]) {
+    CutawayOut out;
+    float cutAngle = clamp(u.cutawayParams.x, 0.0, 1.0) * (PI * 0.5);
+    float3 p = in.localPos;
+    float3 n = in.localNormal;
+
+    if (in.planeTag < 0.5) {
+        // Equatorial floor encoded as (r, 0, thetaFrac) -> sweep cleanly across [0, cutAngle]
+        float r = p.x;
+        float theta = p.z * cutAngle;
+        p = float3(r * sin(theta), 0.0, r * cos(theta));
+        n = float3(0.0, 1.0, 0.0);
+    } else if (in.planeTag > 1.5) {
+        // Sweeping vertical wall rotates from +Z toward +X by cutAngle
+        p = rotateYVec(p, cutAngle);
+        n = rotateYVec(float3(-1.0, 0.0, 0.0), cutAngle);
+    }
+
+    float spinRad = u.modelOffset.w * DEG_TO_RAD * (1.0 - u.projectionParams.w);
+    float3 worldP = rotateYVec(p, spinRad);
+    float3 worldN = normalize(rotateYVec(n, spinRad));
+    out.position = u.viewProj * float4(worldP, 1.0);
+    out.localPos = p;
+    out.worldPos = worldP;
+    out.worldNormal = worldN;
+    return out;
+}
+
+fragment float4 cutawayFaceFragment(
+    CutawayOut in [[stage_in]],
+    constant GlobeUniforms& u [[buffer(1)]],
+    constant InteriorUniforms& interior [[buffer(3)]]
+) {
+    float r = length(in.localPos);
+    if (r < u.cutawayParams.w * 0.985 || r > 0.999) discard_fragment();
+
+    int count = clamp(interior.counts.x, 1, 5);
+    int hitIdx = 0;
+    for (int i = 0; i < count; i++) {
+        if (r <= interior.layerColorOuterR[i].w) {
+            hitIdx = i;
+            break;
+        }
+        hitIdx = i;
+    }
+
+    float3 baseCol = interior.layerColorOuterR[hitIdx].rgb;
+    float outerR = interior.layerColorOuterR[hitIdx].w;
+    float innerR = interior.layerMeta[hitIdx].x;
+    float emissive = interior.layerMeta[hitIdx].y;
+    bool isHighlighted = (interior.layerMeta[hitIdx].z > 0.5);
+    bool anyHighlighted = (interior.counts.y >= 0);
+
+    // Subtle convection / mineral texture grain inside cutaway walls
+    float time = u.cameraPos.w;
+    float grain = fbm(in.localPos * 9.5 + float3(0.0, emissive > 0.2 ? time * 0.08 : 0.0, 0.0));
+    float seam = smoothstep(0.014, 0.0, abs(r - outerR)) + smoothstep(0.014, 0.0, abs(r - innerR));
+    float3 col = baseCol * (0.80 + 0.34 * grain);
+    col = mix(col, col * 0.42, clamp(seam * 0.65, 0.0, 0.65));
+
+    // Gentle solar/hemispheric shading so all three interior planes read distinctly
+    float3 N = normalize(in.worldNormal);
+    float3 L = normalize(u.solarDir.xyz);
+    float3 V = normalize(u.cameraPos.xyz - in.worldPos);
+    float ndl = abs(dot(N, L)) * 0.5 + 0.5;
+    float ndv = abs(dot(N, V));
+    float shade = (interior.counts.z == 1) ? 1.15 : mix(0.68, 1.12, ndl * 0.72 + ndv * 0.28);
+    col = col * shade + baseCol * emissive * 0.55;
+
+    if (anyHighlighted) {
+        if (isHighlighted) {
+            float pulse = 0.85 + 0.15 * sin(time * 4.5);
+            col = mix(col, float3(0.45, 0.92, 1.0), 0.22 * pulse) * (1.28 * pulse);
+        } else {
+            col *= 0.58;
+        }
+    }
+    return float4(clamp(col, 0.0, 1.4), 1.0);
+}
+
+// MARK: - Orrery Habitable Zone Band
+
+struct ZoneOut {
+    float4 position [[position]];
+    float radiusNorm;
+};
+
+vertex ZoneOut solarZoneVertex(RingIn in [[stage_in]], constant GlobeUniforms& u [[buffer(1)]]) {
+    ZoneOut out;
+    float r = mix(u.ringParams.x, u.ringParams.y, in.posXZ.y);
+    float angle = in.posXZ.x;
+    float3 p = float3(cos(angle) * r, -0.02, sin(angle) * r);
+    out.position = u.viewProj * float4(p, 1.0);
+    out.radiusNorm = in.posXZ.y;
+    return out;
+}
+
+fragment float4 solarZoneFragment(ZoneOut in [[stage_in]], constant GlobeUniforms& u [[buffer(1)]]) {
+    float edgeFade = smoothstep(0.0, 0.16, in.radiusNorm) * smoothstep(1.0, 0.84, in.radiusNorm);
+    float rim = smoothstep(0.08, 0.0, in.radiusNorm) + smoothstep(0.92, 1.0, in.radiusNorm);
+    float alpha = (edgeFade * u.atmosphereColor.w) + rim * u.atmosphereColor.w * 0.55;
+    return float4(u.atmosphereColor.rgb, clamp(alpha, 0.0, 0.55));
+}
+
+// MARK: - GPU Animated Asteroid & Kuiper Belt Particle Sprites
+
+struct BeltIn {
+    float4 orbitParams [[attribute(0)]]; // x = radius, y = baseAngleRad, z = yOffset, w = angularSpeed
+    float4 colorSize [[attribute(1)]];   // rgb = tint, w = pointSize
+};
+
+struct BeltOut {
+    float4 position [[position]];
+    float pointSize [[point_size]];
+    float4 color;
+};
+
+vertex BeltOut beltVertex(BeltIn in [[stage_in]], constant GlobeUniforms& u [[buffer(1)]]) {
+    BeltOut out;
+    float t = u.modelOffset.w;
+    float angle = in.orbitParams.y + t * in.orbitParams.w;
+    float r = in.orbitParams.x;
+    float3 p = float3(cos(angle) * r, in.orbitParams.z, sin(angle) * r);
+    out.position = u.viewProj * float4(p, 1.0);
+    float dist = max(6.0, length(u.cameraPos.xyz - p));
+    out.pointSize = clamp(in.colorSize.w * (24.0 / dist), 1.4, 5.5);
+    out.color = float4(in.colorSize.rgb, 0.72);
+    return out;
+}
+
+fragment float4 beltFragment(BeltOut in [[stage_in]], float2 pointCoord [[point_coord]]) {
+    float d = length(pointCoord - float2(0.5)) * 2.0;
+    if (d > 1.0) discard_fragment();
+    float alpha = smoothstep(1.0, 0.15, d) * in.color.a;
+    return float4(in.color.rgb, alpha);
+}
+
+// MARK: - Comet Dual-Tail Soft Additive Shader
+
+vertex LineOut cometTailVertex(WorldLineIn in [[stage_in]], constant GlobeUniforms& u [[buffer(1)]]) {
+    LineOut out;
+    out.position = u.viewProj * float4(in.pos, 1.0);
+    out.color = in.color;
+    return out;
+}
+
+fragment float4 cometTailFragment(LineOut in [[stage_in]]) {
+    return in.color;
 }

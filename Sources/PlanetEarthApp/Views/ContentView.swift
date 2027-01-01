@@ -65,6 +65,42 @@ struct ContentView: View {
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
 
+            // Mars Hohmann Transfer Launch Window HUD (orrery mode)
+            if vm.isSolarSystemView && vm.overlays.marsLaunchWindow {
+                VStack {
+                    Spacer()
+                    MarsLaunchWindowHUD(vm: vm)
+                        .padding(.bottom, 66)
+                }
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+
+            // First-Discovery Easter Egg Unlock Toast
+            if let toast = vm.unlockToast {
+                VStack {
+                    HStack(spacing: 10) {
+                        Image(systemName: toast.icon)
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(.cyan)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(toast.title)
+                                .font(.system(size: 13, weight: .semibold, design: .rounded))
+                            Text(toast.subtitle)
+                                .font(.system(size: 10.5))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                    .atlasGlassCapsule()
+                    .foregroundStyle(.white)
+                    .padding(.top, 64)
+                    Spacer()
+                }
+                .transition(.move(edge: .top).combined(with: .opacity))
+                .allowsHitTesting(false)
+            }
+
             // Contextual Hover / Weather Status Pill (bottom-left, lifting cleanly above the dock when narrow)
             VStack {
                 Spacer()
@@ -141,6 +177,8 @@ struct ContentView: View {
         .animation(.spring(response: 0.32, dampingFraction: 0.86), value: vm.selection != nil)
         .animation(.spring(response: 0.28, dampingFraction: 0.88), value: vm.showSearch)
         .animation(.spring(response: 0.30, dampingFraction: 0.86), value: vm.showSpaceX)
+        .animation(.spring(response: 0.30, dampingFraction: 0.86), value: vm.unlockToast)
+        .animation(.spring(response: 0.28, dampingFraction: 0.86), value: vm.overlays.marsLaunchWindow)
         .frame(minWidth: 1024, minHeight: 680)
         .background(Color(red: 0.014, green: 0.019, blue: 0.038))
         .onKeyPress(.escape) {

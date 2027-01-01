@@ -188,4 +188,58 @@ struct SphereMathAndProjectionTests {
         #expect(abs((pNear.z / pNear.w) - 0.0) < 1e-5)
         #expect(abs((pFar.z / pFar.w) - 1.0) < 1e-5)
     }
+
+    @Test("Keplerian eccentric orbits match perihelion/aphelion and retrograde Halley direction")
+    func keplerianEccentricOrbits() {
+        let pluto = SolarSystemPhenomenaCatalog.plutoOrbit
+        let halley = SolarSystemPhenomenaCatalog.halleyOrbit
+
+        let pPeri = simd_length(SphereMath.eccentricOrbitPosition(pluto, meanAnomalyRad: 0))
+        let pAph = simd_length(SphereMath.eccentricOrbitPosition(pluto, meanAnomalyRad: .pi))
+        #expect(abs(pPeri - pluto.perihelion) < 1e-3)
+        #expect(abs(pAph - pluto.aphelion) < 1e-3)
+        #expect(pluto.perihelion < SolarSystemCatalog.orrerySpecByID["neptune"]!.orbitRadius)
+
+        let hPeri = simd_length(SphereMath.eccentricOrbitPosition(halley, meanAnomalyRad: 0))
+        let hAph = simd_length(SphereMath.eccentricOrbitPosition(halley, meanAnomalyRad: .pi))
+        #expect(abs(hPeri - halley.perihelion) < 1e-3)
+        #expect(abs(hAph - halley.aphelion) < 1e-3)
+
+        // Orbital angular momentum Y-sign confirms Halley orbits opposite to prograde planets/Pluto
+        let earth = SolarSystemCatalog.orrerySpecByID["earth"]!
+        let eP = SphereMath.solarSystemBodyPosition(earth, timeSec: 1.0)
+        let eV = SphereMath.solarSystemBodyPosition(earth, timeSec: 1.02) - eP
+        let pP = SphereMath.eccentricOrbitPosition(pluto, timeSec: 1.0)
+        let pV = SphereMath.eccentricOrbitVelocityDir(pluto, timeSec: 1.0)
+        let hP = SphereMath.eccentricOrbitPosition(halley, timeSec: 1.0)
+        let hV = SphereMath.eccentricOrbitVelocityDir(halley, timeSec: 1.0)
+        let earthSign = simd_cross(eP, eV).y
+        #expect(earthSign * simd_cross(pP, pV).y > 0)
+        #expect(earthSign * simd_cross(hP, hV).y < 0)
+    }
+
+    @Test("Mars Hohmann transfer snaps to 44.3° phase angle and spans Earth to Mars radii")
+    func marsHohmannTransferAndMissionL2() {
+        let snapT = SphereMath.nextMarsOptimalWindowTime(from: 0.0)
+        #expect(snapT >= 0.0)
+        let snappedPhase = SphereMath.marsPhaseAngleDeg(timeSec: snapT)
+        #expect(abs(snappedPhase - MarsTransferState.optimalPhaseDeg) < 0.15)
+
+        let dOpp = SphereMath.marsEarthDistanceAU(phaseAngleDeg: 0)
+        let dConj = SphereMath.marsEarthDistanceAU(phaseAngleDeg: 180)
+        #expect(abs(dOpp - 0.524) < 0.01)
+        #expect(abs(dConj - 2.524) < 0.01)
+
+        let rE = SolarSystemCatalog.orrerySpecByID["earth"]!.orbitRadius
+        let rM = SolarSystemCatalog.orrerySpecByID["mars"]!.orbitRadius
+        let start = SphereMath.hohmannTransferPosition(launchEarthAngle: 0.4, r1: rE, r2: rM, fraction: 0.0)
+        let end = SphereMath.hohmannTransferPosition(launchEarthAngle: 0.4, r1: rE, r2: rM, fraction: 1.0)
+        #expect(abs(simd_length(start) - rE) < 1e-3)
+        #expect(abs(simd_length(end) - rM) < 1e-3)
+
+        // JWST L2 sits strictly anti-solar
+        let sunDir = simd_normalize(SIMD3<Float>(0.6, 0.2, 0.77))
+        let jwstPos = SphereMath.missionWorldPosition(.lagrangeL2(radius: 2.38), timeSec: 5.0, solarDir: sunDir)
+        #expect(simd_dot(simd_normalize(jwstPos), sunDir) < -0.999)
+    }
 }

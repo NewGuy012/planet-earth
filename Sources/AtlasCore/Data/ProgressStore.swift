@@ -8,9 +8,25 @@ public struct AtlasProgress: Codable, Equatable, Sendable {
     public var bestScoreByMode: [String: Int] = [:]
     public var bestStreakByMode: [String: Int] = [:]
     public var spaceXUnlocked: Bool = false
+    public var plutoUnlocked: Bool = false
+    public var halleyUnlocked: Bool = false
     public var overlays: MapOverlays = MapOverlays()
 
     public init() {}
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        discoveredCountryISOs = try c.decodeIfPresent(Set<String>.self, forKey: .discoveredCountryISOs) ?? []
+        visitedLandmarkIDs = try c.decodeIfPresent(Set<String>.self, forKey: .visitedLandmarkIDs) ?? []
+        visitedMissionIDs = try c.decodeIfPresent(Set<String>.self, forKey: .visitedMissionIDs) ?? []
+        visitedBodyIDs = try c.decodeIfPresent(Set<String>.self, forKey: .visitedBodyIDs) ?? ["earth"]
+        bestScoreByMode = try c.decodeIfPresent([String: Int].self, forKey: .bestScoreByMode) ?? [:]
+        bestStreakByMode = try c.decodeIfPresent([String: Int].self, forKey: .bestStreakByMode) ?? [:]
+        spaceXUnlocked = try c.decodeIfPresent(Bool.self, forKey: .spaceXUnlocked) ?? false
+        plutoUnlocked = try c.decodeIfPresent(Bool.self, forKey: .plutoUnlocked) ?? false
+        halleyUnlocked = try c.decodeIfPresent(Bool.self, forKey: .halleyUnlocked) ?? false
+        overlays = try c.decodeIfPresent(MapOverlays.self, forKey: .overlays) ?? MapOverlays()
+    }
 }
 
 public final class ProgressStore: @unchecked Sendable {

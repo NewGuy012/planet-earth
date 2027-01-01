@@ -88,6 +88,10 @@ struct InspectorCardView: View {
                 missionContent(mission)
             case .constellation(let constellation):
                 constellationContent(constellation)
+            case .solarZone(let zone):
+                solarZoneContent(zone)
+            case .halleyComet:
+                halleyContent()
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -98,15 +102,25 @@ struct InspectorCardView: View {
     private var headerInfo: (badge: String, title: String, subtitle: String) {
         switch target {
         case .country(let c):
-            (c.region, "\(c.flagEmoji) \(c.name)", c.officialName == c.name ? c.subregion : c.officialName)
+            return (c.region, "\(c.flagEmoji) \(c.name)", c.officialName == c.name ? c.subregion : c.officialName)
         case .body(let b):
-            (b.kind == .star ? "STAR" : (b.kind == .moon ? "MOON" : "PLANET"), b.name, b.subtitle)
+            let kindLabel: String = switch b.kind {
+            case .star: "STAR"
+            case .planet: "PLANET"
+            case .dwarfPlanet: "DWARF PLANET"
+            case .moon: "MOON"
+            }
+            return (kindLabel, b.name, b.subtitle)
         case .landmark(let lm):
-            (lm.era.rawValue, lm.name, lm.locationName)
+            return (lm.era.rawValue, lm.name, lm.locationName)
         case .mission(let m):
-            (m.agency, m.name, m.status)
+            return (m.agency, m.name, m.status)
         case .constellation(let con):
-            ("IAU · \(con.id)", con.name, con.englishName)
+            return ("IAU · \(con.id)", con.name, con.englishName)
+        case .solarZone(let zone):
+            return ("SOLAR SYSTEM ZONE", zone.name, zone.subtitle)
+        case .halleyComet:
+            return ("PERIODIC COMET · \(HalleyCometInfo.designation)", HalleyCometInfo.name, "Retrograde Eccentric Orbit")
         }
     }
 
@@ -283,6 +297,32 @@ struct InspectorCardView: View {
             .foregroundStyle(.white.opacity(0.86))
             .fixedSize(horizontal: false, vertical: true)
 
+        if let note = b.reclassificationNote {
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 5) {
+                    Image(systemName: "info.circle.fill")
+                        .font(.system(size: 9.5))
+                        .foregroundStyle(.orange)
+                    Text("WHY A DWARF PLANET? (IAU 2006)")
+                        .font(.system(size: 9, weight: .bold, design: .rounded))
+                        .tracking(0.6)
+                        .foregroundStyle(.orange.opacity(0.95))
+                }
+                Text(note)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.white.opacity(0.86))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.orange.opacity(0.10), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.orange.opacity(0.28), lineWidth: 0.6))
+        }
+
+        if vm.overlays.interiorCutaway && !vm.isSolarSystemView && vm.activeBody.id == b.id {
+            interiorLayersSection(b)
+        }
+
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 5) {
                 Image(systemName: b.isEarth ? "sun.max.fill" : "figure.stand")
@@ -315,7 +355,7 @@ struct InspectorCardView: View {
         let moons = SolarSystemCatalog.moons(of: b.id)
         if !moons.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
-                Text("ORBITING MOONS & SATELLITES")
+                Text(b.kind == .dwarfPlanet ? "BINARY COMPANION" : "ORBITING MOONS & SATELLITES")
                     .font(.system(size: 9, weight: .semibold, design: .rounded))
                     .tracking(0.6)
                     .foregroundStyle(.secondary)
@@ -330,6 +370,41 @@ struct InspectorCardView: View {
                                     .frame(width: 6, height: 6)
                                 Text(moon.name)
                                     .font(.system(size: 11, weight: .medium))
+                                Spacer()
+                            }
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 7))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+
+        let bodyMissions = SpaceMissionCatalog.missions(for: b.id, includeSecondary: true).filter { m in
+            if m.bodyID == "pluto" && !vm.progress.plutoUnlocked { return false }
+            if m.bodyID == "halley" && !vm.progress.halleyUnlocked { return false }
+            return true
+        }
+        if !bodyMissions.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("ACTIVE & HISTORIC MISSIONS")
+                    .font(.system(size: 9, weight: .semibold, design: .rounded))
+                    .tracking(0.6)
+                    .foregroundStyle(.secondary)
+                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 5) {
+                    ForEach(bodyMissions) { m in
+                        Button {
+                            vm.selectMission(m)
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: m.surfaceCoord != nil ? "figure.walk" : "antenna.radiowaves.left.and.right")
+                                    .font(.system(size: 9.5))
+                                    .foregroundStyle(.cyan)
+                                Text(m.shortLabel)
+                                    .font(.system(size: 10.5, weight: .medium))
+                                    .lineLimit(1)
                                 Spacer()
                             }
                             .padding(.horizontal, 8)
@@ -391,32 +466,298 @@ struct InspectorCardView: View {
         .controlSize(.small)
     }
 
+    // MARK: - Planetary Interior Interactive Layers
+
+    @ViewBuilder
+    private func interiorLayersSection(_ b: PlanetaryBody) -> some View {
+        let layers = b.interiorLayers
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Image(systemName: "circle.dashed.inset.filled")
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .foregroundStyle(.orange)
+                Text("PLANETARY INTERIOR")
+                    .font(.system(size: 9, weight: .bold, design: .rounded))
+                    .tracking(0.7)
+                    .foregroundStyle(.orange.opacity(0.92))
+                Spacer()
+                if vm.highlightedInteriorLayerIndex != nil {
+                    Button("Clear") { vm.highlightedInteriorLayerIndex = nil }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(.cyan)
+                }
+            }
+
+            ForEach(Array(layers.enumerated()), id: \.element.id) { idx, layer in
+                let isHot = vm.highlightedInteriorLayerIndex == idx
+                Button {
+                    vm.highlightedInteriorLayerIndex = isHot ? nil : idx
+                } label: {
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 7) {
+                            RoundedRectangle(cornerRadius: 3)
+                                .fill(Color(rgb: layer.color))
+                                .frame(width: 10, height: 10)
+                            Text(layer.name)
+                                .font(.system(size: 11, weight: .semibold))
+                            Spacer()
+                            Text(layer.tempLabel)
+                                .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                                .foregroundStyle(.cyan.opacity(0.9))
+                        }
+                        HStack(spacing: 5) {
+                            Text(layer.stateLabel)
+                                .foregroundStyle(.secondary)
+                            Text("·")
+                                .foregroundStyle(.secondary)
+                            Text(layer.depthLabel)
+                                .foregroundStyle(.secondary)
+                        }
+                        .font(.system(size: 9.5))
+                        if isHot {
+                            Text(layer.composition)
+                                .font(.system(size: 10.5))
+                                .foregroundStyle(.white.opacity(0.9))
+                                .fixedSize(horizontal: false, vertical: true)
+                                .padding(.top, 2)
+                        }
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 6)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(isHot ? Color.cyan.opacity(0.18) : Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 9))
+                    .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(isHot ? Color.cyan.opacity(0.6) : .clear, lineWidth: 0.7))
+                }
+                .buttonStyle(.plain)
+                .onHover { hovering in
+                    if hovering {
+                        vm.highlightedInteriorLayerIndex = idx
+                    } else if vm.highlightedInteriorLayerIndex == idx {
+                        vm.highlightedInteriorLayerIndex = nil
+                    }
+                }
+            }
+        }
+        .padding(10)
+        .background(.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.orange.opacity(0.22), lineWidth: 0.6))
+    }
+
     // MARK: - NASA Missions & Instruments
 
     @ViewBuilder
     private func missionContent(_ m: SpaceMission) -> some View {
-        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
-            StatTile(label: "Launched", value: m.launched)
-            StatTile(label: "Altitude", value: m.altitudeLabel)
-            StatTile(label: "Velocity", value: m.speedLabel)
-            StatTile(label: "Target Body", value: SolarSystemCatalog.body(id: m.bodyID).name)
+        let hostName = m.bodyID == "halley" ? HalleyCometInfo.name : SolarSystemCatalog.body(id: m.bodyID).name
+        if m.bodyID == "halley" {
+            Button {
+                vm.selectHalleyComet()
+            } label: {
+                Label("Inspect \(HalleyCometInfo.name)", systemImage: "sparkle")
+                    .font(.system(size: 11, weight: .semibold))
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(.cyan)
+            .controlSize(.small)
+        } else {
+            Button {
+                vm.switchBody(SolarSystemCatalog.body(id: m.bodyID))
+            } label: {
+                Label("Explore \(hostName)", systemImage: "scope")
+                    .font(.system(size: 11, weight: .semibold))
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            .tint(.cyan)
+            .controlSize(.small)
         }
 
-        VStack(alignment: .leading, spacing: 3) {
-            Text("KEY INSTRUMENTS")
-                .font(.system(size: 9, weight: .semibold, design: .rounded))
-                .tracking(0.6)
-                .foregroundStyle(.secondary)
-            Text(m.keyInstruments)
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(.yellow.opacity(0.92))
-                .fixedSize(horizontal: false, vertical: true)
+        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+            StatTile(label: "Launched", value: m.launched)
+            StatTile(label: "One-Way Signal", value: m.lightTimeLabel)
+            StatTile(label: "Altitude", value: m.altitudeLabel)
+            StatTile(label: "Velocity", value: m.speedLabel)
         }
 
         Text(m.summary)
             .font(.system(size: 12))
             .foregroundStyle(.white.opacity(0.86))
             .fixedSize(horizontal: false, vertical: true)
+
+        VStack(alignment: .leading, spacing: 6) {
+            Text("INSTRUMENTS & PAYLOADS")
+                .font(.system(size: 9, weight: .semibold, design: .rounded))
+                .tracking(0.6)
+                .foregroundStyle(.secondary)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 5) {
+                    ForEach(m.instruments) { inst in
+                        let isSel = (vm.selectedInstrumentID ?? m.instruments.first?.id) == inst.id
+                        Button {
+                            vm.selectedInstrumentID = inst.id
+                        } label: {
+                            Text(inst.name)
+                                .font(.system(size: 10.5, weight: isSel ? .semibold : .medium))
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 4)
+                                .background(isSel ? Color.yellow.opacity(0.24) : Color.white.opacity(0.08), in: Capsule())
+                                .foregroundStyle(isSel ? .yellow : .white.opacity(0.84))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+
+            if let inst = m.instruments.first(where: { $0.id == vm.selectedInstrumentID }) ?? m.instruments.first {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text(inst.name)
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(.yellow)
+                        Spacer()
+                        pill(inst.category, color: .yellow)
+                    }
+                    Text(inst.role)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.white.opacity(0.86))
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text("“\(inst.discovery)”")
+                        .font(.system(size: 10.5).italic())
+                        .foregroundStyle(.cyan.opacity(0.9))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(.yellow.opacity(0.22), lineWidth: 0.6))
+            }
+        }
+
+        HStack {
+            Button { vm.stepMission(delta: -1) } label: {
+                Label("Prev", systemImage: "chevron.left")
+            }
+            Spacer()
+            Button { vm.stepMission(delta: 1) } label: {
+                HStack(spacing: 4) { Text("Next"); Image(systemName: "chevron.right") }
+            }
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+    }
+
+    // MARK: - Solar System Zone Inspector
+
+    @ViewBuilder
+    private func solarZoneContent(_ zone: SolarSystemZone) -> some View {
+        StatTile(label: "Distance from Sun", value: zone.distanceLabel)
+        Text(zone.summary)
+            .font(.system(size: 12))
+            .foregroundStyle(.white.opacity(0.88))
+            .fixedSize(horizontal: false, vertical: true)
+
+        VStack(alignment: .leading, spacing: 6) {
+            Text("KEY ASTROPHYSICS")
+                .font(.system(size: 9, weight: .bold, design: .rounded))
+                .tracking(0.6)
+                .foregroundStyle(Color(rgb: zone.accentColor))
+            ForEach(zone.keyFacts, id: \.self) { fact in
+                HStack(alignment: .top, spacing: 6) {
+                    Circle()
+                        .fill(Color(rgb: zone.accentColor))
+                        .frame(width: 5, height: 5)
+                        .padding(.top, 5)
+                    Text(fact)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.white.opacity(0.84))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .padding(10)
+        .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 11))
+
+        if zone.id == "kuiper-belt" && vm.progress.plutoUnlocked {
+            Button {
+                vm.switchBody(SolarSystemCatalog.pluto)
+            } label: {
+                Label("Visit Pluto", systemImage: "scope")
+                    .font(.system(size: 11, weight: .semibold))
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(.cyan)
+            .controlSize(.small)
+        }
+    }
+
+    // MARK: - Halley's Comet Inspector
+
+    @ViewBuilder
+    private func halleyContent() -> some View {
+        Button {
+            vm.jumpHalleyToPerihelion()
+        } label: {
+            Label("Jump to Perihelion", systemImage: "flame.fill")
+                .font(.system(size: 11.5, weight: .semibold))
+                .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.borderedProminent)
+        .tint(.cyan)
+        .controlSize(.small)
+
+        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+            StatTile(label: "Period", value: "\(HalleyCometInfo.orbitalPeriodYears) yr")
+            StatTile(label: "Inclination", value: String(format: "%.1f° (Retro)", HalleyCometInfo.inclinationDeg))
+            StatTile(label: "Last Visit", value: HalleyCometInfo.lastPerihelion)
+            StatTile(label: "Next Visit", value: HalleyCometInfo.nextPerihelion)
+            StatTile(label: "Nucleus", value: HalleyCometInfo.nucleusDimensions)
+            StatTile(label: "Eccentricity", value: String(format: "%.3f", HalleyCometInfo.eccentricity))
+        }
+
+        Text(HalleyCometInfo.overview)
+            .font(.system(size: 12))
+            .foregroundStyle(.white.opacity(0.86))
+            .fixedSize(horizontal: false, vertical: true)
+
+        VStack(alignment: .leading, spacing: 5) {
+            Text("TWO TAILS AWAY FROM THE SUN")
+                .font(.system(size: 9, weight: .bold, design: .rounded))
+                .tracking(0.6)
+                .foregroundStyle(.cyan)
+            Text(HalleyCometInfo.tailPhysics)
+                .font(.system(size: 11))
+                .foregroundStyle(.white.opacity(0.86))
+                .fixedSize(horizontal: false, vertical: true)
+            Text("Earth meteor showers: \(HalleyCometInfo.meteorShowers)")
+                .font(.system(size: 10.5))
+                .foregroundStyle(.yellow.opacity(0.92))
+        }
+        .padding(10)
+        .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 11))
+
+        if let giotto = SpaceMissionCatalog.mission(id: HalleyCometInfo.linkedMissionID) {
+            Button {
+                vm.selectMission(giotto)
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "antenna.radiowaves.left.and.right")
+                        .foregroundStyle(.cyan)
+                    Text("Inspect ESA Giotto Probe (1986 Flyby)")
+                        .font(.system(size: 11, weight: .semibold))
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 9.5))
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
+                .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 9))
+            }
+            .buttonStyle(.plain)
+        }
     }
 
     // MARK: - Constellation
@@ -473,6 +814,8 @@ struct InspectorCardView: View {
                     vm.renderer.selectedCountryID = 0
                     vm.renderer.selectedConstellationID = nil
                     vm.renderer.selectedSolarBodyID = nil
+                    vm.renderer.selectedMissionID = nil
+                    vm.highlightedInteriorLayerIndex = nil
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 18))

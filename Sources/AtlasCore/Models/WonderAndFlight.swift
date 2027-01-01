@@ -448,6 +448,14 @@ public enum LandmarkCatalog {
             yearBuilt: "Observed since 1665+", dimensions: "~16,000 km wide",
             summary: "A colossal persistent anticyclonic storm spinning counterclockwise roughly every six Earth days with outer wind gusts exceeding 430 km/h.",
             highlightFact: "Wide enough to swallow Earth whole."
+        ),
+        PlanetaryLandmark(
+            id: "tombaugh-regio", bodyID: "pluto", name: "Tombaugh Regio (Sputnik Planitia)",
+            era: .planetary, status: .naturalFeature, locationName: "Equatorial Pluto",
+            lat: 18.0, lon: 15.0, elevationMeters: -3_000,
+            yearBuilt: "Mapped Jul 14, 2015", dimensions: "~1,590 km wide nitrogen-ice heart",
+            summary: "A dazzling heart-shaped basin whose western lobe, Sputnik Planitia, is a churning glacier of solid nitrogen, methane, and carbon-monoxide ice constantly erasing craters via slow convection.",
+            highlightFact: "Discovered in New Horizons' iconic 2015 flyby portrait, named after Clyde Tombaugh."
         )
     ]
 

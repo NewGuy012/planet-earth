@@ -7,9 +7,13 @@ public struct MapOverlays: Codable, Hashable, Sendable {
     public var timeZones: Bool = false
     public var wonders: Bool = true
     public var moons: Bool = true
+    public var missions: Bool = true
     public var constellations: Bool = false
     public var dayNight: Bool = true
     public var autoRotate: Bool = false
+    public var interiorCutaway: Bool = false
+    public var solarZones: Bool = false
+    public var marsLaunchWindow: Bool = false
     public var spaceXEasterEgg: Bool = false
     /// When nil, uses live system UTC time for the solar terminator.
     public var solarTimeOverride: Date? = nil
@@ -24,10 +28,14 @@ public struct MapOverlays: Codable, Hashable, Sendable {
         timeZones = try c.decodeIfPresent(Bool.self, forKey: .timeZones) ?? false
         wonders = try c.decodeIfPresent(Bool.self, forKey: .wonders) ?? true
         moons = try c.decodeIfPresent(Bool.self, forKey: .moons) ?? true
+        missions = try c.decodeIfPresent(Bool.self, forKey: .missions) ?? true
         constellations = try c.decodeIfPresent(Bool.self, forKey: .constellations) ?? false
         dayNight = try c.decodeIfPresent(Bool.self, forKey: .dayNight) ?? true
-        // Default off so existing saved progress.json files without this key decode cleanly.
+        // Default off so existing saved progress.json files without these keys decode cleanly.
         autoRotate = try c.decodeIfPresent(Bool.self, forKey: .autoRotate) ?? false
+        interiorCutaway = try c.decodeIfPresent(Bool.self, forKey: .interiorCutaway) ?? false
+        solarZones = try c.decodeIfPresent(Bool.self, forKey: .solarZones) ?? false
+        marsLaunchWindow = try c.decodeIfPresent(Bool.self, forKey: .marsLaunchWindow) ?? false
         spaceXEasterEgg = try c.decodeIfPresent(Bool.self, forKey: .spaceXEasterEgg) ?? false
         solarTimeOverride = try c.decodeIfPresent(Date.self, forKey: .solarTimeOverride)
     }
@@ -87,6 +95,8 @@ public enum SelectionTarget: Hashable, Sendable {
     case landmark(PlanetaryLandmark)
     case mission(SpaceMission)
     case constellation(Constellation)
+    case solarZone(SolarSystemZone)
+    case halleyComet
 }
 
 public enum WeatherDataSourceStatus: Equatable, Sendable {

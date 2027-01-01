@@ -4,6 +4,7 @@ import simd
 public enum BodyKind: String, Codable, Sendable, CaseIterable {
     case star
     case planet
+    case dwarfPlanet
     case moon
 }
 
@@ -30,7 +31,45 @@ public enum SurfaceShaderStyle: String, Codable, Sendable {
     case proceduralCallisto // Dark heavily cratered ice-rock crust
     case proceduralTitan   // Dense amber nitrogen-methane haze
     case proceduralEnceladus // Bright white ice with blue tiger-stripe plumes
-    case proceduralRocky   // Cratered rocky grey/dusty moon surface (Phobos, Deimos, Mimas, Titania, Miranda, Rhea, Triton)
+    case proceduralRocky   // Cratered rocky grey/dusty moon surface (Phobos, Deimos, Mimas, Titania, Miranda, Rhea, Triton, Charon)
+    case proceduralPluto   // Nitrogen/methane ice plains with dark Cthulhu band & bright Tombaugh Regio heart
+}
+
+public struct PlanetaryLayer: Identifiable, Hashable, Sendable {
+    public let id: String
+    public let name: String
+    public let innerRadiusFraction: Float
+    public let outerRadiusFraction: Float
+    public let color: SIMD3<Float>
+    public let emissive: Float
+    public let depthLabel: String
+    public let tempLabel: String
+    public let stateLabel: String
+    public let composition: String
+
+    public init(
+        id: String,
+        name: String,
+        innerRadiusFraction: Float,
+        outerRadiusFraction: Float,
+        color: SIMD3<Float>,
+        emissive: Float = 0.0,
+        depthLabel: String,
+        tempLabel: String,
+        stateLabel: String,
+        composition: String
+    ) {
+        self.id = id
+        self.name = name
+        self.innerRadiusFraction = innerRadiusFraction
+        self.outerRadiusFraction = outerRadiusFraction
+        self.color = color
+        self.emissive = emissive
+        self.depthLabel = depthLabel
+        self.tempLabel = tempLabel
+        self.stateLabel = stateLabel
+        self.composition = composition
+    }
 }
 
 public struct SurfaceExperience: Hashable, Sendable {
@@ -73,12 +112,46 @@ public struct PlanetaryBody: Identifiable, Hashable, Sendable {
     public let capabilities: BodyCapabilities
     public let overview: String
     public let surfaceExperience: SurfaceExperience
+    public let reclassificationNote: String?
     // Visual orbital parameters when rendered as a moon around its parent planet
     public let visualOrbitRadius: Float
     public let visualOrbitInclinationDeg: Float
     public let visualOrbitSpeed: Float
     public let visualInitialPhaseRad: Float
     public let visualScaleRelativeToParent: Float
+
+    public var interiorLayers: [PlanetaryLayer] {
+        PlanetaryInteriorCatalog.layers(for: id)
+    }
+
+    public init(
+        id: String, kind: BodyKind, parentID: String?,
+        name: String, subtitle: String,
+        meanRadiusKm: Double, gravityMS2: Double, meanTempC: Double,
+        axialTiltDeg: Double, rotationPeriodHours: Double, orbitalPeriodDays: Double,
+        distanceFromParentLabel: String, atmosphereSummary: String,
+        atmosphereColor: SIMD3<Float>, atmosphereIntensity: Float, accentTint: SIMD3<Float>,
+        hasRings: Bool, ringInnerRadius: Float, ringOuterRadius: Float, ringTint: SIMD3<Float>,
+        surfaceShaderStyle: SurfaceShaderStyle, dayTextureName: String?, nightTextureName: String?, terrainTextureName: String?,
+        capabilities: BodyCapabilities, overview: String, surfaceExperience: SurfaceExperience,
+        reclassificationNote: String? = nil,
+        visualOrbitRadius: Float, visualOrbitInclinationDeg: Float, visualOrbitSpeed: Float,
+        visualInitialPhaseRad: Float, visualScaleRelativeToParent: Float
+    ) {
+        self.id = id; self.kind = kind; self.parentID = parentID
+        self.name = name; self.subtitle = subtitle
+        self.meanRadiusKm = meanRadiusKm; self.gravityMS2 = gravityMS2; self.meanTempC = meanTempC
+        self.axialTiltDeg = axialTiltDeg; self.rotationPeriodHours = rotationPeriodHours; self.orbitalPeriodDays = orbitalPeriodDays
+        self.distanceFromParentLabel = distanceFromParentLabel; self.atmosphereSummary = atmosphereSummary
+        self.atmosphereColor = atmosphereColor; self.atmosphereIntensity = atmosphereIntensity; self.accentTint = accentTint
+        self.hasRings = hasRings; self.ringInnerRadius = ringInnerRadius; self.ringOuterRadius = ringOuterRadius; self.ringTint = ringTint
+        self.surfaceShaderStyle = surfaceShaderStyle; self.dayTextureName = dayTextureName; self.nightTextureName = nightTextureName; self.terrainTextureName = terrainTextureName
+        self.capabilities = capabilities; self.overview = overview; self.surfaceExperience = surfaceExperience
+        self.reclassificationNote = reclassificationNote
+        self.visualOrbitRadius = visualOrbitRadius; self.visualOrbitInclinationDeg = visualOrbitInclinationDeg
+        self.visualOrbitSpeed = visualOrbitSpeed; self.visualInitialPhaseRad = visualInitialPhaseRad
+        self.visualScaleRelativeToParent = visualScaleRelativeToParent
+    }
 
     public var isStar: Bool { kind == .star }
     public var isEarth: Bool { id == "earth" }
@@ -640,6 +713,52 @@ public enum SolarSystemCatalog {
                 summary: "Frozen pink nitrogen snow and cantaloupe-textured ice crunch at -235 °C while dark geysers hiss 8 km into a whisper-thin haze. Cobalt Neptune hangs gigantic in the sky as the Sun shrinks to a dazzling star 900× fainter than at home."
             ),
             visualOrbitRadius: 2.02, visualOrbitInclinationDeg: 22.0, visualOrbitSpeed: -0.22, visualInitialPhaseRad: 1.4, visualScaleRelativeToParent: 0.072
+        ),
+
+        // MARK: - Hidden Easter Egg: Dwarf Planet Pluto & Binary Companion Charon
+        PlanetaryBody(
+            id: "pluto", kind: .dwarfPlanet, parentID: "sun",
+            name: "Pluto", subtitle: "Kuiper Belt Dwarf Planet",
+            meanRadiusKm: 1_188.3, gravityMS2: 0.62, meanTempC: -229,
+            axialTiltDeg: 122.53, rotationPeriodHours: -153.29, orbitalPeriodDays: 90_560,
+            distanceFromParentLabel: "5.91B km (39.5 AU avg)",
+            atmosphereSummary: "Ultra-thin N₂, CH₄ & CO blue haze (10 µbar)",
+            atmosphereColor: SIMD3(0.54, 0.74, 0.98), atmosphereIntensity: 0.34,
+            accentTint: SIMD3(0.84, 0.72, 0.62),
+            hasRings: false, ringInnerRadius: 0, ringOuterRadius: 0, ringTint: .zero,
+            surfaceShaderStyle: .proceduralPluto,
+            dayTextureName: nil, nightTextureName: nil, terrainTextureName: nil,
+            capabilities: [.landmarks, .moons, .dayNight],
+            overview: "The largest known Kuiper Belt world by volume, sculpted by towering water-ice mountains, dark reddish tholins, and the bright heart-shaped nitrogen glacier Tombaugh Regio. Its eccentric 17° tilted orbit briefly brings it closer to the Sun than Neptune.",
+            surfaceExperience: SurfaceExperience(
+                survivalTime: "~15 sec (vacuum)",
+                feelTag: "0.06× g · 8 m leap",
+                summary: "Blue twilight hazes drift above pink nitrogen plains and jagged water-ice peaks while the Sun burns like an extraordinarily bright star 1,000× dimmer than on Earth. Charon hangs motionless in the black sky, locked face-to-face forever."
+            ),
+            reclassificationNote: "In 2006, the IAU defined a planet as needing to (1) orbit the Sun, (2) be round via self-gravity, and (3) clear its orbital neighborhood. Sharing the Kuiper Belt with thousands of icy cousins placed Pluto in the dwarf-planet class — though its active geology rivals any world.",
+            visualOrbitRadius: 0, visualOrbitInclinationDeg: 0, visualOrbitSpeed: 0, visualInitialPhaseRad: 0, visualScaleRelativeToParent: 1
+        ),
+
+        PlanetaryBody(
+            id: "charon", kind: .moon, parentID: "pluto",
+            name: "Charon", subtitle: "Binary Companion of Pluto",
+            meanRadiusKm: 606.0, gravityMS2: 0.288, meanTempC: -220,
+            axialTiltDeg: 0, rotationPeriodHours: 153.29, orbitalPeriodDays: 6.387,
+            distanceFromParentLabel: "19,591 km from Pluto",
+            atmosphereSummary: "None (airless frozen crust)",
+            atmosphereColor: .zero, atmosphereIntensity: 0,
+            accentTint: SIMD3(0.68, 0.65, 0.63),
+            hasRings: false, ringInnerRadius: 0, ringOuterRadius: 0, ringTint: .zero,
+            surfaceShaderStyle: .proceduralRocky,
+            dayTextureName: nil, nightTextureName: nil, terrainTextureName: nil,
+            capabilities: [.dayNight],
+            overview: "So large relative to Pluto (over half its diameter) that the pair orbit a shared barycenter in space outside Pluto's surface — making them a true double-world system capped by a rust-red north pole (Mordor Macula).",
+            surfaceExperience: SurfaceExperience(
+                survivalTime: "~15 sec (vacuum)",
+                feelTag: "0.03× g · 17 m leap",
+                summary: "Brittle water-ice canyons slice across a silent gray world bathed in twilight. Directly overhead, heart-marked Pluto never rises or sets — hovering huge and steady across a sky sprinkled with Kuiper Belt stars."
+            ),
+            visualOrbitRadius: 2.15, visualOrbitInclinationDeg: 3.0, visualOrbitSpeed: 0.22, visualInitialPhaseRad: 1.0, visualScaleRelativeToParent: 0.51
         )
     ]
 
@@ -647,8 +766,10 @@ public enum SolarSystemCatalog {
 
     public static var earth: PlanetaryBody { byID["earth"]! }
     public static var mars: PlanetaryBody { byID["mars"]! }
+    public static var pluto: PlanetaryBody { byID["pluto"]! }
 
     public static let primaryBodies: [PlanetaryBody] = allBodies.filter { $0.kind == .star || $0.kind == .planet }
+    public static let dwarfPlanets: [PlanetaryBody] = allBodies.filter { $0.kind == .dwarfPlanet }
 
     private static let moonsByParent: [String: [PlanetaryBody]] = Dictionary(
         grouping: allBodies.filter { $0.kind == .moon },
@@ -677,4 +798,117 @@ public enum SolarSystemCatalog {
     ]
 
     public static let orrerySpecByID: [String: SolarSystemOrbitSpec] = Dictionary(uniqueKeysWithValues: orrerySpecs.map { ($0.bodyID, $0) })
+}
+
+// MARK: - Planetary Interior Layers (All 25 Worlds)
+
+public enum PlanetaryInteriorCatalog {
+    public static let byBodyID: [String: [PlanetaryLayer]] = [
+        "sun": [
+            PlanetaryLayer(id: "sun-core", name: "Fusion Core", innerRadiusFraction: 0.0, outerRadiusFraction: 0.25, color: SIMD3(1.0, 0.96, 0.80), emissive: 1.4, depthLabel: "522,000–696,000 km", tempLabel: "15M °C", stateLabel: "Dense Plasma", composition: "H → He nuclear fusion reactor generating 99% of solar energy"),
+            PlanetaryLayer(id: "sun-rad", name: "Radiative Zone", innerRadiusFraction: 0.25, outerRadiusFraction: 0.70, color: SIMD3(1.0, 0.64, 0.18), emissive: 0.9, depthLabel: "209,000–522,000 km", tempLabel: "2M–7M °C", stateLabel: "Ionized Plasma", composition: "Photons scatter for ~100,000 years outward through dense plasma"),
+            PlanetaryLayer(id: "sun-conv", name: "Convective Zone", innerRadiusFraction: 0.70, outerRadiusFraction: 0.96, color: SIMD3(0.94, 0.36, 0.08), emissive: 0.65, depthLabel: "500–209,000 km", tempLabel: "5,500–2M °C", stateLabel: "Boiling Plasma", composition: "Giant overturning plasma cells driving magnetic fields & sunspots"),
+            PlanetaryLayer(id: "sun-photo", name: "Photosphere", innerRadiusFraction: 0.96, outerRadiusFraction: 1.0, color: SIMD3(1.0, 0.78, 0.32), emissive: 1.0, depthLabel: "0–500 km", tempLabel: "5,500 °C", stateLabel: "Glowing Gas", composition: "Visible boiling surface emitting nearly all sunlight")
+        ],
+        "mercury": [
+            PlanetaryLayer(id: "mer-inner", name: "Solid Inner Core", innerRadiusFraction: 0.0, outerRadiusFraction: 0.40, color: SIMD3(0.92, 0.84, 0.62), emissive: 0.25, depthLabel: "1,460–2,440 km", tempLabel: "~1,700 °C", stateLabel: "Solid Metal", composition: "Crystallized iron-nickel alloy under high core pressure"),
+            PlanetaryLayer(id: "mer-outer", name: "Molten Iron Core", innerRadiusFraction: 0.40, outerRadiusFraction: 0.83, color: SIMD3(0.88, 0.46, 0.16), emissive: 0.45, depthLabel: "415–1,460 km", tempLabel: "~1,500 °C", stateLabel: "Liquid Metal", composition: "Oversized core spanning ~85% of Mercury's radius"),
+            PlanetaryLayer(id: "mer-mantle", name: "Silicate Mantle", innerRadiusFraction: 0.83, outerRadiusFraction: 0.96, color: SIMD3(0.46, 0.34, 0.28), emissive: 0.0, depthLabel: "35–415 km", tempLabel: "400–1,200 °C", stateLabel: "Solid Rock", composition: "Thin rocky shell rich in magnesium silicates"),
+            PlanetaryLayer(id: "mer-crust", name: "Cratered Crust", innerRadiusFraction: 0.96, outerRadiusFraction: 1.0, color: SIMD3(0.62, 0.60, 0.58), emissive: 0.0, depthLabel: "0–35 km", tempLabel: "-180 to +430 °C", stateLabel: "Solid Rock", composition: "Ancient basaltic rock laced with graphite & impact craters")
+        ],
+        "venus": [
+            PlanetaryLayer(id: "ven-inner", name: "Iron-Nickel Core", innerRadiusFraction: 0.0, outerRadiusFraction: 0.25, color: SIMD3(0.96, 0.86, 0.64), emissive: 0.3, depthLabel: "4,500–6,052 km", tempLabel: "~5,000 °C", stateLabel: "Solid/Dense Metal", composition: "Iron-nickel alloy likely lacking strong inner convection"),
+            PlanetaryLayer(id: "ven-outer", name: "Liquid Outer Core", innerRadiusFraction: 0.25, outerRadiusFraction: 0.52, color: SIMD3(0.92, 0.50, 0.18), emissive: 0.45, depthLabel: "2,900–4,500 km", tempLabel: "~4,000 °C", stateLabel: "Liquid Metal", composition: "Molten iron-nickel; slow spin prevents a strong dipole field"),
+            PlanetaryLayer(id: "ven-mantle", name: "Rocky Mantle", innerRadiusFraction: 0.52, outerRadiusFraction: 0.95, color: SIMD3(0.68, 0.28, 0.14), emissive: 0.1, depthLabel: "30–2,900 km", tempLabel: "1,000–3,500 °C", stateLabel: "Hot Silicate", composition: "Convecting silicate rock fueling widespread volcanism"),
+            PlanetaryLayer(id: "ven-crust", name: "Basaltic Crust", innerRadiusFraction: 0.95, outerRadiusFraction: 1.0, color: SIMD3(0.76, 0.62, 0.42), emissive: 0.0, depthLabel: "0–30 km", tempLabel: "464 °C", stateLabel: "Solid Rock", composition: "Thick volcanic plains baked under 92-bar CO₂ skies")
+        ],
+        "earth": [
+            PlanetaryLayer(id: "ear-inner", name: "Inner Core", innerRadiusFraction: 0.0, outerRadiusFraction: 0.19, color: SIMD3(1.0, 0.94, 0.72), emissive: 0.55, depthLabel: "5,150–6,371 km", tempLabel: "5,400 °C", stateLabel: "Solid Metal", composition: "Dense crystalline iron-nickel sphere roughly 70% the Moon's width"),
+            PlanetaryLayer(id: "ear-outer", name: "Outer Core", innerRadiusFraction: 0.19, outerRadiusFraction: 0.55, color: SIMD3(0.96, 0.52, 0.14), emissive: 0.5, depthLabel: "2,890–5,150 km", tempLabel: "4,400 °C", stateLabel: "Liquid Metal", composition: "Churning liquid iron-nickel generating Earth's magnetic shield"),
+            PlanetaryLayer(id: "ear-lower", name: "Lower Mantle", innerRadiusFraction: 0.55, outerRadiusFraction: 0.89, color: SIMD3(0.74, 0.25, 0.12), emissive: 0.15, depthLabel: "660–2,890 km", tempLabel: "2,000–3,700 °C", stateLabel: "Solid Silicate", composition: "High-pressure bridgmanite & ferropericlase minerals"),
+            PlanetaryLayer(id: "ear-upper", name: "Upper Mantle", innerRadiusFraction: 0.89, outerRadiusFraction: 0.985, color: SIMD3(0.86, 0.42, 0.18), emissive: 0.08, depthLabel: "35–660 km", tempLabel: "500–2,000 °C", stateLabel: "Ductile Rock", composition: "Convecting peridotite driving plate tectonics & volcanoes"),
+            PlanetaryLayer(id: "ear-crust", name: "Crust & Oceans", innerRadiusFraction: 0.985, outerRadiusFraction: 1.0, color: SIMD3(0.28, 0.56, 0.78), emissive: 0.0, depthLabel: "0–35 km", tempLabel: "15 °C avg", stateLabel: "Solid & Liquid", composition: "Thin granite/basalt tectonic plates draped in liquid oceans")
+        ],
+        "mars": [
+            PlanetaryLayer(id: "mar-core", name: "Liquid Iron-Alloy Core", innerRadiusFraction: 0.0, outerRadiusFraction: 0.54, color: SIMD3(0.94, 0.48, 0.18), emissive: 0.4, depthLabel: "1,560–3,390 km", tempLabel: "~2,000 °C", stateLabel: "Liquid Metal", composition: "Iron, nickel & lighter sulfur/oxygen mapped by NASA InSight"),
+            PlanetaryLayer(id: "mar-mantle", name: "Silicate Mantle", innerRadiusFraction: 0.54, outerRadiusFraction: 0.96, color: SIMD3(0.62, 0.26, 0.16), emissive: 0.08, depthLabel: "50–1,560 km", tempLabel: "800–1,800 °C", stateLabel: "Solid Rock", composition: "Iron-rich silicates that once fed colossal shield volcanoes"),
+            PlanetaryLayer(id: "mar-crust", name: "Iron-Oxide Crust", innerRadiusFraction: 0.96, outerRadiusFraction: 1.0, color: SIMD3(0.74, 0.36, 0.22), emissive: 0.0, depthLabel: "0–50 km", tempLabel: "-65 °C avg", stateLabel: "Solid Rock", composition: "Thick rigid basaltic crust dusted in rusty iron oxides")
+        ],
+        "jupiter": [
+            PlanetaryLayer(id: "jup-core", name: "Fuzzy Dilute Core", innerRadiusFraction: 0.0, outerRadiusFraction: 0.22, color: SIMD3(0.62, 0.58, 0.72), emissive: 0.22, depthLabel: "54,000–69,911 km", tempLabel: "~20,000 °C", stateLabel: "Super-Dense Rock/Ice", composition: "Partially dissolved rock & ice core mapped by Juno gravity data"),
+            PlanetaryLayer(id: "jup-met", name: "Metallic Hydrogen", innerRadiusFraction: 0.22, outerRadiusFraction: 0.78, color: SIMD3(0.46, 0.58, 0.78), emissive: 0.15, depthLabel: "15,000–54,000 km", tempLabel: "10,000 °C", stateLabel: "Liquid Metal", composition: "Electrically conductive hydrogen powering a colossal magnetosphere"),
+            PlanetaryLayer(id: "jup-mol", name: "Molecular Hydrogen", innerRadiusFraction: 0.78, outerRadiusFraction: 0.96, color: SIMD3(0.78, 0.66, 0.52), emissive: 0.0, depthLabel: "1,000–15,000 km", tempLabel: "500–8,000 °C", stateLabel: "Supercritical Fluid", composition: "Seamless transition from swirling gas to dense liquid H₂/He"),
+            PlanetaryLayer(id: "jup-cld", name: "Cloud Decks", innerRadiusFraction: 0.96, outerRadiusFraction: 1.0, color: SIMD3(0.88, 0.74, 0.54), emissive: 0.0, depthLabel: "0–1,000 km", tempLabel: "-110 °C", stateLabel: "Gas & Ice Clouds", composition: "Ammonia & water storm bands whipped by 540 km/h jets")
+        ],
+        "saturn": [
+            PlanetaryLayer(id: "sat-core", name: "Diffuse Rock-Ice Core", innerRadiusFraction: 0.0, outerRadiusFraction: 0.26, color: SIMD3(0.66, 0.60, 0.54), emissive: 0.18, depthLabel: "43,000–58,232 km", tempLabel: "~11,700 °C", stateLabel: "Dense Fluid/Rock", composition: "Fuzzy rock, iron & ice zone up to ~17 Earth masses"),
+            PlanetaryLayer(id: "sat-met", name: "Metallic Hydrogen", innerRadiusFraction: 0.26, outerRadiusFraction: 0.60, color: SIMD3(0.56, 0.62, 0.74), emissive: 0.12, depthLabel: "23,000–43,000 km", tempLabel: "6,000 °C", stateLabel: "Liquid Metal", composition: "Conductive H₂/He layer experiencing helium rain droplets"),
+            PlanetaryLayer(id: "sat-mol", name: "Liquid H₂ / He", innerRadiusFraction: 0.60, outerRadiusFraction: 0.96, color: SIMD3(0.82, 0.74, 0.54), emissive: 0.0, depthLabel: "1,000–23,000 km", tempLabel: "200–5,000 °C", stateLabel: "Supercritical Fluid", composition: "Low-density hydrogen making Saturn less dense than water"),
+            PlanetaryLayer(id: "sat-cld", name: "Ammonia Haze", innerRadiusFraction: 0.96, outerRadiusFraction: 1.0, color: SIMD3(0.92, 0.84, 0.62), emissive: 0.0, depthLabel: "0–1,000 km", tempLabel: "-140 °C", stateLabel: "Gas & Clouds", composition: "Pale gold ammonia & ammonium hydrosulfide cloud bands")
+        ],
+        "uranus": [
+            PlanetaryLayer(id: "ura-core", name: "Silicate-Iron Core", innerRadiusFraction: 0.0, outerRadiusFraction: 0.22, color: SIMD3(0.46, 0.44, 0.42), emissive: 0.08, depthLabel: "19,800–25,362 km", tempLabel: "~5,000 °C", stateLabel: "Dense Rock", composition: "Compact rocky core roughly half an Earth mass"),
+            PlanetaryLayer(id: "ura-mantle", name: "Water-Ammonia Mantle", innerRadiusFraction: 0.22, outerRadiusFraction: 0.80, color: SIMD3(0.18, 0.50, 0.72), emissive: 0.06, depthLabel: "5,000–19,800 km", tempLabel: "1,500–4,500 °C", stateLabel: "Superionic Fluid", composition: "Hot pressurized ocean of water, ammonia & methane — diamond rain"),
+            PlanetaryLayer(id: "ura-atmo", name: "H₂ / He / Methane", innerRadiusFraction: 0.80, outerRadiusFraction: 1.0, color: SIMD3(0.54, 0.86, 0.92), emissive: 0.0, depthLabel: "0–5,000 km", tempLabel: "-195 °C", stateLabel: "Gas & Haze", composition: "Methane absorbs red light, giving Uranus its pale cyan glow")
+        ],
+        "neptune": [
+            PlanetaryLayer(id: "nep-core", name: "Rocky Core", innerRadiusFraction: 0.0, outerRadiusFraction: 0.24, color: SIMD3(0.44, 0.42, 0.44), emissive: 0.12, depthLabel: "18,700–24,622 km", tempLabel: "~5,100 °C", stateLabel: "Dense Rock", composition: "Earth-sized iron, nickel & silicate core"),
+            PlanetaryLayer(id: "nep-mantle", name: "Superionic Ice Mantle", innerRadiusFraction: 0.24, outerRadiusFraction: 0.80, color: SIMD3(0.14, 0.34, 0.76), emissive: 0.08, depthLabel: "4,900–18,700 km", tempLabel: "2,000–4,800 °C", stateLabel: "Superionic Fluid", composition: "Electrically conductive water-ammonia-methane slush & diamond hail"),
+            PlanetaryLayer(id: "nep-atmo", name: "Methane Atmosphere", innerRadiusFraction: 0.80, outerRadiusFraction: 1.0, color: SIMD3(0.28, 0.52, 0.98), emissive: 0.0, depthLabel: "0–4,900 km", tempLabel: "-200 °C", stateLabel: "Gas & Ice Clouds", composition: "Cobalt blue H₂/He/CH₄ driven by internal heat & 2,100 km/h winds")
+        ],
+        "moon": [
+            PlanetaryLayer(id: "moo-inner", name: "Solid Iron Core", innerRadiusFraction: 0.0, outerRadiusFraction: 0.14, color: SIMD3(0.86, 0.74, 0.54), emissive: 0.15, depthLabel: "1,500–1,737 km", tempLabel: "~1,400 °C", stateLabel: "Solid Metal", composition: "Tiny dense iron core spanning ~240 km radius"),
+            PlanetaryLayer(id: "moo-outer", name: "Molten Outer Core", innerRadiusFraction: 0.14, outerRadiusFraction: 0.24, color: SIMD3(0.86, 0.46, 0.20), emissive: 0.25, depthLabel: "1,320–1,500 km", tempLabel: "~1,300 °C", stateLabel: "Liquid/Partial Melt", composition: "Thin molten metallic & silicate boundary shell"),
+            PlanetaryLayer(id: "moo-mantle", name: "Silicate Mantle", innerRadiusFraction: 0.24, outerRadiusFraction: 0.96, color: SIMD3(0.48, 0.44, 0.40), emissive: 0.0, depthLabel: "60–1,320 km", tempLabel: "500–1,200 °C", stateLabel: "Solid Rock", composition: "Olivine & pyroxene cooled from an ancient global magma ocean"),
+            PlanetaryLayer(id: "moo-crust", name: "Anorthosite Crust", innerRadiusFraction: 0.96, outerRadiusFraction: 1.0, color: SIMD3(0.76, 0.76, 0.74), emissive: 0.0, depthLabel: "0–60 km", tempLabel: "-20 °C avg", stateLabel: "Solid Rock", composition: "Bright highlands, dark basalt maria & fine regolith dust")
+        ],
+        "pluto": [
+            PlanetaryLayer(id: "plu-core", name: "Rocky Core", innerRadiusFraction: 0.0, outerRadiusFraction: 0.70, color: SIMD3(0.50, 0.42, 0.36), emissive: 0.05, depthLabel: "350–1,188 km", tempLabel: "~1,000 °C?", stateLabel: "Hydrated Rock", composition: "Radiogenic-heated silicates making up ~70% of Pluto's diameter"),
+            PlanetaryLayer(id: "plu-ocean", name: "Subsurface Ocean", innerRadiusFraction: 0.70, outerRadiusFraction: 0.84, color: SIMD3(0.20, 0.56, 0.86), emissive: 0.05, depthLabel: "190–350 km", tempLabel: "~-20 °C", stateLabel: "Liquid Brine", composition: "Slushy water-ammonia ocean insulated beneath thick ice"),
+            PlanetaryLayer(id: "plu-ice", name: "Water-Ice Shell", innerRadiusFraction: 0.84, outerRadiusFraction: 0.97, color: SIMD3(0.72, 0.82, 0.92), emissive: 0.0, depthLabel: "35–190 km", tempLabel: "-220 to -60 °C", stateLabel: "Solid Water Ice", composition: "Rigid bedrock-hard H₂O ice supporting mountain ranges"),
+            PlanetaryLayer(id: "plu-crust", name: "N₂ / CH₄ Glaciers", innerRadiusFraction: 0.97, outerRadiusFraction: 1.0, color: SIMD3(0.88, 0.78, 0.70), emissive: 0.0, depthLabel: "0–35 km", tempLabel: "-229 °C", stateLabel: "Volatile Ices", composition: "Nitrogen, methane & CO ice plains tinted by reddish tholins")
+        ],
+        "io": [
+            PlanetaryLayer(id: "io-core", name: "Iron-Sulfide Core", innerRadiusFraction: 0.0, outerRadiusFraction: 0.50, color: SIMD3(0.92, 0.54, 0.16), emissive: 0.35, depthLabel: "910–1,822 km", tempLabel: "~1,600 °C", stateLabel: "Molten/Solid Metal", composition: "Dense iron-rich core flexed continuously by Jupiter's tides"),
+            PlanetaryLayer(id: "io-mantle", name: "Magma-Rich Mantle", innerRadiusFraction: 0.50, outerRadiusFraction: 0.95, color: SIMD3(0.78, 0.28, 0.10), emissive: 0.28, depthLabel: "90–910 km", tempLabel: "1,200–1,500 °C", stateLabel: "Partial Melt", composition: "Silicate magma ocean fueling >400 active volcanoes"),
+            PlanetaryLayer(id: "io-crust", name: "Sulfur & Basalt Crust", innerRadiusFraction: 0.95, outerRadiusFraction: 1.0, color: SIMD3(0.92, 0.80, 0.28), emissive: 0.0, depthLabel: "0–90 km", tempLabel: "-143 °C", stateLabel: "Solid Crust", composition: "Constantly resurfaced by yellow sulfur frost & lava lakes")
+        ],
+        "europa": [
+            PlanetaryLayer(id: "eur-core", name: "Metallic Core", innerRadiusFraction: 0.0, outerRadiusFraction: 0.35, color: SIMD3(0.84, 0.56, 0.30), emissive: 0.15, depthLabel: "1,015–1,561 km", tempLabel: "~1,100 °C", stateLabel: "Iron-Nickel", composition: "Compact metallic core driving slight internal warmth"),
+            PlanetaryLayer(id: "eur-mantle", name: "Silicate Mantle", innerRadiusFraction: 0.35, outerRadiusFraction: 0.91, color: SIMD3(0.46, 0.38, 0.32), emissive: 0.0, depthLabel: "140–1,015 km", tempLabel: "0–900 °C", stateLabel: "Solid Rock", composition: "Rocky seafloor potentially hosting hydrothermal vents"),
+            PlanetaryLayer(id: "eur-ocean", name: "Global Saltwater Ocean", innerRadiusFraction: 0.91, outerRadiusFraction: 0.98, color: SIMD3(0.14, 0.54, 0.88), emissive: 0.06, depthLabel: "25–140 km", tempLabel: "~0 °C", stateLabel: "Liquid Water", composition: "Twice the volume of all Earth's oceans combined"),
+            PlanetaryLayer(id: "eur-ice", name: "Fractured Ice Shell", innerRadiusFraction: 0.98, outerRadiusFraction: 1.0, color: SIMD3(0.88, 0.86, 0.82), emissive: 0.0, depthLabel: "0–25 km", tempLabel: "-171 °C", stateLabel: "Solid Water Ice", composition: "Young water-ice crust scarred by rusty hydrated salt ridges")
+        ],
+        "ganymede": [
+            PlanetaryLayer(id: "gan-core", name: "Molten Iron Core", innerRadiusFraction: 0.0, outerRadiusFraction: 0.30, color: SIMD3(0.92, 0.54, 0.22), emissive: 0.30, depthLabel: "1,840–2,634 km", tempLabel: "~1,500 °C", stateLabel: "Liquid Metal", composition: "Only moon generating an intrinsic dipolar magnetic field"),
+            PlanetaryLayer(id: "gan-rock", name: "Silicate Mantle", innerRadiusFraction: 0.30, outerRadiusFraction: 0.68, color: SIMD3(0.46, 0.40, 0.36), emissive: 0.0, depthLabel: "840–1,840 km", tempLabel: "200–1,200 °C", stateLabel: "Solid Rock", composition: "Thick rocky shell surrounding the metallic core"),
+            PlanetaryLayer(id: "gan-ocean", name: "Layered Ice & Ocean", innerRadiusFraction: 0.68, outerRadiusFraction: 0.94, color: SIMD3(0.18, 0.52, 0.82), emissive: 0.05, depthLabel: "160–840 km", tempLabel: "~-10 °C", stateLabel: "Liquid & High-P Ice", composition: "Sandwiched salty ocean layers between high-pressure ice phases"),
+            PlanetaryLayer(id: "gan-crust", name: "Grooved Ice Crust", innerRadiusFraction: 0.94, outerRadiusFraction: 1.0, color: SIMD3(0.70, 0.68, 0.64), emissive: 0.0, depthLabel: "0–160 km", tempLabel: "-163 °C", stateLabel: "Solid Ice", composition: "Ancient dark cratered terrain & younger grooved icy bands")
+        ],
+        "callisto": [
+            PlanetaryLayer(id: "cal-core", name: "Mixed Rock-Ice Core", innerRadiusFraction: 0.0, outerRadiusFraction: 0.72, color: SIMD3(0.42, 0.38, 0.34), emissive: 0.0, depthLabel: "675–2,410 km", tempLabel: "~50–500 °C", stateLabel: "Rock & Ice", composition: "Partially differentiated blend of silicates & compressed ice"),
+            PlanetaryLayer(id: "cal-ocean", name: "Possible Salt Ocean", innerRadiusFraction: 0.72, outerRadiusFraction: 0.88, color: SIMD3(0.16, 0.46, 0.72), emissive: 0.04, depthLabel: "290–675 km", tempLabel: "~-20 °C", stateLabel: "Liquid Brine", composition: "Suspected thin ammonia-water ocean detected magnetically"),
+            PlanetaryLayer(id: "cal-crust", name: "Ancient Ice-Rock Crust", innerRadiusFraction: 0.88, outerRadiusFraction: 1.0, color: SIMD3(0.48, 0.45, 0.42), emissive: 0.0, depthLabel: "0–290 km", tempLabel: "-139 °C", stateLabel: "Solid Ice/Rock", composition: "Oldest, most heavily cratered crust in the Solar System")
+        ],
+        "titan": [
+            PlanetaryLayer(id: "tit-core", name: "Hydrated Silicate Core", innerRadiusFraction: 0.0, outerRadiusFraction: 0.70, color: SIMD3(0.50, 0.44, 0.38), emissive: 0.04, depthLabel: "770–2,575 km", tempLabel: "~300 °C", stateLabel: "Solid Rock", composition: "Dense core of rock & bound hydrated minerals"),
+            PlanetaryLayer(id: "tit-ocean", name: "Ammonia-Water Ocean", innerRadiusFraction: 0.70, outerRadiusFraction: 0.94, color: SIMD3(0.18, 0.50, 0.80), emissive: 0.04, depthLabel: "150–770 km", tempLabel: "~-15 °C", stateLabel: "Liquid Brine", composition: "Global subsurface liquid water ocean rich in ammonia"),
+            PlanetaryLayer(id: "tit-crust", name: "Ice Shell & Methane Seas", innerRadiusFraction: 0.94, outerRadiusFraction: 1.0, color: SIMD3(0.86, 0.62, 0.28), emissive: 0.0, depthLabel: "0–150 km", tempLabel: "-179 °C", stateLabel: "Ice & Hydrocarbons", composition: "Water-ice bedrock carved by liquid methane/ethane rivers & seas")
+        ],
+        "enceladus": [
+            PlanetaryLayer(id: "enc-core", name: "Porous Rocky Core", innerRadiusFraction: 0.0, outerRadiusFraction: 0.72, color: SIMD3(0.52, 0.46, 0.42), emissive: 0.08, depthLabel: "70–252 km", tempLabel: "~90 °C (vents)", stateLabel: "Porous Rock", composition: "Tidal-heated silicate core hosting active hydrothermal chemistry"),
+            PlanetaryLayer(id: "enc-ocean", name: "Global Liquid Ocean", innerRadiusFraction: 0.72, outerRadiusFraction: 0.92, color: SIMD3(0.18, 0.62, 0.94), emissive: 0.08, depthLabel: "20–70 km", tempLabel: "~0 °C", stateLabel: "Liquid Saltwater", composition: "Alkaline ocean feeding supersonic south-polar geyser plumes"),
+            PlanetaryLayer(id: "enc-ice", name: "Snow-White Ice Shell", innerRadiusFraction: 0.92, outerRadiusFraction: 1.0, color: SIMD3(0.92, 0.96, 1.0), emissive: 0.0, depthLabel: "0–20 km", tempLabel: "-198 °C", stateLabel: "Solid Water Ice", composition: "Fresh reflective ice cracked by warm blue tiger-stripe vents")
+        ]
+    ]
+
+    private static let genericRocky: [PlanetaryLayer] = [
+        PlanetaryLayer(id: "rk-core", name: "Dense Core", innerRadiusFraction: 0.0, outerRadiusFraction: 0.42, color: SIMD3(0.46, 0.42, 0.40), emissive: 0.0, depthLabel: "Deep Interior", tempLabel: "Cold/Frozen", stateLabel: "Solid Rock/Ice", composition: "Compact silicate-metal interior with little ongoing heat"),
+        PlanetaryLayer(id: "rk-mantle", name: "Ice-Rock Mantle", innerRadiusFraction: 0.42, outerRadiusFraction: 0.88, color: SIMD3(0.58, 0.60, 0.64), emissive: 0.0, depthLabel: "Mid Shell", tempLabel: "Sub-zero", stateLabel: "Water Ice & Rock", composition: "Rigid mix of water ice and rocky mineral fragments"),
+        PlanetaryLayer(id: "rk-crust", name: "Cratered Regolith", innerRadiusFraction: 0.88, outerRadiusFraction: 1.0, color: SIMD3(0.74, 0.74, 0.76), emissive: 0.0, depthLabel: "Surface Layer", tempLabel: "Airless Cold", stateLabel: "Solid Crust", composition: "Ancient airless crust battered by billions of years of impacts")
+    ]
+
+    public static func layers(for bodyID: String) -> [PlanetaryLayer] {
+        byBodyID[bodyID] ?? genericRocky
+    }
 }

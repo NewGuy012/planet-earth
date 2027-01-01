@@ -74,9 +74,21 @@ struct PlanetEarthApp: App {
                     .keyboardShortcut("6", modifiers: .command)
                 Button("Toggle Day / Night") { viewModel?.toggleDayNight() }
                     .keyboardShortcut("7", modifiers: .command)
+                Button("Toggle Space Missions") { viewModel?.toggleMissions() }
+                    .keyboardShortcut("8", modifiers: .command)
+                Button("Toggle Planetary Interior") { viewModel?.toggleInteriorCutaway() }
+                    .keyboardShortcut("9", modifiers: .command)
                 Divider()
                 Button("Reset Orbit View") { viewModel?.resetView() }
                     .keyboardShortcut("r", modifiers: .command)
+                Button(viewModel?.progress.plutoUnlocked == true ? "Pluto & Charon" : "Deep Space Signal…") {
+                    viewModel?.unlockAndVisitPluto(visitBody: false)
+                }
+                .keyboardShortcut("p", modifiers: [.option, .shift])
+                Button(viewModel?.progress.halleyUnlocked == true ? "Halley's Comet (1P/Halley)" : "Periodic Visitor…") {
+                    viewModel?.unlockAndInspectHalley(jumpToPerihelion: true)
+                }
+                .keyboardShortcut("h", modifiers: [.option, .shift])
                 Button("Flight Architecture (Easter Egg)") { viewModel?.openSpaceX() }
                     .keyboardShortcut("x", modifiers: [.option, .shift])
             }

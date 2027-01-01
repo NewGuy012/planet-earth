@@ -312,6 +312,9 @@ struct BottomLayerDock: View {
                 ) {
                     vm.toggleSolarSystemPlayback()
                 }
+                layerPill("Zones & Belts", icon: "circle.dotted.circle", isOn: vm.overlays.solarZones) { vm.toggleSolarZones() }
+                layerPill("Missions", icon: "antenna.radiowaves.left.and.right", isOn: vm.overlays.missions) { vm.toggleMissions() }
+                layerPill("Mars Window", icon: "arrow.triangle.swap", isOn: vm.overlays.marsLaunchWindow) { vm.toggleMarsLaunchWindow() }
                 layerPill("Constellations", icon: "sparkle", isOn: vm.overlays.constellations) { vm.toggleConstellations() }
                 layerPill("Day/Night", icon: "circle.lefthalf.filled", isOn: vm.overlays.dayNight) { vm.toggleDayNight() }
             } else {
@@ -334,6 +337,10 @@ struct BottomLayerDock: View {
                 if vm.activeBody.capabilities.contains(.moons) {
                     layerPill("Moons", icon: "moon.circle", isOn: vm.overlays.moons) { vm.toggleMoons() }
                 }
+                if !SpaceMissionCatalog.missions(for: vm.activeBody.id, includeSecondary: false).isEmpty {
+                    layerPill("Missions", icon: "antenna.radiowaves.left.and.right", isOn: vm.overlays.missions) { vm.toggleMissions() }
+                }
+                layerPill("Interior", icon: "circle.dashed.inset.filled", isOn: vm.overlays.interiorCutaway) { vm.toggleInteriorCutaway() }
                 layerPill("Constellations", icon: "sparkle", isOn: vm.overlays.constellations) { vm.toggleConstellations() }
                 if vm.activeBody.capabilities.contains(.dayNight) {
                     layerPill("Day/Night", icon: "circle.lefthalf.filled", isOn: vm.overlays.dayNight) { vm.toggleDayNight() }
@@ -491,6 +498,65 @@ struct SolarSystemPickerPopover: View {
                         }
                         .padding(.leading, 22)
                         .padding(.bottom, 2)
+                    }
+                }
+            }
+
+            if vm.progress.plutoUnlocked {
+                Divider().background(.white.opacity(0.12)).padding(.vertical, 4)
+                Text("DWARF PLANETS")
+                    .font(.system(size: 8.5, weight: .bold, design: .rounded))
+                    .tracking(0.8)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 8)
+                ForEach(SolarSystemCatalog.dwarfPlanets) { body in
+                    let isSelected = !vm.isSolarSystemView && vm.activeBody.id == body.id
+                    let moons = SolarSystemCatalog.moons(of: body.id)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Button {
+                            vm.switchBody(body)
+                            isPresented = false
+                        } label: {
+                            HStack(spacing: 8) {
+                                Circle()
+                                    .fill(Color(rgb: body.accentTint))
+                                    .frame(width: 9, height: 9)
+                                Text(body.name)
+                                    .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
+                                Spacer()
+                                if isSelected {
+                                    Image(systemName: "checkmark")
+                                        .font(.system(size: 10, weight: .bold))
+                                        .foregroundStyle(.cyan)
+                                }
+                            }
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 5)
+                            .background(isSelected ? Color.white.opacity(0.12) : Color.clear, in: RoundedRectangle(cornerRadius: 8))
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+
+                        if !moons.isEmpty {
+                            HStack(spacing: 4) {
+                                ForEach(moons) { moon in
+                                    let moonSel = !vm.isSolarSystemView && vm.activeBody.id == moon.id
+                                    Button {
+                                        vm.switchBody(moon)
+                                        isPresented = false
+                                    } label: {
+                                        Text(moon.name)
+                                            .font(.system(size: 9.5, weight: moonSel ? .semibold : .medium))
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 2.5)
+                                            .background(moonSel ? Color.cyan.opacity(0.28) : Color.white.opacity(0.07), in: Capsule())
+                                            .foregroundStyle(moonSel ? .cyan : .secondary)
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                            .padding(.leading, 22)
+                        }
                     }
                 }
             }
@@ -726,6 +792,162 @@ struct ProjectedMarkersOverlay: View {
                 .frame(width: 18, height: 18)
                 .background(Color.cyan, in: Circle())
                 .overlay(Circle().stroke(.white, lineWidth: 1))
+
+        case .mission(let mission):
+            let isHot: Bool = {
+                if case .mission(let sel) = vm.selection { return sel.id == mission.id }
+                return false
+            }()
+            Button { vm.selectMarker(m) } label: {
+                HStack(spacing: 3.5) {
+                    Image(systemName: mission.surfaceCoord != nil ? "figure.walk" : "antenna.radiowaves.left.and.right")
+                        .font(.system(size: 8.5, weight: .semibold))
+                        .foregroundStyle(isHot ? .yellow : .cyan)
+                    Text(mission.shortLabel)
+                        .font(.system(size: 8.5, weight: .semibold, design: .rounded))
+                        .foregroundStyle(.white.opacity(isHot ? 1.0 : 0.88))
+                        .lineLimit(1)
+                }
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2.5)
+                .background(.black.opacity(isHot ? 0.82 : 0.62), in: Capsule())
+                .overlay(Capsule().strokeBorder(isHot ? Color.yellow.opacity(0.85) : Color.cyan.opacity(0.45), lineWidth: 0.7))
+            }
+            .buttonStyle(.plain)
+            .help(mission.name)
+
+        case .solarZone(let zone):
+            Button { vm.selectMarker(m) } label: {
+                HStack(spacing: 3.5) {
+                    Circle()
+                        .fill(Color(rgb: zone.accentColor))
+                        .frame(width: 5, height: 5)
+                    Text(zone.name)
+                        .font(.system(size: 8.5, weight: .semibold, design: .rounded))
+                        .foregroundStyle(Color(rgb: zone.accentColor).opacity(0.95))
+                }
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(.black.opacity(0.50), in: Capsule())
+                .overlay(Capsule().strokeBorder(Color(rgb: zone.accentColor).opacity(0.35), lineWidth: 0.5))
+            }
+            .buttonStyle(.plain)
+
+        case .halleyComet:
+            let isHot: Bool = {
+                if case .halleyComet = vm.selection { return true }
+                return false
+            }()
+            Button { vm.selectMarker(m) } label: {
+                HStack(spacing: 3.5) {
+                    Image(systemName: "sparkle")
+                        .font(.system(size: 8.5, weight: .bold))
+                        .foregroundStyle(.cyan)
+                    Text("1P/Halley")
+                        .font(.system(size: 9, weight: .semibold, design: .rounded))
+                        .foregroundStyle(.white)
+                }
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2.5)
+                .background(.black.opacity(isHot ? 0.82 : 0.60), in: Capsule())
+                .overlay(Capsule().strokeBorder(isHot ? Color.cyan : Color.cyan.opacity(0.5), lineWidth: 0.7))
+            }
+            .buttonStyle(.plain)
+
+        case .transferProbe(let day):
+            HStack(spacing: 3.5) {
+                Image(systemName: "paperplane.fill")
+                    .font(.system(size: 8, weight: .bold))
+                    .foregroundStyle(.mint)
+                Text("Day \(day)")
+                    .font(.system(size: 8.5, weight: .bold, design: .monospaced))
+                    .foregroundStyle(.white)
+            }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(.black.opacity(0.76), in: Capsule())
+            .overlay(Capsule().strokeBorder(Color.mint.opacity(0.7), lineWidth: 0.7))
+            .allowsHitTesting(false)
+
+        case .hiddenSignal:
+            Button { vm.selectMarker(m) } label: {
+                HStack(spacing: 3) {
+                    Circle().fill(.purple.opacity(0.9)).frame(width: 5, height: 5)
+                    Text("???")
+                        .font(.system(size: 9, weight: .bold, design: .monospaced))
+                        .foregroundStyle(.white.opacity(0.88))
+                }
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(.black.opacity(0.65), in: Capsule())
+                .overlay(Capsule().strokeBorder(Color.purple.opacity(0.65), lineWidth: 0.7))
+            }
+            .buttonStyle(.plain)
+            .help("Faint deep-space signal — click to investigate")
         }
+    }
+}
+
+struct MarsLaunchWindowHUD: View {
+    @Bindable var vm: AtlasViewModel
+
+    var body: some View {
+        let s = vm.marsTransferState
+        HStack(spacing: 14) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 5) {
+                    Circle()
+                        .fill(s.isWindowOpen ? Color.green : Color.orange)
+                        .frame(width: 6.5, height: 6.5)
+                    Text(s.isWindowOpen ? "MARS WINDOW OPEN" : "EARTH → MARS TRANSFER")
+                        .font(.system(size: 9, weight: .bold, design: .rounded))
+                        .tracking(0.8)
+                        .foregroundStyle(s.isWindowOpen ? .green : .orange)
+                }
+                if let outcome = s.outcomeLabel {
+                    Text(outcome)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(outcome.contains("Achieved") ? .green : .orange)
+                } else {
+                    Text(String(format: "Phase %+.1f°  ·  Opt +%.1f°  ·  %.2f AU  ·  %.1f min radio", s.phaseAngleDeg, MarsTransferState.optimalPhaseDeg, s.earthMarsDistanceAU, s.oneWayLightMinutes))
+                        .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                        .foregroundStyle(.white.opacity(0.88))
+                }
+            }
+
+            Divider().frame(height: 24).background(.white.opacity(0.18))
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Δv ≈ \(String(format: "%.1f", MarsTransferState.deltaVTotalKmS)) km/s")
+                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                Text("\(MarsTransferState.cruiseDays)-day cruise")
+                    .font(.system(size: 9.5))
+                    .foregroundStyle(.secondary)
+            }
+
+            HStack(spacing: 6) {
+                Button("Align 44° Window") {
+                    vm.alignMarsLaunchWindow()
+                }
+                .buttonStyle(.bordered)
+                .tint(.green)
+                .controlSize(.small)
+
+                if s.transferProgress != nil {
+                    Button("Reset") { vm.resetMarsTransfer() }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                } else {
+                    Button("Launch Probe") { vm.launchMarsTransfer() }
+                        .buttonStyle(.borderedProminent)
+                        .tint(s.isWindowOpen ? .green : .cyan)
+                        .controlSize(.small)
+                }
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 9)
+        .atlasGlassCard(cornerRadius: 16)
+        .foregroundStyle(.white)
     }
 }

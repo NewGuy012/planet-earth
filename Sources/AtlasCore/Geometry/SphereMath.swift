@@ -305,6 +305,145 @@ public enum SphereMath {
         return SIMD3<Float>(x, z0 * sin(inc), z0 * cos(inc))
     }
 
+    // MARK: - Keplerian Eccentric Orbits (Pluto & Halley's Comet)
+
+    /// Solves Kepler's equation M = E - e sin(E) using 5 Newton-Raphson iterations and maps to 3D heliocentric space.
+    public static func eccentricOrbitPosition(_ spec: EccentricOrbitSpec, timeSec: Double) -> SIMD3<Float> {
+        let m = Double(spec.initialMeanAnomalyRad) + timeSec * Double(spec.angularSpeed)
+        return eccentricOrbitPosition(spec, meanAnomalyRad: m)
+    }
+
+    public static func eccentricOrbitPosition(_ spec: EccentricOrbitSpec, meanAnomalyRad: Double) -> SIMD3<Float> {
+        let e = Double(max(0.0, min(0.95, spec.eccentricity)))
+        var m = meanAnomalyRad.truncatingRemainder(dividingBy: 2.0 * .pi)
+        if m < 0 { m += 2.0 * .pi }
+        var E = e > 0.6 ? .pi : m
+        for _ in 0..<6 {
+            let f = E - e * sin(E) - m
+            let fp = 1.0 - e * cos(E)
+            if abs(fp) < 1e-9 { break }
+            E -= f / fp
+        }
+        let a = Double(spec.semiMajorAxis)
+        let xOrb = a * (cos(E) - e)
+        let zOrb = a * sqrt(1.0 - e * e) * sin(E)
+
+        // Rotate by argPeriapsis (ω), inclination (i), and ascendingNode (Ω)
+        let cw = cos(Double(spec.argPeriapsisDeg) * degToRad)
+        let sw = sin(Double(spec.argPeriapsisDeg) * degToRad)
+        let ci = cos(Double(spec.inclinationDeg) * degToRad)
+        let si = sin(Double(spec.inclinationDeg) * degToRad)
+        let co = cos(Double(spec.ascendingNodeDeg) * degToRad)
+        let so = sin(Double(spec.ascendingNodeDeg) * degToRad)
+
+        let x1 = xOrb * cw - zOrb * sw
+        let z1 = xOrb * sw + zOrb * cw
+        let y2 = z1 * si
+        let z2 = z1 * ci
+        let x3 = x1 * co - z2 * so
+        let z3 = x1 * so + z2 * co
+        return SIMD3<Float>(Float(x3), Float(y2), Float(z3))
+    }
+
+    public static func eccentricOrbitVelocityDir(_ spec: EccentricOrbitSpec, timeSec: Double) -> SIMD3<Float> {
+        let p0 = eccentricOrbitPosition(spec, timeSec: timeSec)
+        let p1 = eccentricOrbitPosition(spec, timeSec: timeSec + 0.02)
+        let d = p1 - p0
+        let len = simd_length(d)
+        return len > 1e-6 ? d / len : SIMD3(1, 0, 0)
+    }
+
+    public static func eccentricOrbitPoints(_ spec: EccentricOrbitSpec, steps: Int = 160) -> [SIMD3<Float>] {
+        let count = max(8, steps)
+        return (0...count).map { i in
+            let m = Double(i) / Double(count) * 2.0 * .pi
+            return eccentricOrbitPosition(spec, meanAnomalyRad: m)
+        }
+    }
+
+    // MARK: - 3D Space Mission Orbits
+
+    public static func missionWorldPosition(
+        _ spec: MissionOrbitSpec,
+        timeSec: Double,
+        solarDir: SIMD3<Float>,
+        bodySpinRad: Float = 0
+    ) -> SIMD3<Float> {
+        switch spec {
+        case .surface(let pt):
+            return rotateY(latLonToUnitXYZ(latDeg: pt.lat, lonDeg: pt.lon) * 1.016, radians: bodySpinRad)
+        case .orbiting(let radius, let incDeg, let speed, let phase0, let ecc):
+            let theta = phase0 + Float(timeSec) * speed
+            let r = radius * (1.0 - ecc * ecc) / max(0.35, 1.0 + ecc * cos(theta))
+            let inc = incDeg * Float(degToRad)
+            let x = r * cos(theta)
+            let z0 = r * sin(theta)
+            return SIMD3<Float>(x, z0 * sin(inc), z0 * cos(inc))
+        case .lagrangeL2(let radius):
+            let n = simd_length(solarDir) > 1e-5 ? simd_normalize(solarDir) : SIMD3<Float>(0, 0, 1)
+            return -n * radius
+        case .escaping(let azDeg, let incDeg, let orreryRadius):
+            let az = azDeg * Float(degToRad)
+            let inc = incDeg * Float(degToRad)
+            let ci = cos(inc)
+            return SIMD3<Float>(ci * cos(az), sin(inc), ci * sin(az)) * orreryRadius
+        }
+    }
+
+    // MARK: - Mars Hohmann Transfer & Launch Window Math
+
+    /// Signed phase angle (Mars - Earth) in (-180, 180] degrees; optimal Hohmann departure is ~+44.3° ahead of Earth.
+    public static func marsPhaseAngleDeg(timeSec: Double) -> Double {
+        guard let earth = SolarSystemCatalog.orrerySpecByID["earth"],
+              let mars = SolarSystemCatalog.orrerySpecByID["mars"] else { return 0 }
+        let eAngle = Double(earth.initialPhaseRad) + timeSec * Double(earth.angularSpeed)
+        let mAngle = Double(mars.initialPhaseRad) + timeSec * Double(mars.angularSpeed)
+        var diff = (mAngle - eAngle) * radToDeg
+        diff = diff.truncatingRemainder(dividingBy: 360.0)
+        if diff > 180.0 { diff -= 360.0 }
+        if diff <= -180.0 { diff += 360.0 }
+        return diff
+    }
+
+    /// Computes the next orrery time >= currentTime where Mars sits at targetPhaseDeg ahead of Earth.
+    public static func nextMarsOptimalWindowTime(from currentTime: Double, targetPhaseDeg: Double = MarsTransferState.optimalPhaseDeg) -> Double {
+        guard let earth = SolarSystemCatalog.orrerySpecByID["earth"],
+              let mars = SolarSystemCatalog.orrerySpecByID["mars"] else { return currentTime }
+        let synodicRate = Double(earth.angularSpeed - mars.angularSpeed) // positive: Earth catches up to Mars
+        guard abs(synodicRate) > 1e-6 else { return currentTime }
+        let currentPhase = marsPhaseAngleDeg(timeSec: currentTime)
+        var deltaDeg = currentPhase - targetPhaseDeg
+        while deltaDeg < 0 { deltaDeg += 360.0 }
+        while deltaDeg >= 360.0 { deltaDeg -= 360.0 }
+        return currentTime + (deltaDeg * degToRad) / synodicRate
+    }
+
+    /// Real-scale Earth-Mars distance in AU via law of cosines (1.000 AU & 1.524 AU circular approximation).
+    public static func marsEarthDistanceAU(phaseAngleDeg: Double) -> Double {
+        let rE = 1.000
+        let rM = 1.524
+        let cosT = cos(phaseAngleDeg * degToRad)
+        return sqrt(max(0.0, rE * rE + rM * rM - 2.0 * rE * rM * cosT))
+    }
+
+    /// Position along the coplanar Hohmann semi-ellipse from r1 (periapsis at θ0) to r2 (apoapsis at θ0 + π).
+    public static func hohmannTransferPosition(launchEarthAngle: Float, r1: Float, r2: Float, fraction: Float) -> SIMD3<Float> {
+        let f = max(0.0, min(1.0, fraction))
+        let a = (r1 + r2) * 0.5
+        let e = (r2 - r1) / max(1e-4, r1 + r2)
+        let nu = f * Float.pi
+        let r = a * (1.0 - e * e) / max(1e-4, 1.0 + e * cos(nu))
+        let theta = launchEarthAngle + nu
+        return SIMD3<Float>(r * cos(theta), 0.0, r * sin(theta))
+    }
+
+    public static func hohmannTransferPoints(launchEarthAngle: Float, r1: Float, r2: Float, steps: Int = 72) -> [SIMD3<Float>] {
+        let count = max(8, steps)
+        return (0...count).map { i in
+            hohmannTransferPosition(launchEarthAngle: launchEarthAngle, r1: r1, r2: r2, fraction: Float(i) / Float(count))
+        }
+    }
+
     /// Right-handed perspective projection mapping view-space [-near, -far] to Metal clip Z [0, 1].
     public static func perspective(fovyRadians: Float, aspect: Float, near: Float, far: Float) -> simd_float4x4 {
         let yScale = 1.0 / tan(fovyRadians * 0.5)
