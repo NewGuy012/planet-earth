@@ -7,7 +7,7 @@ struct ContentView: View {
 
     @Bindable var vm: AtlasViewModel
     @State private var containerSize: CGSize = .zero
-    @State private var bottomDockWidth: CGFloat = 0
+    @State private var bottomDockSize: CGSize = .zero
     @State private var panelOrder: [FloatingPanelID] = [.bottom, .top, .inspector]
 
     private func bringToFront(_ panel: FloatingPanelID) {
@@ -21,9 +21,13 @@ struct ContentView: View {
     }
 
     private var hoverPillBottomPadding: CGFloat {
-        guard containerSize.width > 0, bottomDockWidth > 0 else { return 16 }
-        let sideSpace = (containerSize.width - bottomDockWidth) / 2 - 18
+        guard containerSize.width > 0, bottomDockSize.width > 0 else { return 16 }
+        let sideSpace = (containerSize.width - bottomDockSize.width) / 2 - 18
         return sideSpace < 260 ? 66 : 16
+    }
+
+    private var inspectorBottomInset: CGFloat {
+        max(68, 16 + bottomDockSize.height + 14)
     }
 
     var body: some View {
@@ -114,6 +118,23 @@ struct ContentView: View {
 
             // Draggable Floating HUD (isolated ZStack keeps their zIndex below modal overlays)
             ZStack {
+                // Subtle left / right planet cycling buttons in Explore mode
+                if !vm.isSolarSystemView && !vm.showSearch && !vm.showSpaceX, case .explore = vm.mode {
+                    let isInspectorVisible = vm.selection != nil && !vm.showSpaceX
+                    HStack {
+                        PlanetCycleButton(direction: .previous, targetBody: vm.adjacentBody(delta: -1)) {
+                            vm.stepBody(delta: -1)
+                        }
+                        .padding(.leading, 16)
+                        Spacer()
+                        PlanetCycleButton(direction: .next, targetBody: vm.adjacentBody(delta: 1)) {
+                            vm.stepBody(delta: 1)
+                        }
+                        .padding(.trailing, isInspectorVisible ? 352 : 16)
+                    }
+                    .transition(.opacity)
+                }
+
                 DraggableFloatingToolbar(
                     anchor: .top(inset: 14),
                     containerSize: containerSize,
@@ -133,7 +154,7 @@ struct ContentView: View {
                     trailingPadding: 10,
                     verticalPadding: 6,
                     onBringToFront: { bringToFront(.bottom) },
-                    onSizeChange: { bottomDockWidth = $0.width }
+                    onSizeChange: { bottomDockSize = $0 }
                 ) {
                     BottomLayerDock(vm: vm)
                 }
@@ -145,6 +166,7 @@ struct ContentView: View {
                         vm: vm,
                         target: selection,
                         containerSize: containerSize,
+                        bottomInset: inspectorBottomInset,
                         coordinateSpace: Self.hudCoordinateSpace,
                         onBringToFront: { bringToFront(.inspector) }
                     )

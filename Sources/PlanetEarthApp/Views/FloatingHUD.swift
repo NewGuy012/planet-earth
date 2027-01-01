@@ -300,7 +300,47 @@ struct TopFloatingCapsule: View {
 }
 
 struct BottomLayerDock: View {
+    private enum DockGroup: Equatable { case map, space, orrery }
+
     @Bindable var vm: AtlasViewModel
+    @State private var openGroup: DockGroup?
+
+    private var hasMapControls: Bool {
+        let caps = vm.activeBody.capabilities
+        return caps.contains(.borders) || caps.contains(.terrain) || caps.contains(.weather)
+            || caps.contains(.timeZones) || caps.contains(.landmarks)
+    }
+
+    private var hasLocalMissions: Bool {
+        !SpaceMissionCatalog.missions(for: vm.activeBody.id, includeSecondary: false).isEmpty
+    }
+
+    private var mapActiveCount: Int {
+        let caps = vm.activeBody.capabilities
+        return [
+            caps.contains(.borders) && vm.overlays.borders,
+            caps.contains(.terrain) && vm.overlays.terrain,
+            caps.contains(.weather) && vm.overlays.weather,
+            caps.contains(.timeZones) && vm.overlays.timeZones,
+            caps.contains(.landmarks) && vm.overlays.wonders
+        ].filter { $0 }.count
+    }
+
+    private var spaceActiveCount: Int {
+        if vm.isSolarSystemView {
+            return [vm.overlays.missions, vm.overlays.constellations, vm.overlays.dayNight].filter { $0 }.count
+        }
+        return [
+            vm.activeBody.capabilities.contains(.moons) && vm.overlays.moons,
+            hasLocalMissions && vm.overlays.missions,
+            vm.overlays.constellations,
+            vm.overlays.interiorCutaway
+        ].filter { $0 }.count
+    }
+
+    private var orreryActiveCount: Int {
+        [vm.overlays.solarZones, vm.overlays.marsLaunchWindow].filter { $0 }.count
+    }
 
     var body: some View {
         HStack(spacing: 4) {
@@ -312,51 +352,43 @@ struct BottomLayerDock: View {
                 ) {
                     vm.toggleSolarSystemPlayback()
                 }
-                layerPill("Zones & Belts", icon: "circle.dotted.circle", isOn: vm.overlays.solarZones) { vm.toggleSolarZones() }
-                layerPill("Missions", icon: "antenna.radiowaves.left.and.right", isOn: vm.overlays.missions) { vm.toggleMissions() }
-                layerPill("Mars Window", icon: "arrow.triangle.swap", isOn: vm.overlays.marsLaunchWindow) { vm.toggleMarsLaunchWindow() }
-                layerPill("Constellations", icon: "sparkle", isOn: vm.overlays.constellations) { vm.toggleConstellations() }
-                layerPill("Day/Night", icon: "circle.lefthalf.filled", isOn: vm.overlays.dayNight) { vm.toggleDayNight() }
+                groupDropdown(
+                    .orrery,
+                    title: "Orrery",
+                    icon: "circle.dotted.circle",
+                    activeCount: orreryActiveCount
+                ) {
+                    orreryPopoverContent
+                }
+                groupDropdown(
+                    .space,
+                    title: "Space",
+                    icon: "sparkles",
+                    activeCount: spaceActiveCount
+                ) {
+                    solarSpacePopoverContent
+                }
             } else {
-                if vm.activeBody.capabilities.contains(.borders) {
-                    layerPill("Borders", icon: "map.circle", isOn: vm.overlays.borders) { vm.toggleBorders() }
+                if hasMapControls {
+                    groupDropdown(
+                        .map,
+                        title: "Map",
+                        icon: "map",
+                        activeCount: mapActiveCount
+                    ) {
+                        mapPopoverContent
+                    }
                 }
-                if vm.activeBody.capabilities.contains(.terrain) {
-                    layerPill("Terrain", icon: "mountain.2", isOn: vm.overlays.terrain) { vm.toggleTerrain() }
+                groupDropdown(
+                    .space,
+                    title: "Space",
+                    icon: "sparkles",
+                    activeCount: spaceActiveCount
+                ) {
+                    bodySpacePopoverContent
                 }
-                if vm.activeBody.capabilities.contains(.weather) {
-                    layerPill("Weather", icon: "cloud.sun", isOn: vm.overlays.weather) { vm.toggleWeather() }
-                }
-                if vm.activeBody.capabilities.contains(.timeZones) {
-                    layerPill("Zones", icon: "clock.badge.checkmark", isOn: vm.overlays.timeZones) { vm.toggleTimeZones() }
-                }
-                if vm.activeBody.capabilities.contains(.landmarks) {
-                    let label = vm.activeBody.isEarth ? "Wonders" : "Sites"
-                    layerPill(label, icon: "sparkles", isOn: vm.overlays.wonders) { vm.toggleWonders() }
-                }
-                if vm.activeBody.capabilities.contains(.moons) {
-                    layerPill("Moons", icon: "moon.circle", isOn: vm.overlays.moons) { vm.toggleMoons() }
-                }
-                if !SpaceMissionCatalog.missions(for: vm.activeBody.id, includeSecondary: false).isEmpty {
-                    layerPill("Missions", icon: "antenna.radiowaves.left.and.right", isOn: vm.overlays.missions) { vm.toggleMissions() }
-                }
-                layerPill("Interior", icon: "circle.dashed.inset.filled", isOn: vm.overlays.interiorCutaway) { vm.toggleInteriorCutaway() }
-                layerPill("Constellations", icon: "sparkle", isOn: vm.overlays.constellations) { vm.toggleConstellations() }
                 if vm.activeBody.capabilities.contains(.dayNight) {
-                    layerPill("Day/Night", icon: "circle.lefthalf.filled", isOn: vm.overlays.dayNight) { vm.toggleDayNight() }
-                    Button {
-                        vm.showSolarScrubber.toggle()
-                    } label: {
-                        Image(systemName: "slider.horizontal.3")
-                            .font(.system(size: 11))
-                            .padding(6)
-                            .background(vm.showSolarScrubber ? .white.opacity(0.22) : .white.opacity(0.06), in: Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .help("Scrub Solar Time (Day/Night terminator)")
-                    .popover(isPresented: $vm.showSolarScrubber, arrowEdge: .top) {
-                        SolarScrubberPopover(vm: vm)
-                    }
+                    lightingDropdownButton
                 }
             }
             Divider().frame(height: 16).background(.white.opacity(0.18))
@@ -369,7 +401,7 @@ struct BottomLayerDock: View {
             Button {
                 vm.resetView()
             } label: {
-                Image(systemName: "arrow.counterclockwise")
+                Image(systemName: "pin")
                     .font(.system(size: 11, weight: .medium))
                     .padding(6)
                     .background(.white.opacity(0.06), in: Circle())
@@ -377,6 +409,176 @@ struct BottomLayerDock: View {
             .buttonStyle(.plain)
             .help("Reset camera view (⌘R)")
         }
+        .onChange(of: vm.isSolarSystemView) { _, _ in
+            openGroup = nil
+        }
+    }
+
+    // MARK: - Dropdown Triggers
+
+    private func groupDropdown<Content: View>(
+        _ group: DockGroup,
+        title: String,
+        icon: String,
+        activeCount: Int,
+        @ViewBuilder content: @escaping () -> Content
+    ) -> some View {
+        let isPresented = Binding<Bool>(
+            get: { openGroup == group },
+            set: { open in
+                if open {
+                    vm.showSolarScrubber = false
+                    openGroup = group
+                } else if openGroup == group {
+                    openGroup = nil
+                }
+            }
+        )
+        let isHighlighted = openGroup == group || activeCount > 0
+        return Button {
+            isPresented.wrappedValue.toggle()
+        } label: {
+            dropdownLabel(title: title, icon: icon, activeCount: activeCount, isOpen: openGroup == group, isHighlighted: isHighlighted)
+        }
+        .buttonStyle(.plain)
+        .popover(isPresented: isPresented, arrowEdge: .top) {
+            VStack(alignment: .leading, spacing: 3) {
+                popoverHeader(title.uppercased())
+                content()
+            }
+            .padding(10)
+            .frame(width: 232)
+        }
+    }
+
+    private var lightingDropdownButton: some View {
+        let isOpen = vm.showSolarScrubber
+        let isOn = vm.overlays.dayNight
+        return Button {
+            openGroup = nil
+            vm.showSolarScrubber.toggle()
+        } label: {
+            dropdownLabel(title: "Lighting", icon: "circle.lefthalf.filled", activeCount: isOn ? 1 : 0, isOpen: isOpen, isHighlighted: isOpen || isOn)
+        }
+        .buttonStyle(.plain)
+        .help("Day/Night lighting & solar time scrubber")
+        .popover(isPresented: $vm.showSolarScrubber, arrowEdge: .top) {
+            SolarScrubberPopover(vm: vm)
+        }
+    }
+
+    private func dropdownLabel(title: String, icon: String, activeCount: Int, isOpen: Bool, isHighlighted: Bool) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: icon)
+                .font(.system(size: 10.5))
+            Text(title)
+                .font(.system(size: 11, weight: isHighlighted ? .semibold : .medium))
+            if activeCount > 0 {
+                Text("\(activeCount)")
+                    .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                    .padding(.horizontal, 4.5)
+                    .padding(.vertical, 1)
+                    .background(Color.cyan.opacity(0.28), in: Capsule())
+            }
+            Image(systemName: "chevron.up")
+                .font(.system(size: 8.5, weight: .semibold))
+                .foregroundStyle(isHighlighted ? Color.cyan.opacity(0.85) : .secondary)
+                .rotationEffect(.degrees(isOpen ? 180 : 0))
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 5)
+        .background(isOpen ? Color.cyan.opacity(0.28) : (isHighlighted ? Color.cyan.opacity(0.16) : Color.clear), in: Capsule())
+        .foregroundStyle(isHighlighted ? .cyan : .white.opacity(0.78))
+    }
+
+    // MARK: - Popover Groups
+
+    @ViewBuilder
+    private var mapPopoverContent: some View {
+        let caps = vm.activeBody.capabilities
+        if caps.contains(.borders) {
+            popoverToggleRow("Borders", icon: "map.circle", shortcut: "⌘1", isOn: vm.overlays.borders) { vm.toggleBorders() }
+        }
+        if caps.contains(.terrain) {
+            popoverToggleRow("Terrain", icon: "mountain.2", shortcut: "⌘2", isOn: vm.overlays.terrain) { vm.toggleTerrain() }
+        }
+        if caps.contains(.weather) {
+            popoverToggleRow("Weather", icon: "cloud.sun", shortcut: "⌘3", isOn: vm.overlays.weather) { vm.toggleWeather() }
+        }
+        if caps.contains(.timeZones) {
+            popoverToggleRow("Time Zones", icon: "clock.badge.checkmark", shortcut: "⌘4", isOn: vm.overlays.timeZones) { vm.toggleTimeZones() }
+        }
+        if caps.contains(.landmarks) {
+            popoverToggleRow(vm.activeBody.isEarth ? "Wonders" : "Sites", icon: "sparkles", shortcut: "⌘5", isOn: vm.overlays.wonders) { vm.toggleWonders() }
+        }
+    }
+
+    @ViewBuilder
+    private var bodySpacePopoverContent: some View {
+        if vm.activeBody.capabilities.contains(.moons) {
+            popoverToggleRow("Moons", icon: "moon.circle", shortcut: nil, isOn: vm.overlays.moons) { vm.toggleMoons() }
+        }
+        if hasLocalMissions {
+            popoverToggleRow("Satellites", icon: "antenna.radiowaves.left.and.right", shortcut: "⌘8", isOn: vm.overlays.missions) { vm.toggleMissions() }
+        }
+        popoverToggleRow("Constellations", icon: "sparkle", shortcut: "⌘6", isOn: vm.overlays.constellations) { vm.toggleConstellations() }
+        popoverToggleRow("Planetary Interior", icon: "circle.dashed.inset.filled", shortcut: "⌘9", isOn: vm.overlays.interiorCutaway) { vm.toggleInteriorCutaway() }
+    }
+
+    @ViewBuilder
+    private var orreryPopoverContent: some View {
+        popoverToggleRow("Zones & Belts", icon: "circle.dotted.circle", shortcut: nil, isOn: vm.overlays.solarZones) { vm.toggleSolarZones() }
+        popoverToggleRow("Mars Window", icon: "arrow.triangle.swap", shortcut: nil, isOn: vm.overlays.marsLaunchWindow) { vm.toggleMarsLaunchWindow() }
+    }
+
+    @ViewBuilder
+    private var solarSpacePopoverContent: some View {
+        popoverToggleRow("Satellites", icon: "antenna.radiowaves.left.and.right", shortcut: "⌘8", isOn: vm.overlays.missions) { vm.toggleMissions() }
+        popoverToggleRow("Constellations", icon: "sparkle", shortcut: "⌘6", isOn: vm.overlays.constellations) { vm.toggleConstellations() }
+        popoverToggleRow("Day / Night", icon: "circle.lefthalf.filled", shortcut: "⌘7", isOn: vm.overlays.dayNight) { vm.toggleDayNight() }
+    }
+
+    private func popoverHeader(_ title: String) -> some View {
+        Text(title)
+            .font(.system(size: 9, weight: .bold, design: .rounded))
+            .tracking(0.9)
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 8)
+            .padding(.bottom, 3)
+    }
+
+    private func popoverToggleRow(
+        _ title: String,
+        icon: String,
+        shortcut: String?,
+        isOn: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: icon)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(isOn ? .cyan : .secondary)
+                    .frame(width: 16)
+                Text(title)
+                    .font(.system(size: 12.5, weight: isOn ? .semibold : .medium))
+                    .foregroundStyle(isOn ? .white : .white.opacity(0.84))
+                Spacer()
+                if let shortcut {
+                    Text(shortcut)
+                        .font(.system(size: 9.5, weight: .semibold, design: .rounded))
+                        .foregroundStyle(.secondary)
+                }
+                Image(systemName: isOn ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 12))
+                    .foregroundStyle(isOn ? .cyan : .white.opacity(0.28))
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .background(isOn ? Color.cyan.opacity(0.14) : Color.white.opacity(0.03), in: RoundedRectangle(cornerRadius: 8))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private func layerPill(_ title: String, icon: String, isOn: Bool, action: @escaping () -> Void) -> some View {
@@ -393,6 +595,62 @@ struct BottomLayerDock: View {
             .foregroundStyle(isOn ? .cyan : .white.opacity(0.72))
         }
         .buttonStyle(.plain)
+    }
+}
+
+struct PlanetCycleButton: View {
+    enum Direction { case previous, next }
+    let direction: Direction
+    let targetBody: PlanetaryBody
+    let action: () -> Void
+    @State private var isHovering = false
+
+    var body: some View {
+        let isPrev = direction == .previous
+        Button(action: action) {
+            HStack(spacing: 6) {
+                if isPrev {
+                    chevron
+                }
+                if isHovering {
+                    Circle()
+                        .fill(Color(rgb: targetBody.accentTint))
+                        .frame(width: 6, height: 6)
+                    Text(targetBody.name)
+                        .font(.system(size: 11, weight: .semibold, design: .rounded))
+                        .foregroundStyle(.white.opacity(0.92))
+                        .lineLimit(1)
+                }
+                if !isPrev {
+                    chevron
+                }
+            }
+            .padding(.horizontal, isHovering ? 12 : 0)
+            .frame(minWidth: 34, minHeight: 34)
+            .background(
+                Color.white.opacity(isHovering ? 0.14 : 0.05),
+                in: Capsule()
+            )
+            .overlay(
+                Capsule()
+                    .strokeBorder(Color.white.opacity(isHovering ? 0.28 : 0.12), lineWidth: 0.6)
+            )
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering in
+            withAnimation(.easeOut(duration: 0.18)) {
+                isHovering = hovering
+            }
+        }
+        .help("\(isPrev ? "Previous" : "Next"): \(targetBody.name)")
+        .accessibilityLabel("\(isPrev ? "Previous" : "Next") planet, \(targetBody.name)")
+    }
+
+    private var chevron: some View {
+        Image(systemName: direction == .previous ? "chevron.left" : "chevron.right")
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(.white.opacity(isHovering ? 0.94 : 0.42))
     }
 }
 
@@ -539,6 +797,39 @@ struct SolarScrubberPopover: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
+            Text("LIGHTING")
+                .font(.system(size: 9, weight: .bold, design: .rounded))
+                .tracking(0.9)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 2)
+            Button {
+                vm.toggleDayNight()
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "circle.lefthalf.filled")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(vm.overlays.dayNight ? .cyan : .secondary)
+                        .frame(width: 16)
+                    Text("Day / Night")
+                        .font(.system(size: 12.5, weight: vm.overlays.dayNight ? .semibold : .medium))
+                        .foregroundStyle(vm.overlays.dayNight ? .white : .white.opacity(0.84))
+                    Spacer()
+                    Text("⌘7")
+                        .font(.system(size: 9.5, weight: .semibold, design: .rounded))
+                        .foregroundStyle(.secondary)
+                    Image(systemName: vm.overlays.dayNight ? "checkmark.circle.fill" : "circle")
+                        .font(.system(size: 12))
+                        .foregroundStyle(vm.overlays.dayNight ? .cyan : .white.opacity(0.28))
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 6)
+                .background(vm.overlays.dayNight ? Color.cyan.opacity(0.14) : Color.white.opacity(0.03), in: RoundedRectangle(cornerRadius: 8))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            Divider().background(.white.opacity(0.12))
+
             HStack {
                 Text("SOLAR TIME")
                     .font(.system(size: 10, weight: .bold, design: .rounded))
@@ -562,7 +853,7 @@ struct SolarScrubberPopover: View {
             }
         }
         .padding(14)
-        .frame(width: 260)
+        .frame(width: 264)
         .onAppear {
             syncOffsetFromOverride(vm.overlays.solarTimeOverride)
         }

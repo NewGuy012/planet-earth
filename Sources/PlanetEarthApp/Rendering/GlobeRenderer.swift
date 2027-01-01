@@ -1544,12 +1544,18 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
             lastConstellationKey = conKey
             if overlays.constellations {
                 var verts: [WorldLineVert] = []
-                verts.reserveCapacity(1400)
+                verts.reserveCapacity(8_000)
                 for entry in repository.precomputedConstellations {
                     let highlighted = (entry.constellation.id == selectedConstellationID || entry.constellation.id == hoveredConstellationID)
-                    let col = highlighted ? SIMD4<Float>(1.0, 0.85, 0.45, 0.92) : SIMD4<Float>(0.68, 0.82, 1.0, 0.17)
+                    let starCol = highlighted ? SIMD4<Float>(1.0, 0.86, 0.46, 0.95) : SIMD4<Float>(0.76, 0.88, 1.0, 0.24)
                     for pt in entry.segmentsXYZ {
-                        verts.append(WorldLineVert(pos: pt * 44.0, color: col))
+                        verts.append(WorldLineVert(pos: pt * 44.0, color: starCol))
+                    }
+                    if let artPts = repository.constellationArtworkXYZ[entry.constellation.id] {
+                        let artCol = highlighted ? SIMD4<Float>(0.48, 0.84, 1.0, 0.68) : SIMD4<Float>(0.42, 0.72, 1.0, 0.14)
+                        for pt in artPts {
+                            verts.append(WorldLineVert(pos: pt * 44.1, color: artCol))
+                        }
                     }
                 }
                 constellationVertexCount = verts.count

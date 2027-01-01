@@ -169,6 +169,23 @@ public final class AtlasViewModel {
         if hoverSublabel != sublabel { hoverSublabel = sublabel }
     }
 
+    public var cycleableBodies: [PlanetaryBody] {
+        progress.plutoUnlocked
+            ? SolarSystemCatalog.primaryBodies + SolarSystemCatalog.dwarfPlanets
+            : SolarSystemCatalog.primaryBodies
+    }
+
+    public func adjacentBody(delta: Int) -> PlanetaryBody {
+        let list = cycleableBodies
+        let anchorID = activeBody.kind == .moon ? (activeBody.parentID ?? activeBody.id) : activeBody.id
+        guard let idx = list.firstIndex(where: { $0.id == anchorID }) else { return SolarSystemCatalog.earth }
+        return list[(idx + delta + list.count) % list.count]
+    }
+
+    public func stepBody(delta: Int) {
+        switchBody(adjacentBody(delta: delta))
+    }
+
     public func switchBody(_ body: PlanetaryBody) {
         isSolarSystemView = false
         hoveredSolarBodyID = nil

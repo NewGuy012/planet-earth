@@ -76,7 +76,7 @@ struct PlanetEarthApp: App {
                     .keyboardShortcut("6", modifiers: .command)
                 Button("Toggle Day / Night") { viewModel?.toggleDayNight() }
                     .keyboardShortcut("7", modifiers: .command)
-                Button("Toggle Space Missions") { viewModel?.toggleMissions() }
+                Button("Toggle Satellites & Missions") { viewModel?.toggleMissions() }
                     .keyboardShortcut("8", modifiers: .command)
                 Button("Toggle Planetary Interior") { viewModel?.toggleInteriorCutaway() }
                     .keyboardShortcut("9", modifiers: .command)

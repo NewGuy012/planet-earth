@@ -10,6 +10,11 @@ struct RepositoryAndStoreTests {
         let repo = try AtlasRepository.loadBundled()
         #expect(repo.countries.count == 195)
         #expect(repo.constellations.count == 88)
+        #expect(repo.constellationArtworkXYZ.count == 30)
+        for (_, pts) in repo.constellationArtworkXYZ {
+            #expect(!pts.isEmpty && pts.count.isMultiple(of: 2))
+            #expect(pts.allSatisfy { $0.x.isFinite && $0.y.isFinite && $0.z.isFinite })
+        }
         #expect(repo.stars.count >= 2_000)
         #expect(repo.borderSegments.count >= 40_000 * 4)
         #expect(repo.timezoneSegments.count >= 20_000 * 4)
@@ -96,7 +101,7 @@ struct RepositoryAndStoreTests {
 
         var progress = AtlasProgress()
         #expect(!progress.overlays.autoRotate)
-        #expect(progress.overlays.missions)
+        #expect(!progress.overlays.missions)
         #expect(!progress.overlays.interiorCutaway)
         #expect(!progress.plutoUnlocked && !progress.halleyUnlocked)
         progress.discoveredCountryISOs = ["USA", "JPN", "FRA"]
@@ -133,7 +138,7 @@ struct RepositoryAndStoreTests {
         try JSONSerialization.data(withJSONObject: legacy).write(to: fileURL)
         let migrated = store.load()
         #expect(migrated.discoveredCountryISOs == progress.discoveredCountryISOs)
-        #expect(!migrated.overlays.autoRotate && migrated.overlays.missions)
+        #expect(!migrated.overlays.autoRotate && !migrated.overlays.missions)
         #expect(!migrated.overlays.interiorCutaway && !migrated.overlays.solarZones && !migrated.overlays.marsLaunchWindow)
         #expect(!migrated.plutoUnlocked && !migrated.halleyUnlocked)
 

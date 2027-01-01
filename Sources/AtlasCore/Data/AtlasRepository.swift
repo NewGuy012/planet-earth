@@ -12,6 +12,8 @@ public struct AtlasRepository: Sendable {
     public let constellations: [Constellation]
     /// Precomputed unit-sphere segment pairs [a0, b0, a1, b1, ...] matching each constellation.
     public let precomputedConstellations: [(constellation: Constellation, segmentsXYZ: [SIMD3<Float>])]
+    /// Precomputed unit-sphere line-pair segments [a0, b0, ...] for illustrated constellation outlines.
+    public let constellationArtworkXYZ: [String: [SIMD3<Float>]]
     /// Raw flat segments [lat1, lon1, lat2, lon2, ...]
     public let borderSegments: [Float]
     public let timezoneSegments: [Float]
@@ -55,6 +57,13 @@ public struct AtlasRepository: Sendable {
             return (c, pts)
         }
 
+        let constellationArtworkXYZ: [String: [SIMD3<Float>]] = Dictionary(
+            uniqueKeysWithValues: celestial.constellations.compactMap { c in
+                let pts = ConstellationArtwork.unitSegmentsXYZ(for: c)
+                return pts.isEmpty ? nil : (c.id, pts)
+            }
+        )
+
         let borderSegments = try loadSegments(from: resourceURL.appendingPathComponent("borders.bin"))
         let timezoneSegments = try loadSegments(from: resourceURL.appendingPathComponent("timezones.bin"))
 
@@ -90,6 +99,7 @@ public struct AtlasRepository: Sendable {
             stars: celestial.stars,
             constellations: celestial.constellations,
             precomputedConstellations: precomputedConstellations,
+            constellationArtworkXYZ: constellationArtworkXYZ,
             borderSegments: borderSegments,
             timezoneSegments: timezoneSegments,
             hitTest: hitTest

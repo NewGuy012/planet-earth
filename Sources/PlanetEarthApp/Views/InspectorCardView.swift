@@ -4,13 +4,13 @@ import AtlasCore
 struct InspectorCardView: View {
     private static let trailingInset: CGFloat = 20
     private static let topInset: CGFloat = 72
-    private static let bottomInset: CGFloat = 20
     private static let edgeMargin: CGFloat = 12
     private static let cardCornerRadius: CGFloat = 22
 
     @Bindable var vm: AtlasViewModel
     let target: SelectionTarget
     let containerSize: CGSize
+    let bottomInset: CGFloat
     let coordinateSpace: String
     let onBringToFront: () -> Void
 
@@ -19,6 +19,8 @@ struct InspectorCardView: View {
     @State private var cardSize: CGSize = .zero
     @State private var isPinHovering = false
     @State private var hoveredInteriorLayerIndex: Int? = nil
+    @State private var isSurfaceExpanded = false
+    @State private var isInteriorExpanded = false
 
     private var isDragging: Bool { liveTranslation != nil }
 
@@ -51,7 +53,7 @@ struct InspectorCardView: View {
                     .offset(effectiveOffset)
                     .padding(.trailing, Self.trailingInset)
                     .padding(.top, Self.topInset)
-                    .padding(.bottom, Self.bottomInset)
+                    .padding(.bottom, bottomInset)
                 Spacer(minLength: 0)
             }
         }
@@ -60,6 +62,8 @@ struct InspectorCardView: View {
         }
         .onChange(of: target) { _, _ in
             hoveredInteriorLayerIndex = nil
+            isSurfaceExpanded = false
+            isInteriorExpanded = false
         }
         .onDisappear {
             hoveredInteriorLayerIndex = nil
@@ -75,9 +79,10 @@ struct InspectorCardView: View {
 
             ViewThatFits(in: .vertical) {
                 detailContent
-                ScrollView(.vertical, showsIndicators: false) {
+                ScrollView(.vertical, showsIndicators: true) {
                     detailContent
                 }
+                .scrollIndicators(.visible)
             }
         }
     }
@@ -161,7 +166,7 @@ struct InspectorCardView: View {
         let clampedX = min(max(offset.width, minX), maxX)
 
         let minY = Self.edgeMargin - Self.topInset
-        let maxY = max(minY, containerSize.height - Self.edgeMargin - Self.topInset - cardSize.height)
+        let maxY = max(minY, containerSize.height - bottomInset - Self.topInset - cardSize.height)
         let clampedY = min(max(offset.height, minY), maxY)
 
         return CGSize(width: clampedX, height: clampedY)
@@ -326,30 +331,41 @@ struct InspectorCardView: View {
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.orange.opacity(0.28), lineWidth: 0.6))
         }
 
-        if vm.overlays.interiorCutaway && !vm.isSolarSystemView && vm.activeBody.id == b.id {
-            interiorLayersSection(b)
-        }
-
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 5) {
-                Image(systemName: b.isEarth ? "sun.max.fill" : "figure.stand")
-                    .font(.system(size: 9.5, weight: .semibold))
-                    .foregroundStyle(.cyan)
-                Text("ON THE SURFACE")
-                    .font(.system(size: 9, weight: .bold, design: .rounded))
-                    .tracking(0.7)
-                    .foregroundStyle(.cyan.opacity(0.92))
+        VStack(alignment: .leading, spacing: isSurfaceExpanded ? 6 : 0) {
+            Button {
+                withAnimation(.spring(response: 0.26, dampingFraction: 0.86)) {
+                    isSurfaceExpanded.toggle()
+                }
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: b.isEarth ? "sun.max.fill" : "figure.stand")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(.cyan)
+                    Text("ON THE SURFACE")
+                        .font(.system(size: 9, weight: .bold, design: .rounded))
+                        .tracking(0.7)
+                        .foregroundStyle(.cyan.opacity(0.92))
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(.cyan.opacity(0.7))
+                        .rotationEffect(.degrees(isSurfaceExpanded ? 90 : 0))
+                }
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
 
-            HStack(spacing: 5) {
-                pill(b.surfaceExperience.feelTag, color: .cyan)
-                pill(b.surfaceExperience.survivalTime, color: b.isEarth ? .green : .orange)
+            if isSurfaceExpanded {
+                HStack(spacing: 5) {
+                    pill(b.surfaceExperience.feelTag, color: .cyan)
+                    pill(b.surfaceExperience.survivalTime, color: b.isEarth ? .green : .orange)
+                }
+
+                Text(b.surfaceExperience.summary)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.white.opacity(0.88))
+                    .fixedSize(horizontal: false, vertical: true)
             }
-
-            Text(b.surfaceExperience.summary)
-                .font(.system(size: 11.5))
-                .foregroundStyle(.white.opacity(0.88))
-                .fixedSize(horizontal: false, vertical: true)
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -358,6 +374,10 @@ struct InspectorCardView: View {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .strokeBorder(.cyan.opacity(0.18), lineWidth: 0.6)
         )
+
+        if vm.overlays.interiorCutaway && !vm.isSolarSystemView && vm.activeBody.id == b.id {
+            interiorLayersSection(b)
+        }
 
         let moons = SolarSystemCatalog.moons(of: b.id)
         if !moons.isEmpty {
@@ -478,28 +498,61 @@ struct InspectorCardView: View {
     @ViewBuilder
     private func interiorLayersSection(_ b: PlanetaryBody) -> some View {
         let layers = b.interiorLayers
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Image(systemName: "circle.dashed.inset.filled")
-                    .font(.system(size: 9.5, weight: .semibold))
-                    .foregroundStyle(.orange)
-                Text("PLANETARY INTERIOR")
-                    .font(.system(size: 9, weight: .bold, design: .rounded))
-                    .tracking(0.7)
-                    .foregroundStyle(.orange.opacity(0.92))
-                Spacer()
-                if vm.highlightedInteriorLayerIndex != nil {
+        VStack(alignment: .leading, spacing: isInteriorExpanded ? 6 : 0) {
+            HStack(spacing: 8) {
+                Button {
+                    withAnimation(.spring(response: 0.26, dampingFraction: 0.86)) {
+                        isInteriorExpanded.toggle()
+                        if !isInteriorExpanded {
+                            hoveredInteriorLayerIndex = nil
+                            syncInteriorHighlight()
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "circle.dashed.inset.filled")
+                            .font(.system(size: 9.5, weight: .semibold))
+                            .foregroundStyle(.orange)
+                        Text("PLANETARY INTERIOR")
+                            .font(.system(size: 9, weight: .bold, design: .rounded))
+                            .tracking(0.7)
+                            .foregroundStyle(.orange.opacity(0.92))
+                        Spacer()
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                if isInteriorExpanded && vm.highlightedInteriorLayerIndex != nil {
                     Button("Clear") {
                         hoveredInteriorLayerIndex = nil
                         vm.highlightedInteriorLayerIndex = nil
                     }
-                        .buttonStyle(.plain)
-                        .font(.system(size: 9, weight: .semibold))
-                        .foregroundStyle(.cyan)
+                    .buttonStyle(.plain)
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(.cyan)
                 }
+
+                Button {
+                    withAnimation(.spring(response: 0.26, dampingFraction: 0.86)) {
+                        isInteriorExpanded.toggle()
+                        if !isInteriorExpanded {
+                            hoveredInteriorLayerIndex = nil
+                            syncInteriorHighlight()
+                        }
+                    }
+                } label: {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(.orange.opacity(0.7))
+                        .rotationEffect(.degrees(isInteriorExpanded ? 90 : 0))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             }
 
-            ForEach(Array(layers.enumerated()), id: \.element.id) { idx, layer in
+            if isInteriorExpanded {
+                ForEach(Array(layers.enumerated()), id: \.element.id) { idx, layer in
                 let isPinned = vm.highlightedInteriorLayerIndex == idx
                 let isHovered = hoveredInteriorLayerIndex == idx
                 Button {
@@ -555,6 +608,7 @@ struct InspectorCardView: View {
                         hoveredInteriorLayerIndex = nil
                     }
                     syncInteriorHighlight()
+                }
                 }
             }
         }
@@ -787,6 +841,7 @@ struct InspectorCardView: View {
 
     @ViewBuilder
     private func constellationContent(_ con: Constellation) -> some View {
+        ConstellationDiagramView(constellation: con)
         LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
             StatTile(label: "Brightest Star", value: con.brightestStar)
             StatTile(label: "Best Season", value: con.season)
@@ -795,6 +850,93 @@ struct InspectorCardView: View {
             .font(.system(size: 12))
             .foregroundStyle(.white.opacity(0.86))
             .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private struct ConstellationDiagramView: View {
+        let constellation: Constellation
+
+        var body: some View {
+            let hasArtwork = ConstellationArtwork.strokes(for: constellation.id) != nil
+            ZStack(alignment: .bottomTrailing) {
+                Canvas { context, size in
+                    let frame = ConstellationArtwork.tangentFrame(for: constellation)
+                    let center = CGPoint(x: size.width * 0.5, y: size.height * 0.5)
+                    let scale = min(size.width, size.height) * 0.36
+                    func toPt(_ np: ConstellationArtwork.Point2) -> CGPoint {
+                        CGPoint(x: center.x + CGFloat(np.x) * scale, y: center.y - CGFloat(np.y) * scale)
+                    }
+
+                    // Illustrated figure outline & subtle translucent fill
+                    if let strokes = ConstellationArtwork.strokes(for: constellation.id) {
+                        for stroke in strokes {
+                            let sampled = ConstellationArtwork.sampledPoints(for: stroke, subdivisions: 4)
+                            guard sampled.count >= 2 else { continue }
+                            var path = Path()
+                            path.move(to: toPt(sampled[0]))
+                            for pt in sampled.dropFirst() { path.addLine(to: toPt(pt)) }
+                            if stroke.closed {
+                                path.closeSubpath()
+                                context.fill(path, with: .color(Color(red: 0.34, green: 0.68, blue: 1.0, opacity: 0.14)))
+                            }
+                            context.stroke(
+                                path,
+                                with: .color(Color(red: 0.48, green: 0.82, blue: 1.0, opacity: 0.72)),
+                                style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round)
+                            )
+                        }
+                    }
+
+                    // Real star-pattern segments overlaid in warm gold
+                    let segs = constellation.segments
+                    var starLines = Path()
+                    var starPoints: [CGPoint] = []
+                    var i = 0
+                    while i + 3 < segs.count {
+                        let p1 = toPt(frame.normalized(fromUnitXYZ: SphereMath.raDecToUnitXYZ(raDeg: Double(segs[i]), decDeg: Double(segs[i + 1]))))
+                        let p2 = toPt(frame.normalized(fromUnitXYZ: SphereMath.raDecToUnitXYZ(raDeg: Double(segs[i + 2]), decDeg: Double(segs[i + 3]))))
+                        starLines.move(to: p1)
+                        starLines.addLine(to: p2)
+                        starPoints.append(p1)
+                        starPoints.append(p2)
+                        i += 4
+                    }
+                    context.stroke(
+                        starLines,
+                        with: .color(Color(red: 1.0, green: 0.87, blue: 0.50, opacity: 0.85)),
+                        style: StrokeStyle(lineWidth: 1.1, lineCap: .round)
+                    )
+                    for sp in starPoints {
+                        let halo = CGRect(x: sp.x - 4.0, y: sp.y - 4.0, width: 8.0, height: 8.0)
+                        context.fill(Path(ellipseIn: halo), with: .color(Color(red: 1.0, green: 0.92, blue: 0.68, opacity: 0.25)))
+                        let dot = CGRect(x: sp.x - 1.9, y: sp.y - 1.9, width: 3.8, height: 3.8)
+                        context.fill(Path(ellipseIn: dot), with: .color(Color(red: 1.0, green: 0.97, blue: 0.88, opacity: 1.0)))
+                    }
+                }
+                .frame(height: 184)
+                .background(
+                    RadialGradient(
+                        colors: [Color(red: 0.08, green: 0.14, blue: 0.26, opacity: 0.85), Color(red: 0.02, green: 0.035, blue: 0.075, opacity: 0.92)],
+                        center: .center,
+                        startRadius: 8,
+                        endRadius: 140
+                    ),
+                    in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(.white.opacity(0.12), lineWidth: 0.6)
+                )
+
+                Text(hasArtwork ? "OUTLINE + STARS" : "STAR PATTERN")
+                    .font(.system(size: 8.5, weight: .bold, design: .rounded))
+                    .tracking(0.7)
+                    .foregroundStyle(.cyan.opacity(0.80))
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2.5)
+                    .background(.black.opacity(0.45), in: Capsule())
+                    .padding(8)
+            }
+        }
     }
 
     // MARK: - Shared Chrome
