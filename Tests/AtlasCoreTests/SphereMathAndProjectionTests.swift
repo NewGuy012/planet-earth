@@ -242,4 +242,32 @@ struct SphereMathAndProjectionTests {
         let jwstPos = SphereMath.missionWorldPosition(.lagrangeL2(radius: 2.38), timeSec: 5.0, solarDir: sunDir)
         #expect(simd_dot(simd_normalize(jwstPos), sunDir) < -0.999)
     }
+
+    @Test("Guards polar lookAt singularity, non-finite Mars window inputs, and high-eccentricity Kepler accuracy")
+    func polarLookAtAndNumericEdgeCases() {
+        // Collinear eye-to-center and up vectors at the North Pole must not produce NaN
+        let view = SphereMath.lookAt(eye: SIMD3(0, 3, 0), target: .zero, up: SIMD3(0, 1, 0))
+        for col in [view.columns.0, view.columns.1, view.columns.2, view.columns.3] {
+            #expect(col.x.isFinite && col.y.isFinite && col.z.isFinite && col.w.isFinite)
+        }
+        let originInView = view * SIMD4<Float>(0, 0, 0, 1)
+        #expect(abs(originInView.z - (-3.0)) < 1e-4)
+
+        // Non-finite and very large times still snap cleanly to the 44.3° launch window
+        for badTime in [Double.nan, Double.infinity, -Double.infinity, 1e9] {
+            let t = SphereMath.nextMarsOptimalWindowTime(from: badTime)
+            #expect(t.isFinite)
+            let phase = SphereMath.marsPhaseAngleDeg(timeSec: t)
+            #expect(abs(phase - MarsTransferState.optimalPhaseDeg) < 0.2)
+        }
+
+        // Near-perihelion Kepler solution for high eccentricity (Halley e=0.78, M=0.05) matches E - e*sin(E) = M
+        let halley = SolarSystemPhenomenaCatalog.halleyOrbit
+        let pos = SphereMath.eccentricOrbitPosition(halley, meanAnomalyRad: 0.05)
+        let r = simd_length(pos)
+        #expect(r.isFinite && r > halley.perihelion && r < halley.aphelion)
+        // Reference E for M=0.05, e=0.78: E ≈ 0.220266 -> r = a*(1 - e*cos(E)) ≈ 2.7697
+        let expectedR = halley.semiMajorAxis * (1.0 - halley.eccentricity * cos(0.220266))
+        #expect(abs(r - expectedR) < 1e-2)
+    }
 }

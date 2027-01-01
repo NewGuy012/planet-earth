@@ -78,4 +78,16 @@ struct SpaceXFlightProfileTests {
         let mEnd = SpaceXFlightSimulator.evaluate(vehicle: .starshipMars, progress: 1.0)
         #expect(mEnd.altitudeKm == 0 && mEnd.velocityKmh == 0 && mEnd.landingLegDeploy == 1.0 && mEnd.boosterThrottle == 0)
     }
+
+    @Test("Sanitizes non-finite and out-of-range progress inputs across all vehicles")
+    func sanitizesInvalidProgress() {
+        for vehicle in SpaceXFlightVehicle.allCases {
+            for raw in [Double.nan, .infinity, -.infinity, -0.5, 2.5] {
+                let s = SpaceXFlightSimulator.evaluate(vehicle: vehicle, progress: raw)
+                #expect(s.progress >= 0 && s.progress <= 1)
+                #expect(s.altitudeKm.isFinite && s.velocityKmh.isFinite && s.gLoad.isFinite)
+                #expect(s.booster.position.x.isFinite && s.booster.position.y.isFinite && s.booster.position.z.isFinite)
+            }
+        }
+    }
 }

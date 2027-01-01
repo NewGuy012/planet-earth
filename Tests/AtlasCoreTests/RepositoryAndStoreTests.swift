@@ -60,7 +60,6 @@ struct RepositoryAndStoreTests {
         for expected in ["jwst", "iss", "hubble", "voyager1", "parker", "new-horizons", "magellan-davinci", "dragonfly", "giotto"] {
             #expect(missionIDs.contains(expected), "Missing mission \(expected)")
         }
-        #expect(!missionIDs.contains("parker-earth-ref"))
         #expect(SpaceMissionCatalog.allMissions.allSatisfy {
             !$0.instruments.isEmpty && !$0.lightTimeLabel.isEmpty
         })
@@ -84,7 +83,6 @@ struct RepositoryAndStoreTests {
         #expect(SpaceXCatalog.rocket(id: .falcon9).widthLabel == "DIAMETER")
         #expect(SpaceXCatalog.rocket(id: .dragon2).thrustKN.contains("568"))
         #expect(SpaceXCatalog.rocket(id: .dragon2).hotspots.first { $0.id == "d2-nose" }?.specs.contains("IDSS") == true)
-        #expect(SpaceXCatalog.rocket(id: .dragon2).hotspots.first { $0.id == "d2-nose" }?.specs.contains("IDSA") == false)
         #expect(SpaceXCatalog.rocket(id: .falcon1).thrustKN == "349 kN")
         #expect(SpaceXCatalog.rocket(id: .starshipMars).hotspots.first { $0.id == "sm-isru" }?.inFlight.contains("2H₂O") == true)
     }

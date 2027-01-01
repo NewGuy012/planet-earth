@@ -22,6 +22,12 @@ struct QuizEngineTests {
 
         quiz.advance()
         let second = quiz.currentTarget!
+        // Determinism: shuffled=false must yield identical choices across runs after advance()
+        var quizRepeat = QuizEngine(mode: .clueDeduction, region: .europe, countries: repo.countries, roundLength: 3, shuffled: false)
+        quizRepeat.advance()
+        #expect(quizRepeat.currentTarget == second)
+        #expect(quizRepeat.choices == quiz.choices)
+
         // Wrong twice reveals answer and resets streak
         _ = quiz.submitAnswerText("NotARealCountryXYZ")
         #expect(quiz.streak == 1)

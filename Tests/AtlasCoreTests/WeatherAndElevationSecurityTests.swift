@@ -126,7 +126,7 @@ struct WeatherAndElevationSecurityTests {
         #expect(elev == nil)
     }
 
-    @Test("Rejects out-of-range temperatures and elevations in API responses")
+    @Test("Rejects out-of-range temperatures, humidity, and elevations in API responses")
     func schemaBoundsValidation() async {
         MockSecurityURLProtocol.handler = { req in
             let body = req.url!.path.contains("elevation")
@@ -140,6 +140,16 @@ struct WeatherAndElevationSecurityTests {
         #expect(cw == nil)
         let elev = await svc.fetchPreciseElevations(points: [GeoPoint(lat: 27.98, lon: 86.92)])
         #expect(elev == nil)
+
+        for badHumidity in ["-10", "150"] {
+            MockSecurityURLProtocol.handler = { req in
+                let body = #"{"current":{"temperature_2m":21.0,"relative_humidity_2m":"# + badHumidity + #","weather_code":0,"wind_speed_10m":10}}"#
+                let resp = HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"])!
+                return (resp, Data(body.utf8))
+            }
+            let badCW = await svc.fetchCapitalWeather(countryISO: "FRA", lat: 48.85, lon: 2.35)
+            #expect(badCW == nil)
+        }
     }
 
     @Test("Cancelling a Swift Task aborts in-flight SafeURLSession fetch with CancellationError")

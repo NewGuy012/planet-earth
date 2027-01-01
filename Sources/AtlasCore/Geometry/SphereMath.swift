@@ -396,7 +396,8 @@ public enum SphereMath {
 
     /// Signed phase angle (Mars - Earth) in (-180, 180] degrees; optimal Hohmann departure is ~+44.3° ahead of Earth.
     public static func marsPhaseAngleDeg(timeSec: Double) -> Double {
-        guard let earth = SolarSystemCatalog.orrerySpecByID["earth"],
+        guard timeSec.isFinite,
+              let earth = SolarSystemCatalog.orrerySpecByID["earth"],
               let mars = SolarSystemCatalog.orrerySpecByID["mars"] else { return 0 }
         let eAngle = Double(earth.initialPhaseRad) + timeSec * Double(earth.angularSpeed)
         let mAngle = Double(mars.initialPhaseRad) + timeSec * Double(mars.angularSpeed)
@@ -409,15 +410,16 @@ public enum SphereMath {
 
     /// Computes the next orrery time >= currentTime where Mars sits at targetPhaseDeg ahead of Earth.
     public static func nextMarsOptimalWindowTime(from currentTime: Double, targetPhaseDeg: Double = MarsTransferState.optimalPhaseDeg) -> Double {
-        guard currentTime.isFinite, targetPhaseDeg.isFinite,
-              let earth = SolarSystemCatalog.orrerySpecByID["earth"],
-              let mars = SolarSystemCatalog.orrerySpecByID["mars"] else { return currentTime }
+        let safeTime = currentTime.isFinite ? currentTime : 0.0
+        let safeTarget = targetPhaseDeg.isFinite ? targetPhaseDeg : MarsTransferState.optimalPhaseDeg
+        guard let earth = SolarSystemCatalog.orrerySpecByID["earth"],
+              let mars = SolarSystemCatalog.orrerySpecByID["mars"] else { return safeTime }
         let synodicRate = Double(earth.angularSpeed - mars.angularSpeed) // positive: Earth catches up to Mars
-        guard abs(synodicRate) > 1e-6 else { return currentTime }
-        let currentPhase = marsPhaseAngleDeg(timeSec: currentTime)
-        var deltaDeg = (currentPhase - targetPhaseDeg).truncatingRemainder(dividingBy: 360.0)
+        guard abs(synodicRate) > 1e-6 else { return safeTime }
+        let currentPhase = marsPhaseAngleDeg(timeSec: safeTime)
+        var deltaDeg = (currentPhase - safeTarget).truncatingRemainder(dividingBy: 360.0)
         if deltaDeg < 0 { deltaDeg += 360.0 }
-        return currentTime + (deltaDeg * degToRad) / synodicRate
+        return safeTime + (deltaDeg * degToRad) / synodicRate
     }
 
     /// Real-scale Earth-Mars distance in AU via law of cosines (1.000 AU & 1.524 AU circular approximation).
