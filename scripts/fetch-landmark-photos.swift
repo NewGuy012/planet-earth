@@ -152,7 +152,7 @@ let creditsFile = tmpDir.appendingPathComponent("landmark_credits.json")
 try fm.createDirectory(at: outDir, withIntermediateDirectories: true)
 try fm.createDirectory(at: tmpDir, withIntermediateDirectories: true)
 
-let userAgent = "PlanetEarthAtlas/1.0.1 (https://github.com/NewGuy012/planet-earth; macOS atlas build script)"
+let userAgent = "PlanetEarthAtlas/1.0.2 (https://github.com/NewGuy012/planet-earth; macOS atlas build script)"
 let maxEdge = 800
 let jpegQuality: CGFloat = 0.68
 let maxDownloadBytes = 12 * 1024 * 1024

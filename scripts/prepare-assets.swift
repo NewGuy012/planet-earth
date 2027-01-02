@@ -71,7 +71,7 @@ let assetSession: URLSession = {
     return URLSession(configuration: cfg, delegate: AssetRedirectGuard(), delegateQueue: nil)
 }()
 
-func fetchData(from urlString: String, cacheName: String, userAgent: String = "PlanetEarthAtlasBuilder/1.0.1") throws -> Data {
+func fetchData(from urlString: String, cacheName: String, userAgent: String = "PlanetEarthAtlasBuilder/1.0.2") throws -> Data {
     let cacheURL = tmpDir.appendingPathComponent(cacheName)
     if fm.fileExists(atPath: cacheURL.path),
        let existing = try? Data(contentsOf: cacheURL),

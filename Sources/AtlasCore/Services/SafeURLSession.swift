@@ -69,7 +69,7 @@ public final class SafeURLSession: @unchecked Sendable {
         try Task.checkCancellation()
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
         request.httpMethod = "GET"
-        request.setValue("PlanetEarthAtlas/1.0.1 (macOS)", forHTTPHeaderField: "User-Agent")
+        request.setValue("PlanetEarthAtlas/1.0.2 (macOS)", forHTTPHeaderField: "User-Agent")
 
         let task = session.dataTask(with: request)
         let taskID = task.taskIdentifier
