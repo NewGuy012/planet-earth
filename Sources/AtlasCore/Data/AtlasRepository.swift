@@ -227,7 +227,20 @@ public struct AtlasRepository: Sendable {
     // MARK: - Binary Loaders
 
     private static func loadSegments(from url: URL) throws -> [Float] {
-        let data = try Data(contentsOf: url)
+        let raw = try Data(contentsOf: url)
+        let data: Data
+        // "ZSEG" + UInt32 LE expectedBytes + zlib stream; raw segment counts are capped at 500_000 so magic never collides.
+        if raw.count >= 8, raw.starts(with: [0x5A, 0x53, 0x45, 0x47]) {
+            let expectedBytes = raw.withUnsafeBytes { ptr -> Int in
+                Int(UInt32(littleEndian: ptr.loadUnaligned(fromByteOffset: 4, as: UInt32.self)))
+            }
+            guard expectedBytes >= 4, (expectedBytes - 4) % 16 == 0 else {
+                throw NSError(domain: "AtlasRepository", code: 3, userInfo: [NSLocalizedDescriptionKey: "Invalid compressed segment header: \(url.lastPathComponent)"])
+            }
+            data = try zlibDecompress(raw.subdata(in: 8..<raw.count), expectedBytes: expectedBytes)
+        } else {
+            data = raw
+        }
         guard data.count >= 4 else {
             throw NSError(domain: "AtlasRepository", code: 2, userInfo: [NSLocalizedDescriptionKey: "Truncated segments file: \(url.lastPathComponent)"])
         }

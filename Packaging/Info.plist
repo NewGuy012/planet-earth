@@ -38,6 +38,6 @@
     <key>NSRequiresAquaSystemAppearance</key>
     <false/>
     <key>NSHumanReadableCopyright</key>
-    <string>Imagery: NASA GIBS &amp; Solar System Treks (Public Domain), Natural Earth (Public Domain), Solar System Scope (CC BY 4.0), d3-celestial (BSD).</string>
+    <string>Imagery &amp; Data: NASA GIBS &amp; Solar System Treks (Public Domain), Natural Earth (Public Domain), Solar System Scope (CC BY 4.0), d3-celestial (BSD), Wikimedia Commons (CC BY / CC BY-SA), mledoze/countries (ODbL), Mapzen / AWS Terrain Tiles, Open-Meteo.</string>
 </dict>
 </plist>

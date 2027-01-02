@@ -358,6 +358,7 @@ struct InspectorCardView: View {
                         .foregroundStyle(.secondary)
                 }
                 .scaledFont(size: 11)
+                .help("Weather near \(c.name) geographic center")
             } else {
                 Text(c.capital)
                     .scaledFont(size: 11)

@@ -14,10 +14,16 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v7
 
-      - name: Verify assets and run tests
+      - name: Verify version tag, assets, and tests
         run: |
-          if [ -d /Applications/Xcode.app/Contents/Developer ]; then
+          if [ -z "${DEVELOPER_DIR:-}" ] && [ -d /Applications/Xcode.app/Contents/Developer ]; then
             export DEVELOPER_DIR="/Applications/Xcode.app/Contents/Developer"
+          fi
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          PLIST_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Packaging/Info.plist)"
+          if [ "$TAG_VERSION" != "$PLIST_VERSION" ]; then
+            echo "Tag version ($TAG_VERSION) does not match Packaging/Info.plist ($PLIST_VERSION)" >&2
+            exit 1
           fi
           xcodebuild -version
           swift --version

@@ -1,6 +1,6 @@
 #!/usr/bin/env swift
 // Build-time helper: fetches verified PD/CC landmark photos from Wikipedia/Wikimedia Commons,
-// strips metadata, resizes to max 960 px JPEG (q=0.78), and writes .tmp-assets/landmark_credits.json.
+// strips metadata, resizes to max 800 px JPEG (q=0.68), and writes .tmp-assets/landmark_credits.json.
 // Usage:
 //   swift scripts/fetch-landmark-photos.swift
 //   swift scripts/fetch-landmark-photos.swift --force
@@ -135,7 +135,11 @@ let sources: [LandmarkSource] = [
 let args = Array(CommandLine.arguments.dropFirst())
 let force = args.contains("--force")
 var onlyIDs: Set<String>? = nil
-if let idx = args.firstIndex(of: "--only"), idx + 1 < args.count {
+if let idx = args.firstIndex(of: "--only") {
+    guard idx + 1 < args.count, !args[idx + 1].hasPrefix("-") else {
+        fputs("Error: --only requires a comma-separated list of landmark IDs\n", stderr)
+        exit(2)
+    }
     onlyIDs = Set(args[idx + 1].split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) })
 }
 
@@ -152,14 +156,46 @@ let maxEdge = 800
 let jpegQuality: CGFloat = 0.68
 let maxDownloadBytes = 12 * 1024 * 1024
 
+let allowedHosts: Set<String> = [
+    "en.wikipedia.org",
+    "commons.wikimedia.org",
+    "upload.wikimedia.org"
+]
+
+func isAllowedURL(_ url: URL) -> Bool {
+    guard url.scheme?.lowercased() == "https",
+          url.user == nil, url.password == nil,
+          let host = url.host?.lowercased(),
+          allowedHosts.contains(host) else { return false }
+    return url.port == nil || url.port == 443
+}
+
+final class RedirectGuardDelegate: NSObject, URLSessionTaskDelegate {
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        if let url = request.url, isAllowedURL(url) {
+            completionHandler(request)
+        } else {
+            task.cancel()
+            completionHandler(nil)
+        }
+    }
+}
+
 let sessionConfig = URLSessionConfiguration.ephemeral
 sessionConfig.timeoutIntervalForRequest = 20
 sessionConfig.timeoutIntervalForResource = 45
-let session = URLSession(configuration: sessionConfig)
+let redirectDelegate = RedirectGuardDelegate()
+let session = URLSession(configuration: sessionConfig, delegate: redirectDelegate, delegateQueue: nil)
 
 func httpGet(_ url: URL) throws -> Data {
-    guard url.scheme?.lowercased() == "https" else {
-        throw NSError(domain: "Fetcher", code: 1, userInfo: [NSLocalizedDescriptionKey: "Non-HTTPS URL: \(url)"])
+    guard isAllowedURL(url) else {
+        throw NSError(domain: "Fetcher", code: 1, userInfo: [NSLocalizedDescriptionKey: "Disallowed URL: \(url)"])
     }
     var req = URLRequest(url: url)
     req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
@@ -187,6 +223,9 @@ func httpGet(_ url: URL) throws -> Data {
             }
             guard (200...299).contains(http.statusCode) else {
                 throw NSError(domain: "Fetcher", code: http.statusCode, userInfo: [NSLocalizedDescriptionKey: "HTTP \(http.statusCode) for \(url)"])
+            }
+            if http.expectedContentLength > Int64(maxDownloadBytes) {
+                throw NSError(domain: "Fetcher", code: 2, userInfo: [NSLocalizedDescriptionKey: "Oversized Content-Length (\(http.expectedContentLength)) for \(url)"])
             }
         }
         if let err = outErr {
@@ -233,8 +272,6 @@ struct CommonsInfo {
     let downloadURL: URL
     let sourceURL: String
     let mime: String
-    let origWidth: Int
-    let origHeight: Int
     let license: String
     let artist: String
 }
@@ -265,8 +302,6 @@ func commonsImageInfo(fileName: String) throws -> CommonsInfo? {
             continue
         }
         let mime = (info["mime"] as? String ?? "").lowercased()
-        let origW = info["width"] as? Int ?? 0
-        let origH = info["height"] as? Int ?? 0
         let thumbURLStr = (info["thumburl"] as? String) ?? (info["url"] as? String)
         let descURLStr = (info["descriptionurl"] as? String) ?? ""
         guard let dlStr = thumbURLStr, let dlURL = URL(string: dlStr) else { continue }
@@ -283,8 +318,6 @@ func commonsImageInfo(fileName: String) throws -> CommonsInfo? {
             downloadURL: dlURL,
             sourceURL: descURLStr,
             mime: mime,
-            origWidth: origW,
-            origHeight: origH,
             license: license,
             artist: artist
         )
@@ -354,18 +387,26 @@ func normalizeLicense(_ raw: String) -> String {
 
 func writeResizedJPEG(from data: Data, to outURL: URL) throws -> (width: Int, height: Int, bytes: Int) {
     guard let src = CGImageSourceCreateWithData(data as CFData, nil),
-          let cgImg = CGImageSourceCreateImageAtIndex(src, 0, [kCGImageSourceShouldCache: true] as CFDictionary) else {
+          let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
+          let rawW = props[kCGImagePropertyPixelWidth] as? Int,
+          let rawH = props[kCGImagePropertyPixelHeight] as? Int else {
         throw NSError(domain: "Fetcher", code: 10, userInfo: [NSLocalizedDescriptionKey: "Failed to decode image data"])
     }
-    let srcW = cgImg.width
-    let srcH = cgImg.height
-    guard srcW >= 320 && srcH >= 240 else {
-        throw NSError(domain: "Fetcher", code: 11, userInfo: [NSLocalizedDescriptionKey: "Image too small: \(srcW)x\(srcH)"])
+    guard rawW >= 320 && rawH >= 240 else {
+        throw NSError(domain: "Fetcher", code: 11, userInfo: [NSLocalizedDescriptionKey: "Image too small: \(rawW)x\(rawH)"])
     }
-
-    let scale = min(1.0, Double(maxEdge) / Double(max(srcW, srcH)))
-    let dstW = max(1, Int((Double(srcW) * scale).rounded()))
-    let dstH = max(1, Int((Double(srcH) * scale).rounded()))
+    // Apply EXIF orientation while downscaling directly via ImageIO thumbnail API.
+    let thumbOpts: [CFString: Any] = [
+        kCGImageSourceCreateThumbnailFromImageAlways: true,
+        kCGImageSourceCreateThumbnailWithTransform: true,
+        kCGImageSourceThumbnailMaxPixelSize: maxEdge,
+        kCGImageSourceShouldCacheImmediately: true
+    ]
+    guard let cgImg = CGImageSourceCreateThumbnailAtIndex(src, 0, thumbOpts as CFDictionary) else {
+        throw NSError(domain: "Fetcher", code: 12, userInfo: [NSLocalizedDescriptionKey: "Failed to create oriented thumbnail"])
+    }
+    let dstW = cgImg.width
+    let dstH = cgImg.height
 
     let colorSpace = CGColorSpaceCreateDeviceRGB()
     guard let ctx = CGContext(
@@ -382,7 +423,6 @@ func writeResizedJPEG(from data: Data, to outURL: URL) throws -> (width: Int, he
     // Paint dark neutral background in case source PNG had alpha transparency
     ctx.setFillColor(red: 0.04, green: 0.06, blue: 0.10, alpha: 1.0)
     ctx.fill(CGRect(x: 0, y: 0, width: dstW, height: dstH))
-    ctx.interpolationQuality = .high
     ctx.draw(cgImg, in: CGRect(x: 0, y: 0, width: dstW, height: dstH))
     guard let resized = ctx.makeImage() else {
         throw NSError(domain: "Fetcher", code: 13, userInfo: [NSLocalizedDescriptionKey: "Failed to produce resized CGImage"])
@@ -478,6 +518,15 @@ let totalBytes = orderedEntries.reduce(0) { $0 + $1.bytes }
 print(String(format: "\nDone: fetched %d, skipped %d, failed %d, total catalog %d/%d (%.2f MB).",
              fetchedCount, skippedCount, failures.count, orderedEntries.count, sources.count,
              Double(totalBytes) / (1024.0 * 1024.0)))
+if fetchedCount > 0 {
+    let manifestProc = Process()
+    manifestProc.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+    manifestProc.currentDirectoryURL = rootDir
+    manifestProc.arguments = ["bash", "-c", "find Sources/AtlasCore/Resources -type f ! -name manifest.sha256 | LC_ALL=C sort | xargs shasum -a 256 > Sources/AtlasCore/Resources/manifest.sha256"]
+    try? manifestProc.run()
+    manifestProc.waitUntilExit()
+    print("Updated Sources/AtlasCore/Resources/manifest.sha256")
+}
 if !failures.isEmpty {
     print("Failures:")
     for (id, msg) in failures { print("  - \(id): \(msg)") }

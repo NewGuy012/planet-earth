@@ -4,9 +4,17 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT_DIR"
 
-if [ -d /Applications/Xcode.app/Contents/Developer ]; then
+if [ -z "${DEVELOPER_DIR:-}" ] && [ -d /Applications/Xcode.app/Contents/Developer ]; then
     export DEVELOPER_DIR="/Applications/Xcode.app/Contents/Developer"
 fi
+
+TEMP_DIRS=()
+cleanup() {
+    for d in "${TEMP_DIRS[@]:-}"; do
+        [ -n "$d" ] && rm -rf "$d"
+    done
+}
+trap cleanup EXIT
 
 CREATE_DMG=0
 INSTALL_APP=0
@@ -45,9 +53,15 @@ for bundle in "$BIN_PATH"/*.bundle; do
             BUNDLE_ID="com.planetearth.atlas.resources.${BUNDLE_NAME//_/-}"
             if [ ! -d "$DEST/Contents/Resources" ]; then
                 STAGE="$ROOT_DIR/build/.bundle-stage-$$"
+                TEMP_DIRS+=("$STAGE")
                 rm -rf "$STAGE"
                 mkdir -p "$STAGE/Contents/Resources"
-                mv "$DEST"/* "$STAGE/Contents/Resources/"
+                shopt -s dotglob nullglob
+                items=("$DEST"/*)
+                shopt -u dotglob nullglob
+                if [ "${#items[@]}" -gt 0 ]; then
+                    mv "${items[@]}" "$STAGE/Contents/Resources/"
+                fi
                 rm -rf "$DEST"
                 mv "$STAGE" "$DEST"
             fi
@@ -80,9 +94,11 @@ PLIST
 done
 
 cp "$ROOT_DIR/Packaging/Info.plist" "$CONTENTS/Info.plist"
-if [ -f "$ROOT_DIR/Packaging/AppIcon.icns" ]; then
-    cp "$ROOT_DIR/Packaging/AppIcon.icns" "$RESOURCES/AppIcon.icns"
+if [ ! -f "$ROOT_DIR/Packaging/AppIcon.icns" ]; then
+    echo "[package-app] Missing Packaging/AppIcon.icns" >&2
+    exit 1
 fi
+cp "$ROOT_DIR/Packaging/AppIcon.icns" "$RESOURCES/AppIcon.icns"
 
 echo "[package-app] Signing with Hardened Runtime + App Sandbox entitlements..."
 # Sign embedded bundles first, then the outer app with least-privilege entitlements
@@ -101,21 +117,33 @@ codesign -d --entitlements - "$APP_BUNDLE" 2>&1
 if [ "$CREATE_DMG" -eq 1 ]; then
     DMG_STAGE="$ROOT_DIR/build/dmg-stage"
     DMG_OUT="$ROOT_DIR/build/PlanetEarth.dmg"
+    TEMP_DIRS+=("$DMG_STAGE")
     rm -rf "$DMG_STAGE" "$DMG_OUT"
     mkdir -p "$DMG_STAGE"
     cp -R "$APP_BUNDLE" "$DMG_STAGE/"
     ln -s /Applications "$DMG_STAGE/Applications"
     echo "[package-app] Creating drag-to-Applications DMG..."
-    diskutil image create from --volumeName "Planet Earth" --format UDZO "$DMG_STAGE" "$DMG_OUT" >/dev/null
+    hdiutil create -volname "Planet Earth" -srcfolder "$DMG_STAGE" -ov -format UDZO "$DMG_OUT" >/dev/null
     rm -rf "$DMG_STAGE"
     echo "[package-app] Created $DMG_OUT"
 fi
 
 if [ "$INSTALL_APP" -eq 1 ]; then
     echo "[package-app] Installing standalone app to /Applications/PlanetEarth.app..."
-    rm -rf "/Applications/PlanetEarth.app"
-    cp -R "$APP_BUNDLE" "/Applications/PlanetEarth.app"
-    codesign --verify --deep --strict "/Applications/PlanetEarth.app"
+    INSTALL_STAGE="/Applications/.PlanetEarth.app.staging-$$"
+    INSTALL_OLD="/Applications/.PlanetEarth.app.old-$$"
+    TEMP_DIRS+=("$INSTALL_STAGE" "$INSTALL_OLD")
+    rm -rf "$INSTALL_STAGE" "$INSTALL_OLD"
+    cp -R "$APP_BUNDLE" "$INSTALL_STAGE"
+    codesign --verify --deep --strict "$INSTALL_STAGE"
+    if [ -e "/Applications/PlanetEarth.app" ]; then
+        mv "/Applications/PlanetEarth.app" "$INSTALL_OLD"
+    fi
+    if ! mv "$INSTALL_STAGE" "/Applications/PlanetEarth.app"; then
+        [ -e "$INSTALL_OLD" ] && mv "$INSTALL_OLD" "/Applications/PlanetEarth.app"
+        exit 1
+    fi
+    rm -rf "$INSTALL_OLD"
     echo "[package-app] Installed to /Applications/PlanetEarth.app"
 fi
 

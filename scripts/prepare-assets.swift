@@ -362,11 +362,17 @@ func appendSegments(from rings: [GeoRing], into segments: inout [Float], minStep
 
 func writeSegmentsBinary(_ segments: [Float], to url: URL) throws {
     let segCount = UInt32(segments.count / 4)
-    var data = Data(capacity: 4 + segments.count * 4)
+    var raw = Data(capacity: 4 + segments.count * 4)
     var leCount = segCount.littleEndian
-    data.append(contentsOf: withUnsafeBytes(of: &leCount) { Array($0) })
-    segments.withUnsafeBytes { data.append(contentsOf: $0) }
-    try data.write(to: url, options: .atomic)
+    raw.append(contentsOf: withUnsafeBytes(of: &leCount) { Array($0) })
+    segments.withUnsafeBytes { raw.append(contentsOf: $0) }
+    let compressed = try zlibCompress(raw)
+    var out = Data(capacity: 8 + compressed.count)
+    out.append(contentsOf: [0x5A, 0x53, 0x45, 0x47]) // "ZSEG"
+    var leExpected = UInt32(raw.count).littleEndian
+    out.append(contentsOf: withUnsafeBytes(of: &leExpected) { Array($0) })
+    out.append(compressed)
+    try out.write(to: url, options: .atomic)
 }
 
 func drawPolygon(in ctx: CGContext, rings: [GeoRing], width: Int, height: Int, grayValue: UInt8) {
@@ -417,7 +423,6 @@ func drawPolygon(in ctx: CGContext, rings: [GeoRing], width: Int, height: Int, g
 
 struct CountryRecord: Codable {
     let id: UInt8
-    let isoA2: String
     let isoA3: String
     let name: String
     let officialName: String
@@ -435,7 +440,6 @@ struct CountryRecord: Codable {
     let currency: String
     let timezoneIdentifier: String
     let flagEmoji: String
-    let landlocked: Bool
     let summary: String
     let clues: [String]
     let isMicrostate: Bool
@@ -632,7 +636,9 @@ func buildCountriesAndBorders() throws {
         let langsDict = item["languages"] as? [String: String] ?? [:]
         let languages = Array(langsDict.values).sorted()
         let currDict = item["currencies"] as? [String: [String: Any]] ?? [:]
-        let currency = currDict.values.compactMap { $0["name"] as? String }.first ?? "Local currency"
+        let currKeys = currDict.keys.sorted()
+        let chosenCurrKey = currKeys.first(where: { !iso2.isEmpty && $0.hasPrefix(iso2) }) ?? currKeys.first
+        let currency = chosenCurrKey.flatMap { currDict[$0]?["name"] as? String } ?? "Local currency"
         let flag = item["flag"] as? String ?? "🏳️"
         let landlocked = item["landlocked"] as? Bool ?? false
         let bordersCount = (item["borders"] as? [String])?.count ?? 0
@@ -669,22 +675,22 @@ func buildCountriesAndBorders() throws {
         )
 
         records.append(CountryRecord(
-            id: cid, isoA2: iso2, isoA3: iso3, name: commonName, officialName: officialName,
+            id: cid, isoA3: iso3, name: commonName, officialName: officialName,
             acceptedAliases: Array(aliasSet).sorted(),
             capital: capital, capitalLat: capitalLat, capitalLon: capitalLon,
             centroidLat: centroidLat, centroidLon: centroidLon,
             region: region, subregion: subregion, population: popEstimate,
             areaKm2: areaKm2, languages: languages, currency: currency,
             timezoneIdentifier: timezoneForLon(centroidLon, isoA2: iso2),
-            flagEmoji: flag, landlocked: landlocked,
+            flagEmoji: flag,
             summary: text.summary, clues: text.clues,
             isMicrostate: isMicrostate, boundingSpanDeg: spanDeg
         ))
     }
 
-    // Write countries.json
+    // Write minified countries.json
     let enc = JSONEncoder()
-    enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+    enc.outputFormatting = [.sortedKeys]
     try enc.encode(records).write(to: cOut, options: .atomic)
 
     // Write borders.bin
@@ -797,7 +803,7 @@ func buildCelestialCatalog() throws {
         log("celestial.json already built.")
         return
     }
-    log("Building celestial.json (~2,500 bright stars + 88 IAU constellations)...")
+    log("Building celestial.json (~2,800 bright stars + 88 IAU constellations)...")
 
     let starsData = try fetchData(from: "https://raw.githubusercontent.com/ofrohn/d3-celestial/master/data/stars.6.json", cacheName: "stars.json")
     let linesData = try fetchData(from: "https://raw.githubusercontent.com/ofrohn/d3-celestial/master/data/constellations.lines.json", cacheName: "const_lines.json")
