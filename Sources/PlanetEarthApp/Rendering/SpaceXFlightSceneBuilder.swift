@@ -1497,7 +1497,7 @@ enum SpaceXFlightSceneBuilder {
         let group = SCNNode()
         let radius: CGFloat = 58.0
         let sphere = SCNSphere(radius: radius)
-        sphere.segmentCount = 64
+        sphere.segmentCount = 128
         let texName = isMars ? "mars_day" : "earth_day"
         let cachedPlanet: NSImage? = {
             if let img = planetTextureCache[texName] { return img }
@@ -1514,12 +1514,13 @@ enum SpaceXFlightSceneBuilder {
         planetNode.eulerAngles = SCNVector3(0.35, -1.2, 0.12)
         group.addChildNode(planetNode)
 
-        // Glowing atmospheric limb halo
+        // Glowing atmospheric limb halo (back-face only so outer rim fades smoothly to zero)
         let halo = SCNSphere(radius: radius * 1.032)
-        halo.segmentCount = 64
+        halo.segmentCount = 128
         let limbMat = SCNMaterial()
         limbMat.lightingModel = .constant
         limbMat.blendMode = .add
+        limbMat.cullMode = .front
         limbMat.writesToDepthBuffer = false
         limbMat.shaderModifiers = [.fragment: SpaceXFlightFX.planetLimbFragmentShader]
         let limbColor = isMars ? SCNVector3(0.95, 0.48, 0.24) : SCNVector3(0.28, 0.62, 1.0)

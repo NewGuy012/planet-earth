@@ -2,7 +2,10 @@ import SwiftUI
 import AtlasCore
 
 struct QuizOverlayView: View {
+    @Environment(\.uiFontScale) private var fontScale
     @Bindable var vm: AtlasViewModel
+
+    private var upScale: CGFloat { max(1.0, fontScale) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -13,7 +16,7 @@ struct QuizOverlayView: View {
                         vm.startQuiz(mode: qm)
                     } label: {
                         Label(qm.title, systemImage: qm.systemImage)
-                            .font(.system(size: 10.5, weight: .semibold))
+                            .scaledFont(size: 10.5, weight: .semibold)
                             .padding(.horizontal, 9)
                             .padding(.vertical, 5)
                             .background(vm.quizMode == qm ? Color.cyan.opacity(0.28) : Color.white.opacity(0.07), in: Capsule())
@@ -42,7 +45,7 @@ struct QuizOverlayView: View {
             }
         }
         .padding(16)
-        .frame(width: 460)
+        .frame(width: min(580, 460 * upScale))
         .atlasGlassCard(cornerRadius: 22)
         .foregroundStyle(.white)
     }
@@ -51,11 +54,11 @@ struct QuizOverlayView: View {
     private func activeQuestionContent(_ eng: QuizEngine) -> some View {
         HStack {
             Text("QUESTION \(eng.currentIndex + 1) / \(eng.totalQuestions)")
-                .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                .scaledFont(size: 9.5, weight: .bold, design: .monospaced)
                 .foregroundStyle(.cyan)
             Spacer()
             Text("SCORE \(eng.score)  ·  STREAK \(eng.streak)")
-                .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                .scaledFont(size: 10, weight: .semibold, design: .monospaced)
                 .foregroundStyle(.white.opacity(0.85))
         }
 
@@ -64,22 +67,22 @@ struct QuizOverlayView: View {
             case .locateOnGlobe:
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Find & click on the globe:")
-                        .font(.system(size: 11))
+                        .scaledFont(size: 11)
                         .foregroundStyle(.secondary)
                     Text(target.displayName)
-                        .font(.system(size: 22, weight: .semibold, design: .rounded))
+                        .scaledFont(size: 22, weight: .semibold, design: .rounded)
                 }
 
             case .nameHighlighted:
                 HStack {
                     Text("Name the highlighted \(eng.region == .wonders ? "wonder" : "country"):")
-                        .font(.system(size: 12, weight: .medium))
+                        .scaledFont(size: 12, weight: .medium)
                     Spacer()
                     Picker("", selection: $vm.quizAnswerStyle) {
                         ForEach(QuizAnswerStyle.allCases) { s in Text(s.rawValue).tag(s) }
                     }
                     .pickerStyle(.segmented)
-                    .frame(width: 130)
+                    .frame(width: 130 * upScale)
                 }
                 answerControls(eng)
 
@@ -88,12 +91,12 @@ struct QuizOverlayView: View {
                     ForEach(Array(eng.currentClues.enumerated()), id: \.offset) { idx, clue in
                         HStack(alignment: .top, spacing: 6) {
                             Text("\(idx + 1)")
-                                .font(.system(size: 9, weight: .bold, design: .monospaced))
+                                .scaledFont(size: 9, weight: .bold, design: .monospaced)
                                 .foregroundStyle(.black)
-                                .frame(width: 15, height: 15)
+                                .frame(width: 15 * upScale, height: 15 * upScale)
                                 .background(.cyan, in: Circle())
                             Text(clue)
-                                .font(.system(size: 11.5))
+                                .scaledFont(size: 11.5)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
@@ -101,6 +104,7 @@ struct QuizOverlayView: View {
                         Button("Reveal Next Clue (Next worth \(max(20, eng.potentialPoints - 20)) pts)") {
                             vm.revealNextQuizClue()
                         }
+                        .scaledFont(size: 11)
                         .buttonStyle(.bordered)
                         .controlSize(.small)
                         .tint(.yellow)
@@ -126,12 +130,13 @@ struct QuizOverlayView: View {
                 Spacer()
                 if eng.isQuestionResolved {
                     Button("Next") { vm.advanceQuiz() }
+                        .scaledFont(size: 11)
                         .buttonStyle(.borderedProminent)
                         .tint(.cyan)
                         .controlSize(.small)
                 }
             }
-            .font(.system(size: 12, weight: .semibold))
+            .scaledFont(size: 12, weight: .semibold)
         }
     }
 
@@ -145,7 +150,7 @@ struct QuizOverlayView: View {
                             vm.submitQuizChoice(choice)
                         } label: {
                             Text(choice)
-                                .font(.system(size: 12, weight: .medium))
+                                .scaledFont(size: 12, weight: .medium)
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 8)
                                 .background(.white.opacity(0.09), in: RoundedRectangle(cornerRadius: 10))
@@ -170,7 +175,7 @@ struct QuizOverlayView: View {
     private func summaryContent(_ s: QuizRoundSummary) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Round Complete")
-                .font(.system(size: 20, weight: .semibold, design: .rounded))
+                .scaledFont(size: 20, weight: .semibold, design: .rounded)
             HStack(spacing: 10) {
                 StatTile(label: "Score", value: "\(s.score)")
                 StatTile(label: "Accuracy", value: "\(s.accuracyPercent)%")
@@ -178,7 +183,7 @@ struct QuizOverlayView: View {
             }
             if !s.missedTargets.isEmpty {
                 Text("Review missed (click to fly):")
-                    .font(.system(size: 10.5))
+                    .scaledFont(size: 10.5)
                     .foregroundStyle(.secondary)
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
@@ -189,6 +194,7 @@ struct QuizOverlayView: View {
                                 case .wonder(let w): vm.selectLandmark(w)
                                 }
                             }
+                            .scaledFont(size: 11)
                             .buttonStyle(.bordered)
                             .controlSize(.small)
                         }

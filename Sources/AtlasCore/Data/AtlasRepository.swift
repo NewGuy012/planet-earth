@@ -123,6 +123,13 @@ public struct AtlasRepository: Sendable {
         return FileManager.default.fileExists(atPath: url.path) ? url : nil
     }
 
+    public func spaceXFlightImageURL(vehicle: SpaceXFlightVehicle) -> URL? {
+        let url = resourceURL
+            .appendingPathComponent("spacex", isDirectory: true)
+            .appendingPathComponent("\(vehicle.rawValue).png")
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
     public func weatherFallbackPNGData() -> Data? {
         let url = resourceURL.appendingPathComponent("weather_fallback.png")
         return try? Data(contentsOf: url)

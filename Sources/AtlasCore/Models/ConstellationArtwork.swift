@@ -81,28 +81,78 @@ public enum ConstellationArtwork {
         return TangentFrame(forward: f, screenRight: sr, screenUp: su, centerU: cx, centerV: cy, halfExtent: half)
     }
 
-    /// Evaluates a stroke into smooth Catmull-Rom samples (or raw polyline points when `smooth == false`).
-    public static func sampledPoints(for stroke: Stroke, subdivisions: Int = 4) -> [Point2] {
+    /// Evaluates a stroke into smooth corner-preserving centripetal cubic curves (`smooth == true` curves every vertex;
+    /// otherwise gentle organic bends curve smoothly while sharp corners stay crisp).
+    public static func sampledPoints(for stroke: Stroke, subdivisions: Int = 8) -> [Point2] {
         let pts = stroke.points
-        guard pts.count >= 2 else { return pts }
-        if !stroke.smooth || pts.count < 3 {
+        let n = pts.count
+        guard n >= 2 else { return pts }
+        if n < 3 || (!stroke.smooth && n < 4) {
             return stroke.closed ? (pts + [pts[0]]) : pts
         }
-        let n = pts.count
         let segCount = stroke.closed ? n : (n - 1)
+        let sub = max(1, subdivisions)
         func at(_ idx: Int) -> Point2 {
             if stroke.closed { return pts[((idx % n) + n) % n] }
             return pts[max(0, min(n - 1, idx))]
         }
+        func dist(_ a: Point2, _ b: Point2) -> Float {
+            hypot(b.x - a.x, b.y - a.y)
+        }
+        func smoothstep(_ e0: Float, _ e1: Float, _ x: Float) -> Float {
+            let t = max(0.0, min(1.0, (x - e0) / (e1 - e0)))
+            return t * t * (3.0 - 2.0 * t)
+        }
+
+        var tangents: [(tx: Float, ty: Float, w: Float)] = []
+        tangents.reserveCapacity(n)
+        for i in 0..<n {
+            if !stroke.closed && (i == 0 || i == n - 1) {
+                tangents.append((0, 0, 0))
+                continue
+            }
+            let pm = at(i - 1), p = at(i), pp = at(i + 1)
+            let v1x = p.x - pm.x, v1y = p.y - pm.y
+            let v2x = pp.x - p.x, v2y = pp.y - p.y
+            let l1 = max(1e-5, hypot(v1x, v1y))
+            let l2 = max(1e-5, hypot(v2x, v2y))
+            let cosTurn = (v1x * v2x + v1y * v2y) / (l1 * l2)
+            // Keep sharp corners (>~84° turn) crisp on non-smooth outlines while smoothing organic bends.
+            let w: Float = stroke.smooth ? 1.0 : smoothstep(0.10, 0.52, cosTurn)
+            let dt1 = sqrt(l1), dt2 = sqrt(l2)
+            let tx = (v1x / l1 * dt2 + v2x / l2 * dt1) / (dt1 + dt2)
+            let ty = (v1y / l1 * dt2 + v2y / l2 * dt1) / (dt1 + dt2)
+            let tlen = max(1e-5, hypot(tx, ty))
+            tangents.append((tx / tlen, ty / tlen, w))
+        }
+
         var out: [Point2] = []
-        out.reserveCapacity(segCount * subdivisions + 1)
+        out.reserveCapacity(segCount * sub + 1)
         for i in 0..<segCount {
-            let p0 = at(i - 1), p1 = at(i), p2 = at(i + 1), p3 = at(i + 2)
-            for s in 0..<subdivisions {
-                let t = Float(s) / Float(subdivisions)
-                let t2 = t * t, t3 = t2 * t
-                let x = 0.5 * ((2 * p1.x) + (-p0.x + p2.x) * t + (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) * t2 + (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) * t3)
-                let y = 0.5 * ((2 * p1.y) + (-p0.y + p2.y) * t + (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * t2 + (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) * t3)
+            let i1 = i % n, i2 = (i + 1) % n
+            let p1 = pts[i1], p2 = pts[i2]
+            let t1 = tangents[i1], t2 = tangents[i2]
+            if t1.w < 1e-3 && t2.w < 1e-3 {
+                out.append(p1)
+                continue
+            }
+            let segL = dist(p1, p2)
+            let prevL = (stroke.closed || i > 0) ? dist(at(i - 1), p1) : segL
+            let nextL = (stroke.closed || i + 1 < n - 1) ? dist(p2, at(i + 2)) : segL
+            let m1Scale = stroke.smooth ? segL * 0.36 : min(segL, prevL * 1.15) * 0.36 * t1.w
+            let m2Scale = stroke.smooth ? segL * 0.36 : min(segL, nextL * 1.15) * 0.36 * t2.w
+            let m1x = (!stroke.closed && i == 0) ? (p2.x - p1.x) * 0.33 * t2.w : t1.tx * m1Scale
+            let m1y = (!stroke.closed && i == 0) ? (p2.y - p1.y) * 0.33 * t2.w : t1.ty * m1Scale
+            let m2x = (!stroke.closed && i == segCount - 1) ? (p2.x - p1.x) * 0.33 * t1.w : t2.tx * m2Scale
+            let m2y = (!stroke.closed && i == segCount - 1) ? (p2.y - p1.y) * 0.33 * t1.w : t2.ty * m2Scale
+            let b1x = p1.x + m1x, b1y = p1.y + m1y
+            let b2x = p2.x - m2x, b2y = p2.y - m2y
+            for s in 0..<sub {
+                let t = Float(s) / Float(sub)
+                let u = 1.0 - t
+                let u2 = u * u, t2f = t * t
+                let x = u2 * u * p1.x + 3.0 * u2 * t * b1x + 3.0 * u * t2f * b2x + t2f * t * p2.x
+                let y = u2 * u * p1.y + 3.0 * u2 * t * b1y + 3.0 * u * t2f * b2y + t2f * t * p2.y
                 out.append(Point2(x, y))
             }
         }
@@ -116,7 +166,7 @@ public enum ConstellationArtwork {
         let frame = tangentFrame(for: constellation)
         var verts: [SIMD3<Float>] = []
         for stroke in strokes {
-            let sampled = sampledPoints(for: stroke, subdivisions: 4)
+            let sampled = sampledPoints(for: stroke, subdivisions: 8)
             guard sampled.count >= 2 else { continue }
             var prev = frame.unitXYZ(forNormalized: sampled[0])
             for idx in 1..<sampled.count {

@@ -2,6 +2,7 @@ import SwiftUI
 import AtlasCore
 
 struct SearchSheetView: View {
+    @Environment(\.uiFontScale) private var fontScale
     @Bindable var vm: AtlasViewModel
     @State private var query: String = ""
     @State private var filter: SearchFilter = .all
@@ -30,6 +31,7 @@ struct SearchSheetView: View {
         case halleyEasterEgg
         case spaceX(SpaceXMission)
         case rocket(SpaceXRocket)
+        case engine(SpaceXEngine)
 
         var id: String {
             switch self {
@@ -46,6 +48,7 @@ struct SearchSheetView: View {
             case .halleyEasterEgg: "egg-halley"
             case .spaceX(let sx): "sx-\(sx.id)"
             case .rocket(let r): "r-\(r.id.rawValue)"
+            case .engine(let e): "e-\(e.id.rawValue)"
             }
         }
     }
@@ -92,6 +95,18 @@ struct SearchSheetView: View {
            q.contains("spacex") || q.contains("starship") || q.contains("falcon") || q.contains("dragon") || q.contains("boca") || q.contains("mechazilla") || q.contains("mars landing") {
             SpaceXCatalog.missions.forEach { appendUnique(.spaceX($0)) }
             SpaceXCatalog.rockets.forEach { appendUnique(.rocket($0)) }
+        }
+        if filter == .all {
+            let genericEngineQuery = q.contains("spacex") || q.contains("rocket engine") || q == "engine" || q == "engines"
+            for eng in SpaceXEngineCatalog.engines {
+                if genericEngineQuery
+                    || eng.name.lowercased().contains(q)
+                    || eng.shortName.lowercased().contains(q)
+                    || eng.family.lowercased().contains(q)
+                    || eng.propellants.lowercased().contains(q) {
+                    appendUnique(.engine(eng))
+                }
+            }
         }
         let matchesPlutoEgg = q.contains("pluto") || q.contains("9th planet") || q.contains("ninth planet") || q.contains("dwarf planet") || q.contains("charon") || q.contains("tombaugh") || q.contains("new horizons")
         if matchesPlutoEgg {
@@ -177,14 +192,15 @@ struct SearchSheetView: View {
 
     var body: some View {
         let currentResults = results
+        let upScale = max(1.0, fontScale)
         VStack(spacing: 0) {
             HStack(spacing: 10) {
                 Image(systemName: "magnifyingglass")
-                    .font(.system(size: 16))
+                    .scaledFont(size: 16)
                     .foregroundStyle(.secondary)
                 TextField("Search countries, planets, moons, wonders, JWST, constellations…", text: $query)
                     .textFieldStyle(.plain)
-                    .font(.system(size: 15))
+                    .scaledFont(size: 15)
                     .focused($focused)
                     .onSubmit {
                         if let first = currentResults.first { activate(first) }
@@ -193,7 +209,7 @@ struct SearchSheetView: View {
                     vm.showSearch = false
                 } label: {
                     Text("ESC")
-                        .font(.system(size: 9, weight: .bold, design: .monospaced))
+                        .scaledFont(size: 9, weight: .bold, design: .monospaced)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 3)
                         .background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 5))
@@ -209,7 +225,7 @@ struct SearchSheetView: View {
                         filter = f
                     } label: {
                         Text(f.rawValue)
-                            .font(.system(size: 10.5, weight: active ? .semibold : .medium))
+                            .scaledFont(size: 10.5, weight: active ? .semibold : .medium)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 4)
                             .background(active ? Color.cyan.opacity(0.24) : Color.white.opacity(0.07), in: Capsule())
@@ -251,9 +267,9 @@ struct SearchSheetView: View {
                 }
                 .padding(.vertical, 6)
             }
-            .frame(maxHeight: 340)
+            .frame(maxHeight: min(440, 340 * upScale))
         }
-        .frame(width: 520)
+        .frame(width: min(660, 520 * upScale))
         .atlasGlassCard(cornerRadius: 22)
         .foregroundStyle(.white)
         .onAppear { focused = true }
@@ -268,10 +284,10 @@ struct SearchSheetView: View {
             HStack(spacing: 4) {
                 if let era {
                     Image(systemName: era.markerIcon)
-                        .font(.system(size: 8.5))
+                        .scaledFont(size: 8.5)
                 }
                 Text(title)
-                    .font(.system(size: 10, weight: active ? .semibold : .medium))
+                    .scaledFont(size: 10, weight: active ? .semibold : .medium)
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 3.5)
@@ -291,71 +307,76 @@ struct SearchSheetView: View {
                     .frame(width: 10, height: 10)
                 Text(b.name).fontWeight(.semibold)
                 Spacer()
-                Text(b.kind.rawValue.uppercased()).font(.system(size: 9, weight: .bold)).foregroundStyle(.secondary)
+                Text(b.kind.rawValue.uppercased()).scaledFont(size: 9, weight: .bold).foregroundStyle(.secondary)
             case .country(let c):
                 Text(c.flagEmoji)
                 Text(c.name).fontWeight(.semibold)
-                Text(c.capital).font(.system(size: 11)).foregroundStyle(.secondary)
+                Text(c.capital).scaledFont(size: 11).foregroundStyle(.secondary)
                 Spacer()
-                Text(c.region).font(.system(size: 10)).foregroundStyle(.secondary)
+                Text(c.region).scaledFont(size: 10).foregroundStyle(.secondary)
             case .landmark(let l):
                 Image(systemName: l.era.markerIcon).foregroundStyle(l.era.markerColor)
                 Text(l.name).fontWeight(.semibold)
                 Spacer()
-                Text(l.era.rawValue).font(.system(size: 10)).foregroundStyle(.secondary)
+                Text(l.era.rawValue).scaledFont(size: 10).foregroundStyle(.secondary)
             case .mission(let m):
                 Image(systemName: "antenna.radiowaves.left.and.right").foregroundStyle(.cyan)
                 Text(m.name).fontWeight(.semibold)
                 Spacer()
-                Text(m.agency).font(.system(size: 10)).foregroundStyle(.secondary)
+                Text(m.agency).scaledFont(size: 10).foregroundStyle(.secondary)
             case .constellation(let k):
                 Image(systemName: "star.fill").foregroundStyle(.indigo)
                 Text(k.name).fontWeight(.semibold)
                 Spacer()
-                Text("CONSTELLATION").font(.system(size: 9, weight: .bold)).foregroundStyle(.secondary)
+                Text("CONSTELLATION").scaledFont(size: 9, weight: .bold).foregroundStyle(.secondary)
             case .solarZone(let z):
                 Circle().fill(Color(rgb: z.accentColor)).frame(width: 9, height: 9)
                 Text(z.name).fontWeight(.semibold)
                 Spacer()
-                Text("ORRERY ZONE").font(.system(size: 9, weight: .bold)).foregroundStyle(Color(rgb: z.accentColor))
+                Text("ORRERY ZONE").scaledFont(size: 9, weight: .bold).foregroundStyle(Color(rgb: z.accentColor))
             case .marsWindow:
                 Image(systemName: "arrow.triangle.swap").foregroundStyle(.green)
                 Text("Earth → Mars Hohmann Window").fontWeight(.semibold)
                 Spacer()
-                Text("SIMULATOR").font(.system(size: 9, weight: .bold)).foregroundStyle(.green)
+                Text("SIMULATOR").scaledFont(size: 9, weight: .bold).foregroundStyle(.green)
             case .solarEvent(let preset):
                 Image(systemName: preset.icon).foregroundStyle(.yellow)
                 Text(preset.title).fontWeight(.semibold)
                 Spacer()
-                Text(preset.badgeLabel).font(.system(size: 9, weight: .bold)).foregroundStyle(.yellow)
+                Text(preset.badgeLabel).scaledFont(size: 9, weight: .bold).foregroundStyle(.yellow)
             case .sizeLineup:
                 Image(systemName: "circle.grid.2x2.fill").foregroundStyle(.cyan)
                 Text("True 1:1 Size Comparison Lineup").fontWeight(.semibold)
                 Spacer()
-                Text("SCALE").font(.system(size: 9, weight: .bold)).foregroundStyle(.cyan)
+                Text("SCALE").scaledFont(size: 9, weight: .bold).foregroundStyle(.cyan)
             case .plutoEasterEgg:
                 Image(systemName: "sparkles").foregroundStyle(.orange)
                 Text("Pluto & Charon").fontWeight(.semibold)
                 Spacer()
-                Text(vm.progress.plutoUnlocked ? "DWARF PLANET" : "DISCOVER").font(.system(size: 9, weight: .bold, design: .monospaced)).foregroundStyle(.orange)
+                Text(vm.progress.plutoUnlocked ? "DWARF PLANET" : "DISCOVER").scaledFont(size: 9, weight: .bold, design: .monospaced).foregroundStyle(.orange)
             case .halleyEasterEgg:
                 Image(systemName: "sparkle").foregroundStyle(.cyan)
                 Text("Halley's Comet (1P/Halley)").fontWeight(.semibold)
                 Spacer()
-                Text(vm.progress.halleyUnlocked ? "COMET" : "DISCOVER").font(.system(size: 9, weight: .bold, design: .monospaced)).foregroundStyle(.cyan)
+                Text(vm.progress.halleyUnlocked ? "COMET" : "DISCOVER").scaledFont(size: 9, weight: .bold, design: .monospaced).foregroundStyle(.cyan)
             case .spaceX(let sx):
                 Image(systemName: "arrow.up.forward.circle.fill").foregroundStyle(.white)
                 Text(sx.title).fontWeight(.semibold)
                 Spacer()
-                Text("SPACEX PROFILE").font(.system(size: 9, weight: .bold, design: .monospaced)).foregroundStyle(.orange)
+                Text("SPACEX PROFILE").scaledFont(size: 9, weight: .bold, design: .monospaced).foregroundStyle(.orange)
             case .rocket(let r):
                 Image(systemName: "paperplane.circle.fill").foregroundStyle(.white)
                 Text(r.name).fontWeight(.semibold)
                 Spacer()
-                Text("ROCKET FLEET").font(.system(size: 9, weight: .bold, design: .monospaced)).foregroundStyle(.cyan)
+                Text("ROCKET FLEET").scaledFont(size: 9, weight: .bold, design: .monospaced).foregroundStyle(.cyan)
+            case .engine(let e):
+                Image(systemName: "flame.circle.fill").foregroundStyle(.orange)
+                Text(e.name).fontWeight(.semibold)
+                Spacer()
+                Text("SPACEX ENGINE").scaledFont(size: 9, weight: .bold, design: .monospaced).foregroundStyle(.orange)
             }
         }
-        .font(.system(size: 13))
+        .scaledFont(size: 13)
     }
 
     private func activate(_ res: SearchResult) {
@@ -371,13 +392,18 @@ struct SearchSheetView: View {
             if !vm.isSolarSystemView { vm.enterSolarSystemView() }
             if !vm.overlays.marsLaunchWindow { vm.toggleMarsLaunchWindow() }
         case .solarEvent(let preset):
-            vm.activateSolarEvent(preset: preset)
+            if !vm.isSolarSystemView && vm.activeBody.isEarth && (preset == .solarEclipse || preset == .lunarEclipse) {
+                vm.activateEarthEclipse(preset)
+            } else {
+                vm.activateSolarEvent(preset: preset)
+            }
         case .sizeLineup:
             vm.activateSizeLineup(focus: .allWithSun)
         case .plutoEasterEgg: vm.unlockAndVisitPluto(visitBody: false)
         case .halleyEasterEgg: vm.unlockAndInspectHalley(jumpToPerihelion: true)
-        case .spaceX(let sx): vm.openSpaceX(missionID: sx.id, tab: .flightProfile)
+        case .spaceX(let sx): vm.openSpaceX(missionID: sx.id, tab: .flight2D)
         case .rocket(let r): vm.openSpaceX(rocketID: r.id, tab: .rocketFleet)
+        case .engine(let e): vm.openSpaceX(engineID: e.id, tab: .engines)
         }
     }
 }

@@ -2,11 +2,13 @@ import Foundation
 
 public struct MapOverlays: Codable, Hashable, Sendable {
     public var borders: Bool = true
+    public var countryMap: Bool = false
     public var terrain: Bool = false
     public var weather: Bool = false
     public var timeZones: Bool = false
     public var wonders: Bool = true
     public var moons: Bool = true
+    public var parentBody: Bool = true
     public var moonLabels: Bool = false
     public var missions: Bool = false
     public var constellations: Bool = false
@@ -24,11 +26,13 @@ public struct MapOverlays: Codable, Hashable, Sendable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         borders = try c.decodeIfPresent(Bool.self, forKey: .borders) ?? true
+        countryMap = try c.decodeIfPresent(Bool.self, forKey: .countryMap) ?? false
         terrain = try c.decodeIfPresent(Bool.self, forKey: .terrain) ?? false
         weather = try c.decodeIfPresent(Bool.self, forKey: .weather) ?? false
         timeZones = try c.decodeIfPresent(Bool.self, forKey: .timeZones) ?? false
         wonders = try c.decodeIfPresent(Bool.self, forKey: .wonders) ?? true
         moons = try c.decodeIfPresent(Bool.self, forKey: .moons) ?? true
+        parentBody = try c.decodeIfPresent(Bool.self, forKey: .parentBody) ?? true
         moonLabels = try c.decodeIfPresent(Bool.self, forKey: .moonLabels) ?? false
         missions = try c.decodeIfPresent(Bool.self, forKey: .missions) ?? false
         constellations = try c.decodeIfPresent(Bool.self, forKey: .constellations) ?? false
@@ -145,5 +149,24 @@ public struct CapitalWeather: Equatable, Sendable {
         case 95...99: "cloud.bolt.rain.fill"
         default: "cloud.sun.fill"
         }
+    }
+}
+
+public enum UIFontScale {
+    public static let storageKey = "uiFontScale"
+    public static let defaultScale: Double = 1.0
+    public static let minScale: Double = 0.8
+    public static let maxScale: Double = 1.4
+    public static let step: Double = 0.1
+
+    public static func clamp(_ value: Double) -> Double {
+        guard value.isFinite else { return defaultScale }
+        let clamped = min(maxScale, max(minScale, value))
+        return (clamped * 100.0).rounded() / 100.0
+    }
+
+    public static func stepped(_ value: Double, delta: Double) -> Double {
+        guard delta.isFinite else { return clamp(value) }
+        return clamp(clamp(value) + delta)
     }
 }

@@ -80,6 +80,7 @@ final class InteractiveMTKView: MTKView {
 struct GlobeCanvasView: NSViewRepresentable {
     let renderer: GlobeRenderer
     var isPaused: Bool = false
+    var toolTip: String? = nil
     let onHover: (CGPoint?, CGSize) -> Void
     let onClick: (CGPoint, CGSize, Int) -> Void
 
@@ -87,6 +88,7 @@ struct GlobeCanvasView: NSViewRepresentable {
         let view = InteractiveMTKView(frame: .zero, device: renderer.device)
         view.colorPixelFormat = .bgra8Unorm
         view.depthStencilPixelFormat = .depth32Float
+        view.sampleCount = renderer.sampleCount
         view.clearColor = MTLClearColor(red: 0.014, green: 0.019, blue: 0.038, alpha: 1.0)
         view.preferredFramesPerSecond = 120
         view.isPaused = isPaused
@@ -116,6 +118,9 @@ struct GlobeCanvasView: NSViewRepresentable {
     func updateNSView(_ nsView: InteractiveMTKView, context: Context) {
         if nsView.isPaused != isPaused {
             nsView.isPaused = isPaused
+        }
+        if nsView.toolTip != toolTip {
+            nsView.toolTip = toolTip
         }
     }
 }

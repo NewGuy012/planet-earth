@@ -108,6 +108,20 @@ struct RepositoryAndStoreTests {
         #expect(SpaceXCatalog.rocket(id: .starship).thrustKN == "80,800 kN")
         #expect(SpaceXCatalog.rocket(id: .starshipMars).thrustKN.contains("15,800"))
         #expect(SpaceXCatalog.rocket(id: .starshipMars).hotspots.first { $0.id == "sm-isru" }?.inFlight.contains("2H₂O") == true)
+
+        // Audited SpaceX engine catalog invariants
+        #expect(SpaceXEngineCatalog.engines.count == 8)
+        #expect(SpaceXEngineCatalog.engines.allSatisfy { $0.hotspots.count >= 3 && $0.heightMeters > 0 && $0.nozzleDiameterMeters > 0 })
+        let r3 = SpaceXEngineCatalog.engine(id: .raptor3)
+        #expect(r3.thrust.contains("250 tf") && r3.chamberPressure == "350 bar" && r3.dryMass == "1,525 kg")
+        #expect(r3.evolution.count == 3 && r3.vehicles.contains("8,240 tf"))
+        #expect(SpaceXEngineCatalog.engine(id: .raptorVac).thrust.contains("275 tf"))
+        #expect(SpaceXEngineCatalog.engine(id: .merlin1D).thrust.contains("845 kN") && SpaceXEngineCatalog.engine(id: .merlin1D).dryMass == "470 kg")
+        #expect(SpaceXEngineCatalog.engine(id: .merlinVac).specificImpulse.contains("348 s"))
+        #expect(SpaceXEngineCatalog.engine(id: .kestrel).dryMass == "52 kg" && SpaceXEngineCatalog.engine(id: .kestrel).chamberPressure == "9.3 bar")
+        #expect(SpaceXEngineCatalog.engine(id: .superDraco).thrust.contains("71 kN") && SpaceXEngineCatalog.engine(id: .superDraco).chamberPressure == "69 bar")
+        #expect(SpaceXEngineCatalog.engine(id: .draco).thrust.contains("400 N"))
+        #expect(SpaceXEngineCatalog.engine(id: .methoxRCS).propellants.contains("CH₄"))
     }
 
     @Test("ProgressStore performs atomic 0600 save/reload and recovers from corrupt JSON")
@@ -184,5 +198,8 @@ struct RepositoryAndStoreTests {
         #expect(repo.landmarkImageURL(id: "../earth_day") == nil)
         #expect(repo.landmarkImageURL(id: "") == nil)
         #expect(repo.landmarkImageURL(id: "mount-everest") != nil)
+        for vehicle in SpaceXFlightVehicle.allCases {
+            #expect(repo.spaceXFlightImageURL(vehicle: vehicle) != nil)
+        }
     }
 }

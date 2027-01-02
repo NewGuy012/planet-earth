@@ -61,11 +61,24 @@ final class RocketViewportController {
     }
 }
 
-// MARK: - SwiftUI Bridge
+// MARK: - Studio Subject & SwiftUI Bridge
+
+enum SpaceXStudioSubject: Equatable {
+    case rocket(SpaceXRocketID)
+    case rocketScale
+    case engine(SpaceXEngineID)
+    case engineCompare(SpaceXEngineCompareMode)
+
+    var isLineup: Bool {
+        switch self {
+        case .rocketScale, .engineCompare: true
+        case .rocket, .engine: false
+        }
+    }
+}
 
 struct SpaceXRocket3DView: NSViewRepresentable {
-    let rocket: SpaceXRocket
-    let scaleCompareMode: Bool
+    let subject: SpaceXStudioSubject
     let explodeAmount: Double
     let selectedPartID: String?
     let isolatedPartID: String?
@@ -75,7 +88,7 @@ struct SpaceXRocket3DView: NSViewRepresentable {
     let onSelectPart: (String) -> Void
     let onToggleIsolate: (String) -> Void
     let onClearIsolation: () -> Void
-    let onSelectFleetRocket: (SpaceXRocketID) -> Void
+    let onSelectLineupItem: (String) -> Void
 
     func makeNSView(context: Context) -> InteractiveRocketSCNView {
         let view = InteractiveRocketSCNView(frame: .zero)
@@ -84,11 +97,10 @@ struct SpaceXRocket3DView: NSViewRepresentable {
         view.onSelectPart = onSelectPart
         view.onToggleIsolate = onToggleIsolate
         view.onClearIsolation = onClearIsolation
-        view.onSelectFleetRocket = onSelectFleetRocket
+        view.onSelectLineupItem = onSelectLineupItem
         view.setAutoSpin(controller.isAutoSpinning)
         view.configure(
-            rocket: rocket,
-            scaleCompareMode: scaleCompareMode,
+            subject: subject,
             explodeAmount: Float(explodeAmount),
             selectedPartID: selectedPartID,
             isolatedPartID: isolatedPartID,
@@ -104,10 +116,9 @@ struct SpaceXRocket3DView: NSViewRepresentable {
         nsView.onSelectPart = onSelectPart
         nsView.onToggleIsolate = onToggleIsolate
         nsView.onClearIsolation = onClearIsolation
-        nsView.onSelectFleetRocket = onSelectFleetRocket
+        nsView.onSelectLineupItem = onSelectLineupItem
         nsView.configure(
-            rocket: rocket,
-            scaleCompareMode: scaleCompareMode,
+            subject: subject,
             explodeAmount: Float(explodeAmount),
             selectedPartID: selectedPartID,
             isolatedPartID: isolatedPartID,
@@ -129,12 +140,14 @@ final class InteractiveRocketSCNView: SCNView {
     var onSelectPart: ((String) -> Void)?
     var onToggleIsolate: ((String) -> Void)?
     var onClearIsolation: (() -> Void)?
-    var onSelectFleetRocket: ((SpaceXRocketID) -> Void)?
+    var onSelectLineupItem: ((String) -> Void)?
 
-    private var loadedRocketID: SpaceXRocketID?
-    private var loadedScaleMode: Bool = false
+    private var loadedSubject: SpaceXStudioSubject?
+    private var loadedScaleMode: Bool { loadedSubject?.isLineup == true }
     private var builtScene: BuiltRocketScene?
-    private var fleetNodes: [(rocket: SpaceXRocket, node: SCNNode)] = []
+    private var lineupItems: [StudioLineupItem] = []
+    private var lineupCameraDist: Float = 20.5
+    private var lineupFocusY: Float = 4.2
 
     private let cameraNode = SCNNode()
     private let cameraPivot = SCNNode()
@@ -251,31 +264,30 @@ final class InteractiveRocketSCNView: SCNView {
     // MARK: - Configuration from SwiftUI
 
     func configure(
-        rocket: SpaceXRocket,
-        scaleCompareMode: Bool,
+        subject: SpaceXStudioSubject,
         explodeAmount: Float,
         selectedPartID: String?,
         isolatedPartID: String?,
         showAssembledLabels: Bool,
         inspectorOpen: Bool
     ) {
+        let scaleCompareMode = subject.isLineup
         let labelsToggled = (self.showAssembledLabels != showAssembledLabels)
         self.showAssembledLabels = showAssembledLabels
         let inspectorChanged = (self.inspectorOpen != inspectorOpen)
         self.inspectorOpen = inspectorOpen
         targetInspectorShift = (inspectorOpen && !scaleCompareMode) ? 1.0 : 0.0
 
-        let needsRebuild = (loadedRocketID != rocket.id) || (loadedScaleMode != scaleCompareMode)
+        let needsRebuild = (loadedSubject != subject)
         if needsRebuild {
-            loadedRocketID = rocket.id
-            loadedScaleMode = scaleCompareMode
+            loadedSubject = subject
             hoveredPartID = nil
             focusedPartID = nil
             currentFocusBlend = 0
             targetFocusBlend = 0
             controller?.hoveredPartID = nil
             controller?.isFocusedOnPart = false
-            rebuildScene(for: rocket, scaleMode: scaleCompareMode, initialExplode: explodeAmount)
+            rebuildScene(for: subject, initialExplode: explodeAmount)
         }
 
         let selectedChanged = (self.selectedPartID != selectedPartID)
@@ -346,62 +358,90 @@ final class InteractiveRocketSCNView: SCNView {
         }
     }
 
-    private func rebuildScene(for rocket: SpaceXRocket, scaleMode: Bool, initialExplode: Float) {
+    private func rebuildScene(for subject: SpaceXStudioSubject, initialExplode: Float) {
         cameraPivot.removeFromParentNode()
-        fleetNodes = []
+        lineupItems = []
         builtScene = nil
 
-        if scaleMode {
+        switch subject {
+        case .rocketScale:
             let built = SpaceXRocketSceneBuilder.buildScaleLineupScene()
             self.scene = built.scene
-            self.fleetNodes = built.vehicleNodes
+            self.lineupItems = built.vehicleNodes.map {
+                StudioLineupItem(
+                    id: $0.rocket.id.rawValue,
+                    label: $0.rocket.shortName,
+                    subtext: String(format: "%.0f m", $0.rocket.heightMeters),
+                    node: $0.node
+                )
+            }
+            self.lineupCameraDist = 20.5
+            self.lineupFocusY = 4.2
             built.scene.rootNode.addChildNode(cameraPivot)
             pointOfView = cameraNode
 
-            currentYaw = 0.0
-            targetYaw = 0.0
-            currentPitch = 0.14
-            targetPitch = 0.14
-            currentZoom = 1.0
-            targetZoom = 1.0
-            currentFocusY = 4.2
-            targetFocusY = 4.2
-            currentExplode = 0
-            targetExplode = 0
-            currentIsolate = 0
-            targetIsolate = 0
+            currentYaw = 0.0; targetYaw = 0.0
+            currentPitch = 0.14; targetPitch = 0.14
+            currentZoom = 1.0; targetZoom = 1.0
+            currentFocusY = lineupFocusY; targetFocusY = lineupFocusY
+            currentExplode = 0; targetExplode = 0
+            currentIsolate = 0; targetIsolate = 0
             activeIsolatedTrackID = nil
-        } else {
-            let built = SpaceXRocketSceneBuilder.buildVehicleScene(for: rocket)
-            self.builtScene = built
+
+        case .engineCompare(let mode):
+            let built = SpaceXEngineSceneBuilder.buildCompareScene(mode: mode)
             self.scene = built.scene
+            self.lineupItems = built.items
+            self.lineupCameraDist = built.cameraDist
+            self.lineupFocusY = built.focusY
             built.scene.rootNode.addChildNode(cameraPivot)
             pointOfView = cameraNode
 
-            let clamped = max(0, min(1, initialExplode))
-            currentExplode = clamped
-            targetExplode = clamped
-            lastReportedExplodeSide = clamped >= 0.55
-
-            let startYaw: Float = clamped >= 0.55 ? 0.0 : built.defaultYaw
-            let startPitch: Float = clamped >= 0.55 ? 0.06 : built.defaultPitch
-            currentYaw = startYaw
-            targetYaw = startYaw
-            currentPitch = startPitch
-            targetPitch = startPitch
-            currentZoom = 1.0
-            targetZoom = 1.0
-            currentFocusY = 0.0
-            targetFocusY = 0.0
-            currentIsolate = 0.0
-            targetIsolate = 0.0
-            currentInspectorShift = inspectorOpen ? 1.0 : 0.0
-            targetInspectorShift = currentInspectorShift
+            currentYaw = 0.0; targetYaw = 0.0
+            currentPitch = 0.12; targetPitch = 0.12
+            currentZoom = 1.0; targetZoom = 1.0
+            currentFocusY = lineupFocusY; targetFocusY = lineupFocusY
+            currentExplode = 0; targetExplode = 0
+            currentIsolate = 0; targetIsolate = 0
             activeIsolatedTrackID = nil
+
+        case .rocket(let rid):
+            configureSingleScene(SpaceXRocketSceneBuilder.buildVehicleScene(for: SpaceXCatalog.rocket(id: rid)), initialExplode: initialExplode)
+
+        case .engine(let eid):
+            configureSingleScene(SpaceXEngineSceneBuilder.buildEngineScene(for: SpaceXEngineCatalog.engine(id: eid)), initialExplode: initialExplode)
         }
 
         applyTransformsImmediately()
         updateProjectedLabels()
+    }
+
+    private func configureSingleScene(_ built: BuiltRocketScene, initialExplode: Float) {
+        self.builtScene = built
+        self.scene = built.scene
+        built.scene.rootNode.addChildNode(cameraPivot)
+        pointOfView = cameraNode
+
+        let clamped = max(0, min(1, initialExplode))
+        currentExplode = clamped
+        targetExplode = clamped
+        lastReportedExplodeSide = clamped >= 0.55
+
+        let startYaw: Float = clamped >= 0.55 ? 0.0 : built.defaultYaw
+        let startPitch: Float = clamped >= 0.55 ? 0.06 : built.defaultPitch
+        currentYaw = startYaw
+        targetYaw = startYaw
+        currentPitch = startPitch
+        targetPitch = startPitch
+        currentZoom = 1.0
+        targetZoom = 1.0
+        currentFocusY = 0.0
+        targetFocusY = 0.0
+        currentIsolate = 0.0
+        targetIsolate = 0.0
+        currentInspectorShift = inspectorOpen ? 1.0 : 0.0
+        targetInspectorShift = currentInspectorShift
+        activeIsolatedTrackID = nil
     }
 
     // MARK: - Camera Controls
@@ -440,7 +480,7 @@ final class InteractiveRocketSCNView: SCNView {
     func clearFocus() {
         focusedPartID = nil
         targetFocusBlend = 0.0
-        targetFocusY = loadedScaleMode ? 4.2 : 0.0
+        targetFocusY = loadedScaleMode ? lineupFocusY : 0.0
         targetZoom = 1.0
         controller?.isFocusedOnPart = false
         applySelectionHighlights()
@@ -456,7 +496,7 @@ final class InteractiveRocketSCNView: SCNView {
             targetYaw = 0.0
             targetPitch = 0.14
             targetZoom = 1.0
-            targetFocusY = 4.2
+            targetFocusY = lineupFocusY
         } else if isolatedPartID != nil {
             targetYaw = 0.22
             targetPitch = 0.14
@@ -513,8 +553,8 @@ final class InteractiveRocketSCNView: SCNView {
         let pt = convert(event.locationInWindow, from: nil)
 
         if loadedScaleMode {
-            if let rid = hitFleetRocket(at: pt) {
-                onSelectFleetRocket?(rid)
+            if let lid = hitLineupItemID(at: pt) {
+                onSelectLineupItem?(lid)
             }
             return
         }
@@ -535,7 +575,7 @@ final class InteractiveRocketSCNView: SCNView {
         guard !isDragging else { return }
         let pt = convert(event.locationInWindow, from: nil)
         if loadedScaleMode {
-            let hit = hitFleetRocket(at: pt)
+            let hit = hitLineupItemID(at: pt)
             if hit != nil { NSCursor.pointingHand.set() } else { NSCursor.arrow.set() }
             return
         }
@@ -591,7 +631,7 @@ final class InteractiveRocketSCNView: SCNView {
         return nil
     }
 
-    private func hitFleetRocket(at point: NSPoint) -> SpaceXRocketID? {
+    private func hitLineupItemID(at point: NSPoint) -> String? {
         let hits = hitTest(point, options: [
             .searchMode: SCNHitTestSearchMode.closest.rawValue,
             .ignoreHiddenNodes: true
@@ -599,8 +639,9 @@ final class InteractiveRocketSCNView: SCNView {
         for hit in hits {
             var node: SCNNode? = hit.node
             while let n = node {
-                if let name = n.name, name.hasPrefix("fleet:") {
-                    return SpaceXRocketID(rawValue: String(name.dropFirst(6)))
+                if let name = n.name {
+                    if name.hasPrefix("fleet:") { return String(name.dropFirst(6)) }
+                    if name.hasPrefix("lineup:") { return String(name.dropFirst(7)) }
                 }
                 node = n.parent
             }
@@ -705,10 +746,9 @@ final class InteractiveRocketSCNView: SCNView {
         SCNTransaction.disableActions = true
 
         if loadedScaleMode {
-            let baseDist: Float = 20.5
             cameraPivot.position = SCNVector3(0, currentFocusY, 0)
             cameraPivot.eulerAngles = SCNVector3(-currentPitch, currentYaw, 0)
-            cameraNode.position = SCNVector3(0, 0, baseDist * currentZoom)
+            cameraNode.position = SCNVector3(0, 0, lineupCameraDist * currentZoom)
             SCNTransaction.commit()
             return
         }
@@ -799,15 +839,15 @@ final class InteractiveRocketSCNView: SCNView {
         var next: [ProjectedPartLabel] = []
 
         if loadedScaleMode {
-            for item in fleetNodes {
+            for (idx, item) in lineupItems.enumerated() {
                 let worldBase = SCNVector3(item.node.position.x, -0.45, item.node.position.z)
                 let proj = projectPoint(worldBase)
                 guard proj.z >= 0 && proj.z <= 1 else { continue }
                 let y = isFlipped ? proj.y : (bounds.height - proj.y)
                 next.append(ProjectedPartLabel(
-                    id: item.rocket.id.rawValue,
-                    text: item.rocket.shortName,
-                    subtext: String(format: "%.0f m", item.rocket.heightMeters),
+                    id: "\(idx):\(item.id)",
+                    text: item.label,
+                    subtext: item.subtext,
                     point: CGPoint(x: proj.x, y: y)
                 ))
             }

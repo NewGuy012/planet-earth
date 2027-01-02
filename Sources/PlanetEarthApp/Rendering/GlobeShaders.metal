@@ -30,7 +30,7 @@ struct GlobeUniforms {
     float4 modelOffset;      // xyz = translation for sub-sphere, w = axial spin deg (or solarSystemTime for belts)
     float4 cutawayParams;    // x = progress (0..1), y = highlightedLayerIdx, z = layerCount, w = innerCoreR
     float4 shadowCaster;     // xyz = occluder world center, w = effective radius (>0 enables eclipse shadow)
-    float4 shadowStyle;      // x = penumbra softness, y = umbra darkness, z = red blood-moon tint, w = unused
+    float4 shadowStyle;      // x = penumbra softness, y = umbra darkness, z = red blood-moon tint, w = tight sun halo (star) / country map mode (Earth)
 };
 
 struct InteriorUniforms {
@@ -52,8 +52,9 @@ struct BodyVertexOut {
     float3 localDir;
 };
 
-struct LineVertexIn {
-    float2 latLon [[attribute(0)]];
+struct LineRenderParams {
+    float4 colorAndAlt;   // rgb = color (projected), w = altitudeOffset (projected)
+    float4 viewportStyle; // xy = drawableSizePx, z = halfWidthPx, w = capMode (0 = butt, >0.5 = round)
 };
 
 struct WorldLineIn {
@@ -61,9 +62,39 @@ struct WorldLineIn {
     float4 color [[attribute(1)]];
 };
 
+struct WorldLineSegVert {
+    float3 pos;
+    float4 color;
+};
+static_assert(sizeof(WorldLineSegVert) == 32, "WorldLineSegVert must match Swift WorldLineVert (32)");
+
 struct LineOut {
     float4 position [[position]];
     float4 color;
+    float2 localPos [[center_no_perspective]]; // x = along segment [px], y = across segment [px]
+    float4 segMeta [[flat]];                   // x = segLenPx, y = effHalfWidthPx, z = aaPx, w = capMode
+};
+
+struct CometTailOut {
+    float4 position [[position]];
+    float4 color;
+};
+
+struct SurfacePinInstance {
+    float4 latLonAlphaScale; // x = latDeg, y = lonDeg, z = alphaMul, w = scaleMul
+    float4 uvRect;           // xy = uvMin, zw = uvMax; uvMax.x <= uvMin.x => analytical AA circle dot
+    float4 sizeAnchor;       // xy = sizePt, zw = anchorOffsetPt (+x right, +y up)
+    float4 tintHighlight;    // rgb = accent/ring color, w = highlightStrength (0..1)
+};
+static_assert(sizeof(SurfacePinInstance) == 64, "SurfacePinInstance must match Swift SurfacePinInstance (64)");
+
+struct SurfacePinOut {
+    float4 position [[position]];
+    float2 uv;
+    float2 localPx;          // pixels from quad center (used for analytical circle & highlight ring)
+    float2 halfPillPx [[flat]]; // analytical pill half-extents in pixels (for crisp hover/select ring)
+    float4 meta;             // x = alpha, y = highlight, z = isProceduralDot (0/1), w = dotRadiusPx
+    float3 tint;
 };
 
 struct StarIn {
@@ -207,6 +238,61 @@ static float fbm(float3 p) {
 
 // MARK: - Body Surface Shaders
 
+static float4 gaussian4Weights(float t) {
+    // sigma = 0.50: preserves isolated 1×1 islands (peak 0.62 > 0.50) and keeps straight edges centered at 0.50.
+    constexpr float k = -2.0; // -0.5 / (0.50 * 0.50)
+    float4 d = float4(-1.0 - t, -t, 1.0 - t, 2.0 - t);
+    float4 w = exp(k * d * d);
+    return w / (w.x + w.y + w.z + w.w);
+}
+
+static uint pickHighlightID(uint4 ids, uint id00, uint id10, uint id01, uint id11) {
+    // Priority: quizCorrect (.z) > quizWrong (.w) > selected (.x) > hovered (.y)
+    uint ordered[4] = { ids.z, ids.w, ids.x, ids.y };
+    for (int k = 0; k < 4; k++) {
+        uint candidate = ordered[k];
+        if (candidate != 0 && (id00 == candidate || id10 == candidate || id01 == candidate || id11 == candidate)) {
+            return candidate;
+        }
+    }
+    return 0;
+}
+
+static float3 countryPaletteColor(uint cid) {
+    if (cid == 0) return float3(0.42, 0.72, 0.87); // Soft cartographic ocean blue
+    const float3 palette[12] = {
+        float3(0.95, 0.93, 0.86), // Cream
+        float3(0.76, 0.90, 0.82), // Pale Mint
+        float3(0.95, 0.87, 0.75), // Warm Sand
+        float3(0.85, 0.82, 0.93), // Misty Lavender
+        float3(0.81, 0.89, 0.74), // Soft Sage
+        float3(0.95, 0.81, 0.76), // Dusty Peach
+        float3(0.96, 0.92, 0.73), // Pale Butter
+        float3(0.93, 0.80, 0.84), // Soft Rose
+        float3(0.73, 0.87, 0.87), // Seafoam Mist
+        float3(0.96, 0.85, 0.69), // Pale Apricot
+        float3(0.79, 0.85, 0.95), // Light Periwinkle
+        float3(0.89, 0.91, 0.85)  // Cool Alabaster
+    };
+    return palette[(cid * 73u + 19u) % 12u];
+}
+
+static float4 timeZoneTintPremul(uint tzByte, int hoveredTZByte) {
+    if (tzByte < 80 || tzByte > 184) return float4(0.0);
+    int quarters = int(tzByte) - 128;
+    int hourIdx = int(floor(float(quarters) / 4.0));
+    float parity = float(abs(hourIdx) % 3) / 2.0;
+    float3 tzColor = mix(float3(0.18, 0.58, 0.95), float3(0.45, 0.82, 0.96), parity);
+    float tintAmt = (quarters % 4 != 0) ? 0.24 : 0.14; // Half/quarter-hour zones slightly brighter
+    if (int(tzByte) == hoveredTZByte) {
+        float hoverA = 0.32;
+        float outA = tintAmt + hoverA * (1.0 - tintAmt);
+        float3 premul = tzColor * tintAmt * (1.0 - hoverA) + float3(0.32, 0.92, 1.0) * hoverA;
+        return float4(premul, outA);
+    }
+    return float4(tzColor * tintAmt, tintAmt);
+}
+
 vertex BodyVertexOut bodyVertex(BodyVertexIn in [[stage_in]], constant GlobeUniforms& u [[buffer(1)]]) {
     BodyVertexOut out;
     float spinAmt = (u.shaderStyle.w == 1) ? u.modelOffset.w : u.modelOffset.w * (1.0 - u.projectionParams.w);
@@ -231,9 +317,10 @@ fragment float4 bodyFragment(
     texture2d<float> weatherPrecipTex [[texture(5)]],
     texture2d<float> weatherGridTex [[texture(6)]]
 ) {
-    constexpr sampler linearWrap(coord::normalized, address::repeat, filter::linear);
-    constexpr sampler linearClamp(coord::normalized, address::clamp_to_edge, filter::linear);
-    constexpr sampler nearestClamp(coord::normalized, address::clamp_to_edge, filter::nearest);
+    constexpr sampler linearWrap(coord::normalized, address::repeat, filter::linear, mip_filter::linear, max_anisotropy(8));
+    constexpr sampler linearClamp(coord::normalized, address::clamp_to_edge, filter::linear, mip_filter::linear);
+    constexpr sampler maskWrapXClampY(coord::normalized, s_address::repeat, t_address::clamp_to_edge, filter::nearest);
+    bool countryMapOn = (u.shaderStyle.z == 1 && u.shaderStyle.x == 0 && u.shadowStyle.w > 0.5);
 
     float time = u.cameraPos.w;
     float3 N = normalize(in.sphereNormal);
@@ -266,7 +353,33 @@ fragment float4 bodyFragment(
     }
 
     float3 albedo;
-    if (style == 0) {
+    if (countryMapOn) {
+        float2 texSize = float2(countryMaskTex.get_width(), countryMaskTex.get_height());
+        float2 p = in.uv * texSize - 0.5;
+        float2 i = floor(p);
+        float2 f = p - i;
+        uint id00 = uint(round(countryMaskTex.sample(maskWrapXClampY, (i + float2(0.5, 0.5)) / texSize).r * 255.0));
+        uint id10 = uint(round(countryMaskTex.sample(maskWrapXClampY, (i + float2(1.5, 0.5)) / texSize).r * 255.0));
+        uint id01 = uint(round(countryMaskTex.sample(maskWrapXClampY, (i + float2(0.5, 1.5)) / texSize).r * 255.0));
+        uint id11 = uint(round(countryMaskTex.sample(maskWrapXClampY, (i + float2(1.5, 1.5)) / texSize).r * 255.0));
+        if (id00 == id10 && id00 == id01 && id00 == id11) {
+            albedo = countryPaletteColor(id00);
+        } else {
+            float4 wx = gaussian4Weights(f.x);
+            float4 wy = gaussian4Weights(f.y);
+            float3 acc = float3(0.0);
+            for (int dy = 0; dy < 4; dy++) {
+                float3 row = float3(0.0);
+                for (int dx = 0; dx < 4; dx++) {
+                    float2 tapUV = (i + float2(float(dx) - 0.5, float(dy) - 0.5)) / texSize;
+                    uint tid = uint(round(countryMaskTex.sample(maskWrapXClampY, tapUV).r * 255.0));
+                    row += countryPaletteColor(tid) * wx[dx];
+                }
+                acc += row * wy[dy];
+            }
+            albedo = acc;
+        }
+    } else if (style == 0) {
         albedo = dayTex.sample(linearWrap, in.uv).rgb;
     } else if (style == 2) { // Io
         float n1 = fbm(in.localDir * 6.5);
@@ -328,7 +441,7 @@ fragment float4 bodyFragment(
     // Terrain overlay + subtle relief shading
     float terrainBlend = u.azimuthalOrigin.z;
     float reliefShade = 1.0;
-    if (terrainBlend > 0.01 && u.overlayFlags.w > 0.5) {
+    if (!countryMapOn && terrainBlend > 0.01 && u.overlayFlags.w > 0.5) {
         float3 terrCol = terrainTex.sample(linearWrap, in.uv).rgb;
         float tx = terrainTex.sample(linearWrap, in.uv + float2(0.0008, 0.0)).g;
         float ty = terrainTex.sample(linearWrap, in.uv + float2(0.0, 0.0014)).g;
@@ -343,39 +456,47 @@ fragment float4 bodyFragment(
     float ndl = dot(N, L);
     float lightFactor = mix(1.0, smoothstep(-0.18, 0.24, ndl), dayNightOn);
     // Keep subtle ambient glow on night side so Earth continents stay readable without washing out city lights
-    float ambient = dayNightOn > 0.5 ? (u.shaderStyle.x == 0 ? 0.065 : 0.06) : 1.0;
-    float3 lit = albedo * reliefShade * mix(ambient, 1.08, lightFactor);
+    float ambient = dayNightOn > 0.5 ? (countryMapOn ? 0.34 : (u.shaderStyle.x == 0 ? 0.065 : 0.06)) : 1.0;
+    float3 lit = albedo * reliefShade * mix(ambient, countryMapOn ? 1.0 : 1.08, lightFactor);
 
     // Subtle twilight scattering along dusk/dawn terminator band
-    if (dayNightOn > 0.5) {
+    if (!countryMapOn && dayNightOn > 0.5) {
         float twilight = exp(-pow(ndl / 0.13, 2.0)) * (1.0 - flatFade * 0.35);
         lit += u.atmosphereColor.rgb * float3(1.15, 0.68, 0.42) * twilight * 0.18 * u.atmosphereColor.w;
     }
 
     // Earth night city lights (VIIRS Black Marble)
-    if (u.overlayFlags.z > 0.5 && dayNightOn > 0.5) {
+    if (!countryMapOn && u.overlayFlags.z > 0.5 && dayNightOn > 0.5) {
         float nightMask = smoothstep(0.14, -0.22, ndl);
         float3 cityLights = nightTex.sample(linearWrap, in.uv).rgb;
         lit += cityLights * float3(1.08, 0.90, 0.68) * nightMask * 1.15;
     }
 
-    // Subtle specular ocean glint on Earth in 3D view
-    if (u.shaderStyle.z == 1 && flatFade < 0.8) {
-        float cidRaw = countryMaskTex.sample(nearestClamp, in.uv).r;
-        if (cidRaw < 0.001 && ndl > 0.0) { // Ocean
-            float3 hVec = L + V;
-            float hLen = length(hVec);
-            if (hLen > 1e-4) {
-                float3 H = hVec / hLen;
-                float spec = pow(max(dot(N, H), 0.0), 42.0) * lightFactor * (1.0 - flatFade);
-                lit += float3(0.45, 0.72, 1.0) * spec * 0.24;
+    // Subtle specular ocean glint on Earth in 3D view (bilinear coastline blend avoids stair-stepped glint edges)
+    if (!countryMapOn && u.shaderStyle.z == 1 && flatFade < 0.8 && ndl > 0.0) {
+        float3 hVec = L + V;
+        float hLen = length(hVec);
+        if (hLen > 1e-4) {
+            float3 H = hVec / hLen;
+            float spec = pow(max(dot(N, H), 0.0), 42.0) * lightFactor * (1.0 - flatFade);
+            if (spec > 0.001) {
+                float2 mSize = float2(countryMaskTex.get_width(), countryMaskTex.get_height());
+                float2 mp = in.uv * mSize - 0.5;
+                float2 mi = floor(mp);
+                float2 mf = mp - mi;
+                float o00 = countryMaskTex.sample(maskWrapXClampY, (mi + float2(0.5, 0.5)) / mSize).r < 0.001 ? 1.0 : 0.0;
+                float o10 = countryMaskTex.sample(maskWrapXClampY, (mi + float2(1.5, 0.5)) / mSize).r < 0.001 ? 1.0 : 0.0;
+                float o01 = countryMaskTex.sample(maskWrapXClampY, (mi + float2(0.5, 1.5)) / mSize).r < 0.001 ? 1.0 : 0.0;
+                float o11 = countryMaskTex.sample(maskWrapXClampY, (mi + float2(1.5, 1.5)) / mSize).r < 0.001 ? 1.0 : 0.0;
+                float oceanFrac = mix(mix(o00, o10, mf.x), mix(o01, o11, mf.x), mf.y);
+                lit += float3(0.45, 0.72, 1.0) * spec * 0.24 * oceanFrac;
             }
         }
     }
 
     // Analytical Eclipse & Planetary Alignment Shadow Casting (Umbra, Penumbra & Blood-Moon Scattering)
     if (u.shadowCaster.w > 0.001 && style != 1) {
-        float3 toSun = normalize(-in.worldPos);
+        float3 toSun = L;
         float3 toCaster = u.shadowCaster.xyz - in.worldPos;
         float proj = dot(toCaster, toSun);
         if (proj > 0.0) {
@@ -389,7 +510,7 @@ fragment float4 bodyFragment(
             if (u.shadowStyle.z > 0.01) {
                 float3 bloodCol = albedo * float3(1.22, 0.25, 0.07) * 0.58;
                 lit = mix(lit, bloodCol, core * u.shadowStyle.z * sunFacing);
-            } else if (u.overlayFlags.z > 0.5 && dayNightOn > 0.5) {
+            } else if (!countryMapOn && u.overlayFlags.z > 0.5 && dayNightOn > 0.5) {
                 float3 cityLights = nightTex.sample(linearWrap, in.uv).rgb;
                 lit += cityLights * float3(1.08, 0.90, 0.68) * core * sunFacing * 0.65;
             }
@@ -419,48 +540,93 @@ fragment float4 bodyFragment(
         lit = mix(lit, precip.rgb * 1.15, precip.a * weatherBlend * 0.82);
     }
 
-    // Political Time Zones Overlay (Earth)
+    // Political Time Zones Overlay (Earth — smooth 4×4 Gaussian mask blending across zone boundaries)
     if (u.overlayFlags.x > 0.5 && u.shaderStyle.z == 1) {
-        uint tzByte = uint(round(tzMaskTex.sample(nearestClamp, in.uv).r * 255.0));
-        if (tzByte >= 80 && tzByte <= 184) {
-            int quarters = int(tzByte) - 128;
-            int hourIdx = int(floor(float(quarters) / 4.0));
-            float parity = float(abs(hourIdx) % 3) / 2.0;
-            float3 tzColor = mix(float3(0.18, 0.58, 0.95), float3(0.45, 0.82, 0.96), parity);
-            float tintAmt = (quarters % 4 != 0) ? 0.24 : 0.14; // Half/quarter-hour zones slightly brighter
-            lit = mix(lit, tzColor, tintAmt);
-            if (int(tzByte) == u.shaderStyle.y) {
-                lit = mix(lit, float3(0.32, 0.92, 1.0), 0.32);
+        float2 tzSize = float2(tzMaskTex.get_width(), tzMaskTex.get_height());
+        float2 tp = in.uv * tzSize - 0.5;
+        float2 ti = floor(tp);
+        float2 tf = tp - ti;
+        uint b00 = uint(round(tzMaskTex.sample(maskWrapXClampY, (ti + float2(0.5, 0.5)) / tzSize).r * 255.0));
+        uint b10 = uint(round(tzMaskTex.sample(maskWrapXClampY, (ti + float2(1.5, 0.5)) / tzSize).r * 255.0));
+        uint b01 = uint(round(tzMaskTex.sample(maskWrapXClampY, (ti + float2(0.5, 1.5)) / tzSize).r * 255.0));
+        uint b11 = uint(round(tzMaskTex.sample(maskWrapXClampY, (ti + float2(1.5, 1.5)) / tzSize).r * 255.0));
+        float4 tzPremul;
+        if (b00 == b10 && b00 == b01 && b00 == b11) {
+            tzPremul = timeZoneTintPremul(b00, u.shaderStyle.y);
+        } else {
+            float4 wx = gaussian4Weights(tf.x);
+            float4 wy = gaussian4Weights(tf.y);
+            float4 acc = float4(0.0);
+            for (int dy = 0; dy < 4; dy++) {
+                float4 row = float4(0.0);
+                for (int dx = 0; dx < 4; dx++) {
+                    float2 tapUV = (ti + float2(float(dx) - 0.5, float(dy) - 0.5)) / tzSize;
+                    uint tb = uint(round(tzMaskTex.sample(maskWrapXClampY, tapUV).r * 255.0));
+                    row += timeZoneTintPremul(tb, u.shaderStyle.y) * wx[dx];
+                }
+                acc += row * wy[dy];
             }
+            tzPremul = acc;
         }
+        lit = lit * (1.0 - tzPremul.a) + tzPremul.rgb;
     }
 
-    // Country Selection / Hover / Quiz Highlighting (exact mask ID lookup + edge glow)
-    if (u.shaderStyle.z == 1) {
-        uint cid = uint(round(countryMaskTex.sample(nearestClamp, in.uv).r * 255.0));
-        if (cid > 0) {
-            bool isSel = (cid == u.highlightIDs.x);
-            bool isHov = (cid == u.highlightIDs.y);
-            bool isOk  = (cid == u.highlightIDs.z);
-            bool isBad = (cid == u.highlightIDs.w);
-            if (isSel || isHov || isOk || isBad) {
-                float2 eps = float2(1.0 / 4096.0, 1.0 / 2048.0);
-                uint n1 = uint(round(countryMaskTex.sample(nearestClamp, in.uv + float2(eps.x, 0)).r * 255.0));
-                uint n2 = uint(round(countryMaskTex.sample(nearestClamp, in.uv - float2(eps.x, 0)).r * 255.0));
-                uint n3 = uint(round(countryMaskTex.sample(nearestClamp, in.uv + float2(0, eps.y)).r * 255.0));
-                uint n4 = uint(round(countryMaskTex.sample(nearestClamp, in.uv - float2(0, eps.y)).r * 255.0));
-                bool isEdge = (n1 != cid || n2 != cid || n3 != cid || n4 != cid);
+    // Country Selection / Hover / Quiz Highlighting (smooth anti-aliased mask contour)
+    if (u.shaderStyle.z == 1 && (u.highlightIDs.x | u.highlightIDs.y | u.highlightIDs.z | u.highlightIDs.w) != 0) {
+        float2 texSize = float2(countryMaskTex.get_width(), countryMaskTex.get_height());
+        float2 p = in.uv * texSize - 0.5;
+        float2 i = floor(p);
+        float2 f = p - i;
+        uint id00 = uint(round(countryMaskTex.sample(maskWrapXClampY, (i + float2(0.5, 0.5)) / texSize).r * 255.0));
+        uint id10 = uint(round(countryMaskTex.sample(maskWrapXClampY, (i + float2(1.5, 0.5)) / texSize).r * 255.0));
+        uint id01 = uint(round(countryMaskTex.sample(maskWrapXClampY, (i + float2(0.5, 1.5)) / texSize).r * 255.0));
+        uint id11 = uint(round(countryMaskTex.sample(maskWrapXClampY, (i + float2(1.5, 1.5)) / texSize).r * 255.0));
 
-                if (isOk) {
-                    lit = mix(lit, float3(0.18, 0.90, 0.56), isEdge ? 0.95 : 0.44);
-                } else if (isBad) {
-                    lit = mix(lit, float3(1.0, 0.32, 0.34), isEdge ? 0.95 : 0.44);
-                } else if (isSel) {
-                    lit = mix(lit, float3(0.24, 0.72, 1.0), isEdge ? 0.95 : 0.34);
-                } else if (isHov) {
-                    lit = mix(lit, float3(0.86, 0.94, 1.0), isEdge ? 0.78 : 0.16);
+        uint targetID = pickHighlightID(u.highlightIDs, id00, id10, id01, id11);
+        float cov = 0.0;
+        if (targetID != 0) {
+            bool allSame = (id00 == id10 && id00 == id01 && id00 == id11);
+            if (allSame) {
+                cov = 1.0;
+            } else {
+                float4 wx = gaussian4Weights(f.x);
+                float4 wy = gaussian4Weights(f.y);
+                float acc = 0.0;
+                for (int dy = 0; dy < 4; dy++) {
+                    float row = 0.0;
+                    for (int dx = 0; dx < 4; dx++) {
+                        float2 tapUV = (i + float2(float(dx) - 0.5, float(dy) - 0.5)) / texSize;
+                        uint tid = uint(round(countryMaskTex.sample(maskWrapXClampY, tapUV).r * 255.0));
+                        row += (tid == targetID ? 1.0 : 0.0) * wx[dx];
+                    }
+                    acc += row * wy[dy];
                 }
+                cov = acc;
             }
+        }
+
+        // Compute quad derivatives outside the targetID branch so fwidth stays in uniform control flow.
+        float fw = max(fwidth(cov), 0.001);
+        if (targetID != 0) {
+            float fillMask = smoothstep(0.5 - fw, 0.5 + fw, cov);
+            float edgeW = min(max(fw * 1.15, 0.05), 0.38);
+            float edgeMask = 1.0 - smoothstep(0.0, edgeW, abs(cov - 0.5));
+
+            float3 col;
+            float fillAlpha;
+            float edgeAlpha;
+            if (targetID == u.highlightIDs.z) {
+                col = float3(0.18, 0.90, 0.56); fillAlpha = 0.44; edgeAlpha = 0.95;
+            } else if (targetID == u.highlightIDs.w) {
+                col = float3(1.0, 0.32, 0.34); fillAlpha = 0.44; edgeAlpha = 0.95;
+            } else if (targetID == u.highlightIDs.x) {
+                col = float3(0.24, 0.72, 1.0); fillAlpha = 0.34; edgeAlpha = 0.95;
+            } else {
+                col = countryMapOn ? float3(0.14, 0.48, 0.92) : float3(0.86, 0.94, 1.0);
+                fillAlpha = countryMapOn ? 0.18 : 0.16;
+                edgeAlpha = countryMapOn ? 0.88 : 0.78;
+            }
+            lit = mix(lit, col, max(fillMask * fillAlpha, edgeMask * edgeAlpha));
         }
     }
 
@@ -469,7 +635,7 @@ fragment float4 bodyFragment(
         float ndv = clamp(dot(N, V), 0.0, 1.0);
         float rim = pow(1.0 - ndv, 3.2) * (1.0 - flatFade);
         float sunSide = dayNightOn > 0.5 ? smoothstep(-0.35, 0.55, ndl) : 1.0;
-        lit += u.atmosphereColor.rgb * rim * (0.28 + 0.55 * sunSide) * u.atmosphereColor.w;
+        lit += u.atmosphereColor.rgb * rim * (0.28 + 0.55 * sunSide) * u.atmosphereColor.w * (countryMapOn ? 0.22 : 1.0);
     }
 
     return float4(lit, 1.0);
@@ -477,10 +643,14 @@ fragment float4 bodyFragment(
 
 // MARK: - Atmosphere Fresnel Halo / Solar Corona
 
+static float atmosphereHaloScale(constant GlobeUniforms& u) {
+    float sunHalo = (u.shadowStyle.w > 0.5) ? 1.032 : 1.19;
+    return (u.shaderStyle.x == 1) ? sunHalo : 1.048;
+}
+
 vertex BodyVertexOut atmosphereVertex(BodyVertexIn in [[stage_in]], constant GlobeUniforms& u [[buffer(1)]]) {
     BodyVertexOut out;
-    float sunHalo = (u.shadowStyle.w > 0.5) ? 1.032 : 1.19;
-    float haloScale = (u.shaderStyle.x == 1) ? sunHalo : 1.048;
+    float haloScale = atmosphereHaloScale(u);
     float bodyScale = (u.shaderStyle.w == 1) ? u.accentTint.w : 1.0;
     float3 bodyCenter = (u.shaderStyle.w == 1) ? u.modelOffset.xyz : float3(0.0);
     float3 dir = latLonToSphere(in.latLon.x, in.latLon.y);
@@ -500,12 +670,14 @@ fragment float4 atmosphereFragment(BodyVertexOut in [[stage_in]], constant Globe
     float3 N = normalize(in.sphereNormal);
     float3 V = normalize(u.cameraPos.xyz - in.worldPos);
     float ndv = dot(N, V);
-    // Back-face soft limb halo glow around planet
-    float edge = clamp(1.0 - abs(ndv), 0.0, 1.0);
-    float glow = pow(edge, u.shaderStyle.x == 1 ? 2.4 : 4.2);
+    // Back faces only: -ndv is 0 at the outer shell rim and peaks at sqrt(1 - 1/haloScale^2) at the planet limb.
+    float haloScale = atmosphereHaloScale(u);
+    float limbMax = sqrt(max(0.0001, 1.0 - 1.0 / (haloScale * haloScale)));
+    float t = clamp(-ndv / limbMax, 0.0, 1.0);
+    float glow = pow(t, u.shaderStyle.x == 1 ? 2.4 : 2.8);
     float3 L = normalize(u.solarDir.xyz);
     float sunMod = (u.shaderStyle.x == 1 || u.solarDir.w < 0.5) ? 1.0 : mix(0.28, 1.0, smoothstep(-0.35, 0.45, dot(N, L)));
-    float alpha = glow * u.atmosphereColor.w * (1.0 - flatFade) * sunMod * (u.shaderStyle.x == 1 ? 0.92 : 0.62);
+    float alpha = glow * u.atmosphereColor.w * (1.0 - flatFade) * sunMod * (u.shaderStyle.x == 1 ? 0.92 : 0.78);
     return float4(u.atmosphereColor.rgb * alpha, alpha);
 }
 
@@ -569,42 +741,147 @@ fragment float4 ringFragment(RingOut in [[stage_in]], constant GlobeUniforms& u 
     return float4(col, alpha);
 }
 
-// MARK: - Projected Vector Polylines (Borders, Time Zones, Flight Routes, Area Polygon)
+// MARK: - Analytical Anti-Aliased Screen-Space Line Quads
 
-vertex LineOut projectedLineVertex(
-    LineVertexIn in [[stage_in]],
-    constant GlobeUniforms& u [[buffer(1)]],
-    constant float4& lineColorAndAlt [[buffer(2)]]
-) {
+static LineOut degenerateLineOut() {
     LineOut out;
-    float3 pos = projectMorphed(in.latLon.x, in.latLon.y, u, 1.0 + lineColorAndAlt.w);
-    // In flat projections push slightly toward viewer to prevent z-fighting
-    if (u.projectionParams.w > 0.5) {
-        pos.z = lineColorAndAlt.w + 0.002;
-    }
-    out.position = u.viewProj * float4(pos, 1.0);
-    out.color = float4(lineColorAndAlt.rgb, u.overlayFlags.y);
+    out.position = float4(0.0, 0.0, -2.0, 1.0);
+    out.color = float4(0.0);
+    out.localPos = float2(0.0);
+    out.segMeta = float4(0.0);
     return out;
 }
 
+static LineOut expandAASegment(
+    uint vid,
+    float4 c0,
+    float4 c1,
+    float4 col0,
+    float4 col1,
+    constant LineRenderParams& lp
+) {
+    // Clip segment against Metal near plane (z >= 0) so behind-camera vertices never invert or explode quads.
+    if ((c0.z < 0.0 && c1.z < 0.0) || (c0.w <= 1e-5 && c1.w <= 1e-5)) {
+        return degenerateLineOut();
+    }
+    if (c0.z < 0.0) {
+        float t = -c0.z / max(1e-6, c1.z - c0.z);
+        c0 = mix(c0, c1, t);
+        col0 = mix(col0, col1, t);
+    } else if (c1.z < 0.0) {
+        float t = -c1.z / max(1e-6, c0.z - c1.z);
+        c1 = mix(c1, c0, t);
+        col1 = mix(col1, col0, t);
+    }
+    if (c0.w <= 1e-5 || c1.w <= 1e-5) {
+        return degenerateLineOut();
+    }
+
+    float2 vp = max(lp.viewportStyle.xy, float2(1.0));
+    float2 p0 = (c0.xy / c0.w) * 0.5 * vp;
+    float2 p1 = (c1.xy / c1.w) * 0.5 * vp;
+    float2 delta = p1 - p0;
+    float segLen = length(delta);
+    if (segLen < 1e-4) {
+        return degenerateLineOut();
+    }
+
+    float2 dir = delta / segLen;
+    float2 perp = float2(-dir.y, dir.x);
+
+    float hw = max(lp.viewportStyle.z, 0.05);
+    float alphaScale = min(1.0, hw / 0.5);
+    float effHW = max(hw, 0.5);
+    float aa = min(0.65, effHW * 0.95);
+    float padW = effHW + aa;
+    float capMode = lp.viewportStyle.w;
+    float capExt = (capMode > 0.5) ? padW : 0.0;
+
+    bool isEnd1 = (vid == 1 || vid == 3 || vid == 4);
+    float side = (vid == 2 || vid == 4 || vid == 5) ? 1.0 : -1.0;
+    float alongSign = isEnd1 ? 1.0 : -1.0;
+
+    float4 baseClip = isEnd1 ? c1 : c0;
+    float4 baseCol = isEnd1 ? col1 : col0;
+    float2 pxOffset = perp * (side * padW) + dir * (alongSign * capExt);
+    float2 ndcOffset = pxOffset / (0.5 * vp);
+
+    LineOut out;
+    out.position = float4(baseClip.xy + ndcOffset * baseClip.w, baseClip.z, baseClip.w);
+    out.color = float4(baseCol.rgb, baseCol.a * alphaScale);
+    out.localPos = float2((isEnd1 ? segLen : 0.0) + alongSign * capExt, side * padW);
+    out.segMeta = float4(segLen, effHW, aa, capMode);
+    return out;
+}
+
+// MARK: - Projected Vector Polylines (Borders, Time Zones, Flight Routes, Area Polygon)
+
+vertex LineOut projectedLineVertex(
+    uint vid [[vertex_id]],
+    uint iid [[instance_id]],
+    device const float2* latLons [[buffer(0)]],
+    constant GlobeUniforms& u [[buffer(1)]],
+    constant LineRenderParams& lp [[buffer(2)]]
+) {
+    float2 ll0 = latLons[iid * 2];
+    float2 ll1 = latLons[iid * 2 + 1];
+    float r = 1.0 + lp.colorAndAlt.w;
+    float3 pos0 = projectMorphed(ll0.x, ll0.y, u, r);
+    float3 pos1 = projectMorphed(ll1.x, ll1.y, u, r);
+
+    // Early far-hemisphere reject in pure 3D globe mode (halves GPU work for 92k borders & 60k timezones).
+    if (u.projectionParams.w < 0.05 && u.cutawayParams.x < 0.005) {
+        float3 eyeDir = normalize(u.cameraPos.xyz);
+        if (dot(pos0, eyeDir) < -0.15 && dot(pos1, eyeDir) < -0.15) {
+            return degenerateLineOut();
+        }
+    }
+
+    // In flat projections push slightly toward viewer to prevent z-fighting
+    if (u.projectionParams.w > 0.5) {
+        pos0.z = lp.colorAndAlt.w + 0.002;
+        pos1.z = lp.colorAndAlt.w + 0.002;
+    }
+    float4 col = float4(lp.colorAndAlt.rgb, u.overlayFlags.y);
+    return expandAASegment(vid, u.viewProj * float4(pos0, 1.0), u.viewProj * float4(pos1, 1.0), col, col, lp);
+}
+
 fragment float4 lineFragment(LineOut in [[stage_in]]) {
-    return in.color;
+    float segLen = in.segMeta.x;
+    float effHW = in.segMeta.y;
+    float aa = in.segMeta.z;
+    float dist;
+    if (in.segMeta.w > 0.5) {
+        float clampedX = clamp(in.localPos.x, 0.0, segLen);
+        dist = length(float2(in.localPos.x - clampedX, in.localPos.y));
+    } else {
+        dist = abs(in.localPos.y);
+    }
+    float cov = 1.0 - smoothstep(effHW - aa, effHW + aa, dist);
+    return float4(in.color.rgb, in.color.a * cov);
 }
 
 // MARK: - World 3D Lines (Constellations, Orbit Rings, SpaceX Launch Arcs)
 
-vertex LineOut worldLineVertex(WorldLineIn in [[stage_in]], constant GlobeUniforms& u [[buffer(1)]]) {
-    LineOut out;
-    float3 p = in.pos;
+vertex LineOut worldLineVertex(
+    uint vid [[vertex_id]],
+    uint iid [[instance_id]],
+    device const WorldLineSegVert* verts [[buffer(0)]],
+    constant GlobeUniforms& u [[buffer(1)]],
+    constant LineRenderParams& lp [[buffer(2)]]
+) {
+    WorldLineSegVert v0 = verts[iid * 2];
+    WorldLineSegVert v1 = verts[iid * 2 + 1];
+    float3 p0 = v0.pos;
+    float3 p1 = v1.pos;
     if (u.shaderStyle.w == 2) {
         float r = u.modelOffset.w * DEG_TO_RAD;
         float c = cos(r);
         float s = sin(r);
-        p = float3(p.x * c + p.z * s, p.y, -p.x * s + p.z * c);
+        p0 = float3(p0.x * c + p0.z * s, p0.y, -p0.x * s + p0.z * c);
+        p1 = float3(p1.x * c + p1.z * s, p1.y, -p1.x * s + p1.z * c);
     }
-    out.position = u.viewProj * float4(p, 1.0);
-    out.color = in.color;
-    return out;
+    return expandAASegment(vid, u.viewProj * float4(p0, 1.0), u.viewProj * float4(p1, 1.0), v0.color, v1.color, lp);
 }
 
 // MARK: - Celestial Starfield Point Sprites
@@ -785,13 +1062,143 @@ fragment float4 beltFragment(BeltOut in [[stage_in]], float2 pointCoord [[point_
 
 // MARK: - Comet Dual-Tail Soft Additive Shader
 
-vertex LineOut cometTailVertex(WorldLineIn in [[stage_in]], constant GlobeUniforms& u [[buffer(1)]]) {
-    LineOut out;
+vertex CometTailOut cometTailVertex(WorldLineIn in [[stage_in]], constant GlobeUniforms& u [[buffer(1)]]) {
+    CometTailOut out;
     out.position = u.viewProj * float4(in.pos, 1.0);
     out.color = in.color;
     return out;
 }
 
-fragment float4 cometTailFragment(LineOut in [[stage_in]]) {
+fragment float4 cometTailFragment(CometTailOut in [[stage_in]]) {
     return in.color;
+}
+
+// MARK: - GPU Instanced Surface Pin Billboards (Landmarks & Microstates)
+
+static SurfacePinOut degeneratePinOut() {
+    SurfacePinOut out;
+    out.position = float4(0.0, 0.0, -2.0, 1.0);
+    out.uv = float2(0.0);
+    out.localPx = float2(0.0);
+    out.halfPillPx = float2(1.0);
+    out.meta = float4(0.0);
+    out.tint = float3(0.0);
+    return out;
+}
+
+vertex SurfacePinOut surfacePinVertex(
+    uint vid [[vertex_id]],
+    uint iid [[instance_id]],
+    device const SurfacePinInstance* pins [[buffer(0)]],
+    constant GlobeUniforms& u [[buffer(1)]],
+    constant float4& pinViewport [[buffer(2)]] // xy = drawableSizePx, z = backingScale, w = spritePadPt
+) {
+    SurfacePinInstance inst = pins[iid];
+    float latDeg = inst.latLonAlphaScale.x;
+    float lonDeg = inst.latLonAlphaScale.y;
+    float alpha = inst.latLonAlphaScale.z;
+    float scaleMul = inst.latLonAlphaScale.w;
+    if (alpha <= 0.004) return degeneratePinOut();
+
+    float3 worldPos = projectMorphed(latDeg, lonDeg, u, 1.0015);
+    if (u.projectionParams.w > 0.5) {
+        worldPos.z = 0.004;
+    }
+
+    // Smooth horizon fade in 3D globe mode eliminates binary limb pop-in/out flicker
+    if (u.projectionParams.w < 0.99) {
+        float wLen = length(worldPos);
+        float3 worldDir = wLen > 1e-4 ? (worldPos / wLen) : float3(0.0, 0.0, 1.0);
+        float3 eyeDir = normalize(u.cameraPos.xyz);
+        float ndv = dot(worldDir, eyeDir);
+        float horizonFade = smoothstep(0.05, 0.20, ndv);
+        alpha *= mix(horizonFade, 1.0, u.projectionParams.w);
+    }
+
+    // Hide pins falling inside the animated interior cutaway octant
+    if (u.cutawayParams.x > 0.005 && u.projectionParams.w < 0.05) {
+        float3 localDir = normalize(latLonToSphere(latDeg, lonDeg));
+        float cutAngle = u.cutawayParams.x * (PI * 0.5);
+        if (localDir.y > 0.0 && localDir.z > -0.001 && localDir.x > -0.001) {
+            float phi = atan2(max(0.0, localDir.x), max(0.0, localDir.z));
+            if (phi < cutAngle) alpha = 0.0;
+        }
+    }
+    if (alpha <= 0.004) return degeneratePinOut();
+
+    float4 clip = u.viewProj * float4(worldPos, 1.0);
+    if (clip.w <= 0.05) return degeneratePinOut();
+    float3 ndc = clip.xyz / clip.w;
+    if (abs(ndc.x) > 1.15 || abs(ndc.y) > 1.15 || ndc.z < 0.0 || ndc.z > 1.0) {
+        return degeneratePinOut();
+    }
+
+    constexpr float2 quadCorners[6] = {
+        float2(-0.5, -0.5), float2( 0.5, -0.5), float2(-0.5,  0.5),
+        float2( 0.5, -0.5), float2( 0.5,  0.5), float2(-0.5,  0.5)
+    };
+    float2 corner = quadCorners[vid];
+    float2 vp = max(pinViewport.xy, float2(1.0));
+    float backing = max(pinViewport.z, 1.0);
+    float2 sizePx = inst.sizeAnchor.xy * (backing * scaleMul);
+    float2 anchorPx = inst.sizeAnchor.zw * (backing * scaleMul);
+    float2 localPx = corner * sizePx;
+    float2 ndcOffset = (localPx + anchorPx) / (0.5 * vp);
+
+    bool isDot = (inst.uvRect.z <= inst.uvRect.x);
+    float padPx = pinViewport.w * (backing * scaleMul);
+    SurfacePinOut out;
+    out.position = float4(clip.xy + ndcOffset * clip.w, clip.z, clip.w);
+    out.uv = isDot
+        ? float2(0.0)
+        : float2(corner.x < 0.0 ? inst.uvRect.x : inst.uvRect.z,
+                 corner.y > 0.0 ? inst.uvRect.y : inst.uvRect.w);
+    out.localPx = localPx;
+    out.halfPillPx = max(float2(1.0), 0.5 * sizePx - float2(padPx));
+    out.meta = float4(alpha, inst.tintHighlight.w, isDot ? 1.0 : 0.0, isDot ? (inst.uvRect.w * backing * scaleMul) : 0.0);
+    out.tint = inst.tintHighlight.rgb;
+    return out;
+}
+
+fragment float4 surfacePinFragment(
+    SurfacePinOut in [[stage_in]],
+    texture2d<float> pinAtlas [[texture(0)]],
+    constant float4& pinViewport [[buffer(2)]]
+) {
+    float alpha = in.meta.x;
+    float highlight = in.meta.y;
+    bool isDot = (in.meta.z > 0.5);
+
+    if (isDot) {
+        float r = in.meta.w;
+        float d = length(in.localPx) - r;
+        float cov = 1.0 - smoothstep(-0.65, 0.65, d);
+        float3 col = in.tint;
+        if (highlight > 0.005) {
+            float backing = max(pinViewport.z, 1.0);
+            float ring = smoothstep(1.05 * backing, 0.20 * backing, abs(d - 1.3 * backing)) * highlight;
+            col = mix(col, float3(1.0), 0.30 * highlight);
+            float a = clamp(max(cov * 0.88, ring * 0.90), 0.0, 1.0) * alpha;
+            return float4(col * a, a);
+        }
+        float a = cov * 0.86 * alpha;
+        return float4(col * a, a);
+    }
+
+    constexpr sampler pinSampler(address::clamp_to_edge, filter::linear, mip_filter::linear);
+    float4 c = pinAtlas.sample(pinSampler, in.uv);
+    if (highlight > 0.005) {
+        // Crisp analytical capsule rim on hovered/selected pills (zero subpixel shimmer)
+        float backing = max(pinViewport.z, 1.0);
+        float r = min(in.halfPillPx.x, in.halfPillPx.y);
+        float2 q = abs(in.localPx) - float2(max(0.0, in.halfPillPx.x - r), max(0.0, in.halfPillPx.y - r));
+        float sd = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+        float ring = smoothstep(0.95 * backing, 0.20 * backing, abs(sd));
+        float3 lift = mix(in.tint, float3(1.0), 0.35);
+        c.rgb += lift * (c.a * 0.10 * highlight);
+        float ringA = ring * 0.88 * highlight;
+        float3 ringRGB = lift * ringA;
+        c = float4(ringRGB + c.rgb * (1.0 - ringA), ringA + c.a * (1.0 - ringA));
+    }
+    return c * alpha;
 }

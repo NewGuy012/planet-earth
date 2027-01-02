@@ -11,6 +11,7 @@ struct InspectorCardView: View {
     private static let maxWidthCap: CGFloat = 620
     private static let minHeight: CGFloat = 180
 
+    @Environment(\.uiFontScale) private var fontScale
     @Bindable var vm: AtlasViewModel
     let target: SelectionTarget
     let containerSize: CGSize
@@ -18,24 +19,29 @@ struct InspectorCardView: View {
     let coordinateSpace: String
     let onBringToFront: () -> Void
 
+    private enum ResizeCorner { case bottomLeading, bottomTrailing }
+
     @State private var storedOffset: CGSize = .zero
     @GestureState private var liveTranslation: CGSize? = nil
     @State private var cardSize: CGSize = .zero
     @State private var customWidth: CGFloat? = nil
     @State private var customHeight: CGFloat? = nil
-    @State private var resizeStart: (size: CGSize, offset: CGSize)? = nil
-    @State private var isResizeHovering = false
+    @State private var resizeStart: (corner: ResizeCorner, size: CGSize, offset: CGSize)? = nil
+    @State private var hoveredResizeCorner: ResizeCorner? = nil
     @State private var isPinHovering = false
     @State private var hoveredInteriorLayerIndex: Int? = nil
     @State private var isSurfaceExpanded = true
     @State private var isInteriorExpanded = false
 
     private var isDragging: Bool { liveTranslation != nil }
-    private var isResizing: Bool { resizeStart != nil }
+
+    private var effectiveDefaultWidth: CGFloat {
+        Self.defaultWidth * (1.0 + (max(1.0, fontScale) - 1.0) * 0.6)
+    }
 
     private var maxWidthLimit: CGFloat {
         guard containerSize.width > 0 else { return Self.maxWidthCap }
-        return min(Self.maxWidthCap, max(Self.defaultWidth, containerSize.width - Self.edgeMargin * 2))
+        return min(Self.maxWidthCap, max(Self.minWidth, containerSize.width - Self.edgeMargin * 2))
     }
 
     private var maxHeightLimit: CGFloat {
@@ -45,7 +51,7 @@ struct InspectorCardView: View {
     }
 
     private var effectiveWidth: CGFloat {
-        min(max(customWidth ?? Self.defaultWidth, Self.minWidth), maxWidthLimit)
+        min(max(customWidth ?? effectiveDefaultWidth, Self.minWidth), maxWidthLimit)
     }
 
     private var effectiveHeight: CGFloat? {
@@ -78,8 +84,11 @@ struct InspectorCardView: View {
                     }
                     .pointerStyle(isDragging ? .grabActive : nil)
                     .gesture(dragGesture)
+                    .overlay(alignment: .bottomLeading) {
+                        resizeHandle(for: .bottomLeading)
+                    }
                     .overlay(alignment: .bottomTrailing) {
-                        resizeHandle
+                        resizeHandle(for: .bottomTrailing)
                     }
                     .offset(effectiveOffset)
                     .padding(.trailing, Self.trailingInset)
@@ -219,37 +228,54 @@ struct InspectorCardView: View {
         }
     }
 
-    private var resizeHandle: some View {
-        Path { path in
-            path.move(to: CGPoint(x: 9, y: 1))
-            path.addLine(to: CGPoint(x: 1, y: 9))
-            path.move(to: CGPoint(x: 10, y: 5))
-            path.addLine(to: CGPoint(x: 5, y: 10))
+    private func resizeHandle(for corner: ResizeCorner) -> some View {
+        let isLeading = corner == .bottomLeading
+        let isActive = resizeStart?.corner == corner
+        let isHovering = hoveredResizeCorner == corner
+
+        return Path { path in
+            if isLeading {
+                path.move(to: CGPoint(x: 2, y: 1))
+                path.addLine(to: CGPoint(x: 10, y: 9))
+                path.move(to: CGPoint(x: 1, y: 5))
+                path.addLine(to: CGPoint(x: 6, y: 10))
+            } else {
+                path.move(to: CGPoint(x: 9, y: 1))
+                path.addLine(to: CGPoint(x: 1, y: 9))
+                path.move(to: CGPoint(x: 10, y: 5))
+                path.addLine(to: CGPoint(x: 5, y: 10))
+            }
         }
         .stroke(
-            Color.white.opacity(isResizing ? 0.90 : (isResizeHovering ? 0.68 : 0.32)),
+            Color.white.opacity(isActive ? 0.90 : (isHovering ? 0.68 : 0.32)),
             style: StrokeStyle(lineWidth: 1.4, lineCap: .round)
         )
         .frame(width: 11, height: 11)
-        .padding(.trailing, 7)
+        .padding(isLeading ? .leading : .trailing, 7)
         .padding(.bottom, 7)
-        .frame(width: 24, height: 24, alignment: .bottomTrailing)
+        .frame(width: 24, height: 24, alignment: isLeading ? .bottomLeading : .bottomTrailing)
         .contentShape(Rectangle())
-        .onHover { isResizeHovering = $0 }
-        .pointerStyle(.frameResize(position: .bottomTrailing))
+        .onHover { hovering in
+            if hovering {
+                hoveredResizeCorner = corner
+            } else if hoveredResizeCorner == corner {
+                hoveredResizeCorner = nil
+            }
+        }
+        .pointerStyle(.frameResize(position: isLeading ? .bottomLeading : .bottomTrailing))
         .onTapGesture(count: 2, perform: resetSize)
-        .highPriorityGesture(resizeGesture)
+        .highPriorityGesture(resizeGesture(for: corner))
         .help("Drag to resize · Double-click to reset size")
         .accessibilityLabel("Resize inspector")
         .accessibilityHint("Drag to resize panel, or double-click to reset size")
     }
 
-    private var resizeGesture: some Gesture {
+    private func resizeGesture(for corner: ResizeCorner) -> some Gesture {
         DragGesture(minimumDistance: 3, coordinateSpace: .named(coordinateSpace))
             .onChanged { value in
                 if resizeStart == nil {
                     onBringToFront()
-                    resizeStart = (size: cardSize, offset: storedOffset)
+                    resizeStart = (corner: corner, size: cardSize, offset: storedOffset)
                 }
                 guard let start = resizeStart else { return }
 
@@ -258,7 +284,8 @@ struct InspectorCardView: View {
 
                 let nextWidth: CGFloat
                 if widthMoved {
-                    nextWidth = min(max(start.size.width + value.translation.width, Self.minWidth), maxWidthLimit)
+                    let deltaW = corner == .bottomLeading ? -value.translation.width : value.translation.width
+                    nextWidth = min(max(start.size.width + deltaW, Self.minWidth), maxWidthLimit)
                     customWidth = nextWidth
                 } else {
                     nextWidth = start.size.width
@@ -270,12 +297,14 @@ struct InspectorCardView: View {
                     customHeight = min(max(start.size.height + value.translation.height, Self.minHeight), maxH)
                 }
 
-                // Shift X with applied width growth so the left edge stays anchored until hitting the right margin.
+                // Bottom-trailing shifts X with width so the left edge stays anchored; bottom-leading keeps the right edge anchored (clamped to window margins).
                 if widthMoved {
-                    let appliedDX = nextWidth - start.size.width
                     let maxX = Self.trailingInset - Self.edgeMargin
                     let minX = min(maxX, -(containerSize.width - Self.trailingInset - Self.edgeMargin - nextWidth))
-                    storedOffset.width = min(max(start.offset.width + appliedDX, minX), maxX)
+                    let targetOffsetX = corner == .bottomLeading
+                        ? start.offset.width
+                        : start.offset.width + (nextWidth - start.size.width)
+                    storedOffset.width = min(max(targetOffsetX, minX), maxX)
                 }
             }
             .onEnded { _ in
@@ -316,7 +345,7 @@ struct InspectorCardView: View {
     private func countryContent(_ c: Country) -> some View {
         HStack(spacing: 8) {
             Label(c.currentLocalTimeString(), systemImage: "clock")
-                .font(.system(size: 11, weight: .medium, design: .monospaced))
+                .scaledFont(size: 11, weight: .medium, design: .monospaced)
                 .foregroundStyle(.cyan.opacity(0.95))
             Spacer()
             if let cw = vm.selectedCapitalWeather {
@@ -328,10 +357,10 @@ struct InspectorCardView: View {
                     Text("\(Int(cw.windSpeedKmh.rounded())) km/h")
                         .foregroundStyle(.secondary)
                 }
-                .font(.system(size: 11))
+                .scaledFont(size: 11)
             } else {
                 Text(c.capital)
-                    .font(.system(size: 11))
+                    .scaledFont(size: 11)
                     .foregroundStyle(.secondary)
             }
         }
@@ -348,12 +377,12 @@ struct InspectorCardView: View {
 
         if !c.languages.isEmpty {
             Text("Languages: \(c.languages.prefix(3).joined(separator: ", "))")
-                .font(.system(size: 11))
+                .scaledFont(size: 11)
                 .foregroundStyle(.secondary)
         }
 
         Text(c.summary)
-            .font(.system(size: 12))
+            .scaledFont(size: 12)
             .foregroundStyle(.white.opacity(0.86))
             .fixedSize(horizontal: false, vertical: true)
 
@@ -362,7 +391,7 @@ struct InspectorCardView: View {
                 vm.startMeasureFrom(point: GeoPoint(lat: c.capitalLat, lon: c.capitalLon))
             } label: {
                 Label("Measure", systemImage: "ruler")
-                    .font(.system(size: 11, weight: .semibold))
+                    .scaledFont(size: 11, weight: .semibold)
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.bordered)
@@ -373,7 +402,7 @@ struct InspectorCardView: View {
                     vm.startQuiz(region: region, mode: .locateOnGlobe)
                 } label: {
                     Label("Quiz \(region.rawValue)", systemImage: "scope")
-                        .font(.system(size: 11, weight: .semibold))
+                        .scaledFont(size: 11, weight: .semibold)
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.bordered)
@@ -391,7 +420,7 @@ struct InspectorCardView: View {
                 vm.switchBody(b)
             } label: {
                 Label("Explore \(b.name)", systemImage: "scope")
-                    .font(.system(size: 11.5, weight: .semibold))
+                    .scaledFont(size: 11.5, weight: .semibold)
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
@@ -399,15 +428,29 @@ struct InspectorCardView: View {
             .controlSize(.small)
         } else if let parentID = b.parentID, b.kind == .moon {
             let parent = SolarSystemCatalog.body(id: parentID)
-            Button {
-                vm.switchBody(parent)
-            } label: {
-                Label("Back to \(parent.name)", systemImage: "arrow.uturn.backward")
-                    .font(.system(size: 11, weight: .medium))
+            HStack(spacing: 6) {
+                Button {
+                    vm.switchBody(parent)
+                } label: {
+                    Label("Back to \(parent.name)", systemImage: "arrow.uturn.backward")
+                        .scaledFont(size: 11, weight: .medium)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .tint(.cyan)
+
+                if vm.projection == .globe3D {
+                    Button {
+                        vm.frameParentBody()
+                    } label: {
+                        Label(b.id == "moon" ? "Earthrise" : "View \(parent.name)", systemImage: "eye")
+                            .scaledFont(size: 11, weight: .medium)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .tint(.white)
+                }
             }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
-            .tint(.cyan)
         }
 
         LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
@@ -420,11 +463,11 @@ struct InspectorCardView: View {
         }
 
         Text(b.atmosphereSummary)
-            .font(.system(size: 11, weight: .medium))
+            .scaledFont(size: 11, weight: .medium)
             .foregroundStyle(.cyan.opacity(0.9))
 
         Text(b.overview)
-            .font(.system(size: 12))
+            .scaledFont(size: 12)
             .foregroundStyle(.white.opacity(0.86))
             .fixedSize(horizontal: false, vertical: true)
 
@@ -432,15 +475,15 @@ struct InspectorCardView: View {
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 5) {
                     Image(systemName: "info.circle.fill")
-                        .font(.system(size: 9.5))
+                        .scaledFont(size: 9.5)
                         .foregroundStyle(.orange)
                     Text("WHY A DWARF PLANET? (IAU 2006)")
-                        .font(.system(size: 9, weight: .bold, design: .rounded))
+                        .scaledFont(size: 9, weight: .bold, design: .rounded)
                         .tracking(0.6)
                         .foregroundStyle(.orange.opacity(0.95))
                 }
                 Text(note)
-                    .font(.system(size: 11))
+                    .scaledFont(size: 11)
                     .foregroundStyle(.white.opacity(0.86))
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -458,15 +501,15 @@ struct InspectorCardView: View {
             } label: {
                 HStack(spacing: 5) {
                     Image(systemName: b.isEarth ? "sun.max.fill" : "figure.stand")
-                        .font(.system(size: 9.5, weight: .semibold))
+                        .scaledFont(size: 9.5, weight: .semibold)
                         .foregroundStyle(.cyan)
                     Text("ON THE SURFACE")
-                        .font(.system(size: 9, weight: .bold, design: .rounded))
+                        .scaledFont(size: 9, weight: .bold, design: .rounded)
                         .tracking(0.7)
                         .foregroundStyle(.cyan.opacity(0.92))
                     Spacer()
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 9, weight: .semibold))
+                        .scaledFont(size: 9, weight: .semibold)
                         .foregroundStyle(.cyan.opacity(0.7))
                         .rotationEffect(.degrees(isSurfaceExpanded ? 90 : 0))
                 }
@@ -481,7 +524,7 @@ struct InspectorCardView: View {
                 }
 
                 Text(b.surfaceExperience.summary)
-                    .font(.system(size: 11.5))
+                    .scaledFont(size: 11.5)
                     .foregroundStyle(.white.opacity(0.88))
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -502,7 +545,7 @@ struct InspectorCardView: View {
         if !moons.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
                 Text(b.kind == .dwarfPlanet ? "BINARY COMPANION" : "ORBITING MOONS & SATELLITES")
-                    .font(.system(size: 9, weight: .semibold, design: .rounded))
+                    .scaledFont(size: 9, weight: .semibold, design: .rounded)
                     .tracking(0.6)
                     .foregroundStyle(.secondary)
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 5) {
@@ -515,7 +558,7 @@ struct InspectorCardView: View {
                                     .fill(Color(rgb: moon.accentTint))
                                     .frame(width: 6, height: 6)
                                 Text(moon.name)
-                                    .font(.system(size: 11, weight: .medium))
+                                    .scaledFont(size: 11, weight: .medium)
                                 Spacer()
                             }
                             .padding(.horizontal, 8)
@@ -536,7 +579,7 @@ struct InspectorCardView: View {
         if !bodyMissions.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
                 Text("ACTIVE & HISTORIC MISSIONS")
-                    .font(.system(size: 9, weight: .semibold, design: .rounded))
+                    .scaledFont(size: 9, weight: .semibold, design: .rounded)
                     .tracking(0.6)
                     .foregroundStyle(.secondary)
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 5) {
@@ -546,10 +589,10 @@ struct InspectorCardView: View {
                         } label: {
                             HStack(spacing: 5) {
                                 Image(systemName: m.surfaceCoord != nil ? "figure.walk" : "antenna.radiowaves.left.and.right")
-                                    .font(.system(size: 9.5))
+                                    .scaledFont(size: 9.5)
                                     .foregroundStyle(.cyan)
                                 Text(m.shortLabel)
-                                    .font(.system(size: 10.5, weight: .medium))
+                                    .scaledFont(size: 10.5, weight: .medium)
                                     .lineLimit(1)
                                 Spacer()
                             }
@@ -568,7 +611,7 @@ struct InspectorCardView: View {
                 vm.openSpaceX(missionID: "starship-mars")
             } label: {
                 Label("SpaceX Mars Landing Plan", systemImage: "paperplane.fill")
-                    .font(.system(size: 11, weight: .semibold))
+                    .scaledFont(size: 11, weight: .semibold)
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
@@ -595,12 +638,13 @@ struct InspectorCardView: View {
         }
 
         Text(lm.summary)
-            .font(.system(size: 12))
+            .scaledFont(size: 12)
             .foregroundStyle(.white.opacity(0.86))
             .fixedSize(horizontal: false, vertical: true)
 
         Text("“\(lm.highlightFact)”")
-            .font(.system(size: 11).italic())
+            .scaledFont(size: 11)
+            .italic()
             .foregroundStyle(.yellow.opacity(0.9))
 
         HStack {
@@ -612,6 +656,7 @@ struct InspectorCardView: View {
                 HStack(spacing: 4) { Text("Next"); Image(systemName: "chevron.right") }
             }
         }
+        .scaledFont(size: 11)
         .buttonStyle(.bordered)
         .controlSize(.small)
     }
@@ -634,10 +679,10 @@ struct InspectorCardView: View {
                 } label: {
                     HStack(spacing: 5) {
                         Image(systemName: "circle.dashed.inset.filled")
-                            .font(.system(size: 9.5, weight: .semibold))
+                            .scaledFont(size: 9.5, weight: .semibold)
                             .foregroundStyle(.orange)
                         Text("PLANETARY INTERIOR")
-                            .font(.system(size: 9, weight: .bold, design: .rounded))
+                            .scaledFont(size: 9, weight: .bold, design: .rounded)
                             .tracking(0.7)
                             .foregroundStyle(.orange.opacity(0.92))
                         Spacer()
@@ -652,7 +697,7 @@ struct InspectorCardView: View {
                         vm.highlightedInteriorLayerIndex = nil
                     }
                     .buttonStyle(.plain)
-                    .font(.system(size: 9, weight: .semibold))
+                    .scaledFont(size: 9, weight: .semibold)
                     .foregroundStyle(.cyan)
                 }
 
@@ -666,7 +711,7 @@ struct InspectorCardView: View {
                     }
                 } label: {
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 9, weight: .semibold))
+                        .scaledFont(size: 9, weight: .semibold)
                         .foregroundStyle(.orange.opacity(0.7))
                         .rotationEffect(.degrees(isInteriorExpanded ? 90 : 0))
                         .contentShape(Rectangle())
@@ -705,10 +750,10 @@ struct InspectorCardView: View {
                         .fill(Color(rgb: layer.color))
                         .frame(width: 10, height: 10)
                     Text(layer.name)
-                        .font(.system(size: 11, weight: .semibold))
+                        .scaledFont(size: 11, weight: .semibold)
                     Spacer()
                     Text(layer.tempLabel)
-                        .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                        .scaledFont(size: 9.5, weight: .medium, design: .monospaced)
                         .foregroundStyle(.cyan.opacity(0.9))
                 }
                 HStack(spacing: 5) {
@@ -719,10 +764,10 @@ struct InspectorCardView: View {
                     Text(layer.depthLabel)
                         .foregroundStyle(.secondary)
                 }
-                .font(.system(size: 9.5))
+                .scaledFont(size: 9.5)
                 if isPinned {
                     Text(layer.composition)
-                        .font(.system(size: 10.5))
+                        .scaledFont(size: 10.5)
                         .foregroundStyle(.white.opacity(0.9))
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.top, 2)
@@ -759,7 +804,7 @@ struct InspectorCardView: View {
                 vm.selectHalleyComet()
             } label: {
                 Label("Inspect \(HalleyCometInfo.name)", systemImage: "sparkle")
-                    .font(.system(size: 11, weight: .semibold))
+                    .scaledFont(size: 11, weight: .semibold)
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
@@ -770,7 +815,7 @@ struct InspectorCardView: View {
                 vm.switchBody(SolarSystemCatalog.body(id: m.bodyID))
             } label: {
                 Label("Explore \(hostName)", systemImage: "scope")
-                    .font(.system(size: 11, weight: .semibold))
+                    .scaledFont(size: 11, weight: .semibold)
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.bordered)
@@ -786,13 +831,13 @@ struct InspectorCardView: View {
         }
 
         Text(m.summary)
-            .font(.system(size: 12))
+            .scaledFont(size: 12)
             .foregroundStyle(.white.opacity(0.86))
             .fixedSize(horizontal: false, vertical: true)
 
         VStack(alignment: .leading, spacing: 6) {
             Text("INSTRUMENTS & PAYLOADS")
-                .font(.system(size: 9, weight: .semibold, design: .rounded))
+                .scaledFont(size: 9, weight: .semibold, design: .rounded)
                 .tracking(0.6)
                 .foregroundStyle(.secondary)
 
@@ -804,7 +849,7 @@ struct InspectorCardView: View {
                             vm.selectedInstrumentID = inst.id
                         } label: {
                             Text(inst.name)
-                                .font(.system(size: 10.5, weight: isSel ? .semibold : .medium))
+                                .scaledFont(size: 10.5, weight: isSel ? .semibold : .medium)
                                 .padding(.horizontal, 9)
                                 .padding(.vertical, 4)
                                 .background(isSel ? Color.yellow.opacity(0.24) : Color.white.opacity(0.08), in: Capsule())
@@ -819,17 +864,18 @@ struct InspectorCardView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
                         Text(inst.name)
-                            .font(.system(size: 11.5, weight: .semibold))
+                            .scaledFont(size: 11.5, weight: .semibold)
                             .foregroundStyle(.yellow)
                         Spacer()
                         pill(inst.category, color: .yellow)
                     }
                     Text(inst.role)
-                        .font(.system(size: 11))
+                        .scaledFont(size: 11)
                         .foregroundStyle(.white.opacity(0.86))
                         .fixedSize(horizontal: false, vertical: true)
                     Text("“\(inst.discovery)”")
-                        .font(.system(size: 10.5).italic())
+                        .scaledFont(size: 10.5)
+                        .italic()
                         .foregroundStyle(.cyan.opacity(0.9))
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -849,6 +895,7 @@ struct InspectorCardView: View {
                 HStack(spacing: 4) { Text("Next"); Image(systemName: "chevron.right") }
             }
         }
+        .scaledFont(size: 11)
         .buttonStyle(.bordered)
         .controlSize(.small)
     }
@@ -859,13 +906,13 @@ struct InspectorCardView: View {
     private func solarZoneContent(_ zone: SolarSystemZone) -> some View {
         StatTile(label: "Distance from Sun", value: zone.distanceLabel)
         Text(zone.summary)
-            .font(.system(size: 12))
+            .scaledFont(size: 12)
             .foregroundStyle(.white.opacity(0.88))
             .fixedSize(horizontal: false, vertical: true)
 
         VStack(alignment: .leading, spacing: 6) {
             Text("KEY ASTROPHYSICS")
-                .font(.system(size: 9, weight: .bold, design: .rounded))
+                .scaledFont(size: 9, weight: .bold, design: .rounded)
                 .tracking(0.6)
                 .foregroundStyle(Color(rgb: zone.accentColor))
             ForEach(zone.keyFacts, id: \.self) { fact in
@@ -875,7 +922,7 @@ struct InspectorCardView: View {
                         .frame(width: 5, height: 5)
                         .padding(.top, 5)
                     Text(fact)
-                        .font(.system(size: 11))
+                        .scaledFont(size: 11)
                         .foregroundStyle(.white.opacity(0.84))
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -889,7 +936,7 @@ struct InspectorCardView: View {
                 vm.switchBody(SolarSystemCatalog.pluto)
             } label: {
                 Label("Visit Pluto", systemImage: "scope")
-                    .font(.system(size: 11, weight: .semibold))
+                    .scaledFont(size: 11, weight: .semibold)
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
@@ -906,7 +953,7 @@ struct InspectorCardView: View {
             vm.jumpHalleyToPerihelion()
         } label: {
             Label("Jump to Perihelion", systemImage: "flame.fill")
-                .font(.system(size: 11.5, weight: .semibold))
+                .scaledFont(size: 11.5, weight: .semibold)
                 .frame(maxWidth: .infinity)
         }
         .buttonStyle(.borderedProminent)
@@ -923,21 +970,21 @@ struct InspectorCardView: View {
         }
 
         Text(HalleyCometInfo.overview)
-            .font(.system(size: 12))
+            .scaledFont(size: 12)
             .foregroundStyle(.white.opacity(0.86))
             .fixedSize(horizontal: false, vertical: true)
 
         VStack(alignment: .leading, spacing: 5) {
             Text("TWO TAILS AWAY FROM THE SUN")
-                .font(.system(size: 9, weight: .bold, design: .rounded))
+                .scaledFont(size: 9, weight: .bold, design: .rounded)
                 .tracking(0.6)
                 .foregroundStyle(.cyan)
             Text(HalleyCometInfo.tailPhysics)
-                .font(.system(size: 11))
+                .scaledFont(size: 11)
                 .foregroundStyle(.white.opacity(0.86))
                 .fixedSize(horizontal: false, vertical: true)
             Text("Earth meteor showers: \(HalleyCometInfo.meteorShowers)")
-                .font(.system(size: 10.5))
+                .scaledFont(size: 10.5)
                 .foregroundStyle(.yellow.opacity(0.92))
         }
         .padding(10)
@@ -951,10 +998,10 @@ struct InspectorCardView: View {
                     Image(systemName: "antenna.radiowaves.left.and.right")
                         .foregroundStyle(.cyan)
                     Text("Inspect ESA Giotto Probe (1986 Flyby)")
-                        .font(.system(size: 11, weight: .semibold))
+                        .scaledFont(size: 11, weight: .semibold)
                     Spacer()
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 9.5))
+                        .scaledFont(size: 9.5)
                         .foregroundStyle(.secondary)
                 }
                 .padding(.horizontal, 10)
@@ -975,7 +1022,7 @@ struct InspectorCardView: View {
             StatTile(label: "Best Season", value: con.season)
         }
         Text(con.mythology)
-            .font(.system(size: 12))
+            .scaledFont(size: 12)
             .foregroundStyle(.white.opacity(0.86))
             .fixedSize(horizontal: false, vertical: true)
     }
@@ -997,7 +1044,7 @@ struct InspectorCardView: View {
                     // Illustrated figure outline & subtle translucent fill
                     if let strokes = ConstellationArtwork.strokes(for: constellation.id) {
                         for stroke in strokes {
-                            let sampled = ConstellationArtwork.sampledPoints(for: stroke, subdivisions: 4)
+                            let sampled = ConstellationArtwork.sampledPoints(for: stroke)
                             guard sampled.count >= 2 else { continue }
                             var path = Path()
                             path.move(to: toPt(sampled[0]))
@@ -1056,7 +1103,7 @@ struct InspectorCardView: View {
                 )
 
                 Text(hasArtwork ? "OUTLINE + STARS" : "STAR PATTERN")
-                    .font(.system(size: 8.5, weight: .bold, design: .rounded))
+                    .scaledFont(size: 8.5, weight: .bold, design: .rounded)
                     .tracking(0.7)
                     .foregroundStyle(.cyan.opacity(0.80))
                     .padding(.horizontal, 6)
@@ -1073,14 +1120,14 @@ struct InspectorCardView: View {
         HStack(alignment: .top, spacing: 6) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(badge.uppercased())
-                    .font(.system(size: 9, weight: .bold, design: .rounded))
+                    .scaledFont(size: 9, weight: .bold, design: .rounded)
                     .tracking(0.9)
                     .foregroundStyle(.cyan.opacity(0.92))
                 Text(title)
-                    .font(.system(size: 19, weight: .semibold, design: .rounded))
+                    .scaledFont(size: 19, weight: .semibold, design: .rounded)
                     .fixedSize(horizontal: false, vertical: true)
                 Text(subtitle)
-                    .font(.system(size: 11))
+                    .scaledFont(size: 11)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
             }
@@ -1092,7 +1139,7 @@ struct InspectorCardView: View {
                 if isDisplaced {
                     Button(action: resetPosition) {
                         Image(systemName: "pin.circle.fill")
-                            .font(.system(size: 18))
+                            .scaledFont(size: 18)
                             .foregroundStyle(.cyan.opacity(isPinHovering ? 1.0 : 0.78))
                     }
                     .buttonStyle(.plain)
@@ -1106,7 +1153,7 @@ struct InspectorCardView: View {
                     vm.clearSelection()
                 } label: {
                     Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 18))
+                        .scaledFont(size: 18)
                         .foregroundStyle(.white.opacity(0.45))
                 }
                 .buttonStyle(.plain)
@@ -1118,7 +1165,7 @@ struct InspectorCardView: View {
 
     private func pill(_ text: String, color: Color) -> some View {
         Text(text)
-            .font(.system(size: 10, weight: .semibold))
+            .scaledFont(size: 10, weight: .semibold)
             .foregroundStyle(color)
             .lineLimit(1)
             .minimumScaleFactor(0.82)

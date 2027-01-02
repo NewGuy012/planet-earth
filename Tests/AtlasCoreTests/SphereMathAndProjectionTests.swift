@@ -216,6 +216,19 @@ struct SphereMathAndProjectionTests {
         let earthSign = simd_cross(eP, eV).y
         #expect(earthSign * simd_cross(pP, pV).y > 0)
         #expect(earthSign * simd_cross(hP, hV).y < 0)
+
+        // Eccentric-anomaly orbit sampling keeps max turn angle smooth around perihelion (no polygonal kink)
+        let hPts = SphereMath.eccentricOrbitPoints(halley, steps: 360)
+        #expect(hPts.count == 361)
+        #expect(simd_distance(hPts.first!, hPts.last!) < 1e-4)
+        var maxTurnDeg: Double = 0
+        for i in 1..<(hPts.count - 1) {
+            let d0 = simd_normalize(hPts[i] - hPts[i - 1])
+            let d1 = simd_normalize(hPts[i + 1] - hPts[i])
+            let turn = acos(max(-1.0, min(1.0, Double(simd_dot(d0, d1))))) * SphereMath.radToDeg
+            maxTurnDeg = max(maxTurnDeg, turn)
+        }
+        #expect(maxTurnDeg < 2.5)
     }
 
     @Test("Mars Hohmann transfer snaps to 44.3° phase angle and spans Earth to Mars radii")
@@ -304,6 +317,22 @@ struct SphereMathAndProjectionTests {
         let moonInnerEdge = simd_length(solarMoon) - SphereMath.eclipseMoonVisualRadius
         let venusOuterEdge = venusSpec.orbitRadius + venusSpec.visualRadius
         #expect(moonInnerEdge > venusOuterEdge)
+
+        // Earth single-body Solar & Lunar Eclipse Moon geometry and non-finite phase guard
+        let sunDir = simd_normalize(SIMD3<Float>(0.5, 0.25, 0.83))
+        let earthSolarPeak = SphereMath.earthViewEclipseMoonPosition(solarDir: sunDir, preset: .solarEclipse, phase: 0.0)
+        let earthLunarPeak = SphereMath.earthViewEclipseMoonPosition(solarDir: sunDir, preset: .lunarEclipse, phase: 0.0)
+        let earthLunarEdge = SphereMath.earthViewEclipseMoonPosition(solarDir: sunDir, preset: .lunarEclipse, phase: 1.0)
+        let earthLunarNaN = SphereMath.earthViewEclipseMoonPosition(solarDir: sunDir, preset: .lunarEclipse, phase: .nan)
+
+        #expect(simd_dot(simd_normalize(earthSolarPeak), sunDir) > 0.999)
+        #expect(simd_dot(simd_normalize(earthLunarPeak), -sunDir) > 0.999)
+        #expect(abs(simd_length(earthSolarPeak) - SphereMath.earthSolarEclipseMoonOrbitRadius) < 1e-4)
+        #expect(abs(simd_length(earthLunarPeak) - SphereMath.earthLunarEclipseMoonOrbitRadius) < 1e-4)
+        // At phase = +1.0, Moon clears Earth's umbra cylinder completely
+        let edgePerp = simd_length(earthLunarEdge - (-sunDir) * simd_dot(earthLunarEdge, -sunDir))
+        #expect(edgePerp > SphereMath.earthLunarEclipseUmbraRadius + 0.30)
+        #expect(simd_distance(earthLunarNaN, earthLunarPeak) < 1e-4)
     }
 
     @Test("True Size Lineup preserves exact 1:1 diameter ratios, ring clearance, and ordered focus distances")
@@ -341,5 +370,61 @@ struct SphereMathAndProjectionTests {
         let fRocky = SphereMath.sizeLineupCameraFrame(entries: entries, focus: .rockyWorlds)
         #expect(fRocky.distance > 0 && fRocky.distance < fPlanets.distance && fPlanets.distance < fSun.distance)
         #expect(SizeLineupEntry.comparisonSubtitle(for: SolarSystemCatalog.body(id: "jupiter")).contains("11.0×"))
+    }
+
+    @Test("UIFontScale clamps bounds, sanitizes non-finite values, and steps without floating-point drift")
+    func uiFontScaleBoundsAndStepping() {
+        #expect(UIFontScale.clamp(0.1) == UIFontScale.minScale)
+        #expect(UIFontScale.clamp(2.5) == UIFontScale.maxScale)
+        #expect(UIFontScale.clamp(.nan) == UIFontScale.defaultScale)
+        #expect(UIFontScale.clamp(.infinity) == UIFontScale.defaultScale)
+        #expect(UIFontScale.clamp(-.infinity) == UIFontScale.defaultScale)
+        #expect(UIFontScale.stepped(1.1, delta: .nan) == 1.1)
+
+        var scale = UIFontScale.defaultScale
+        for _ in 0..<10 { scale = UIFontScale.stepped(scale, delta: -UIFontScale.step) }
+        #expect(scale == UIFontScale.minScale)
+
+        for _ in 0..<10 { scale = UIFontScale.stepped(scale, delta: UIFontScale.step) }
+        #expect(scale == UIFontScale.maxScale)
+
+        // Step back down to exact 1.0 (0.8 -> 1.4 -> 1.0) with zero IEEE-754 drift
+        for _ in 0..<4 { scale = UIFontScale.stepped(scale, delta: -UIFontScale.step) }
+        #expect(scale == UIFontScale.defaultScale)
+    }
+
+    @Test("Moon parent-world layout clears camera orbit & starfield across all moons and syncs lunar synodic phase")
+    func moonParentWorldLayoutAndSynodicPhase() {
+        let moons = SolarSystemCatalog.allBodies.filter { $0.kind == .moon }
+        #expect(moons.count >= 14)
+
+        for moon in moons {
+            guard let parentID = moon.parentID, let parent = SolarSystemCatalog.byID[parentID] else {
+                Issue.record("Moon \(moon.id) missing parent body")
+                continue
+            }
+            let layout = SphereMath.parentWorldLayout(for: moon, parent: parent)
+            let outerFactor: Float = parent.hasRings ? parent.ringOuterRadius : 1.05
+            let outerExtent = layout.radius * outerFactor
+            // Parent must be larger than the unit moon, stay well outside max camera distance (6.2), and inside r=45 starfield
+            #expect(layout.radius > 1.0, "\(moon.id) parent radius must exceed unit moon")
+            #expect(layout.distance - outerExtent > 8.5, "\(moon.id) parent \(parent.id) too close to camera orbit")
+            #expect(layout.distance + outerExtent < 44.0, "\(moon.id) parent \(parent.id) exceeds starfield sphere")
+        }
+
+        // Tidally locked Earth sits directly over lunar near side (+Z) and rotates with bodySpinRad
+        let p0 = SphereMath.parentWorldPosition(distance: 13.8, bodySpinRad: 0)
+        #expect(simd_distance(p0, SIMD3<Float>(0, 0, 13.8)) < 1e-4)
+        let p90 = SphereMath.parentWorldPosition(distance: 13.8, bodySpinRad: .pi * 0.5)
+        #expect(simd_distance(p90, SIMD3<Float>(13.8, 0, 0)) < 1e-3)
+
+        // Moon synodic phase: J2000 New Moon lights Far Side (-Z); half synodic month later lights Near Side (+Z)
+        let moon = SolarSystemCatalog.body(id: "moon")
+        let newMoonDate = Date(timeIntervalSince1970: 947_182_440.0)
+        let fullMoonDate = newMoonDate.addingTimeInterval(29.530588853 * 0.5 * 86_400.0)
+        let sunNew = SphereMath.solarSubpointDirection(for: newMoonDate, axialTiltDeg: moon.axialTiltDeg, rotationPeriodHours: moon.rotationPeriodHours)
+        let sunFull = SphereMath.solarSubpointDirection(for: fullMoonDate, axialTiltDeg: moon.axialTiltDeg, rotationPeriodHours: moon.rotationPeriodHours)
+        #expect(sunNew.z < -0.95)
+        #expect(sunFull.z > 0.95)
     }
 }

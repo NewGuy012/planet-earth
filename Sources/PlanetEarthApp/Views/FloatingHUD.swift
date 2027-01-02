@@ -164,6 +164,7 @@ struct DraggableFloatingToolbar<Content: View>: View {
 struct TopFloatingCapsule: View {
     @Bindable var vm: AtlasViewModel
     @State private var showBodyPicker: Bool = false
+    @State private var isHoveringSearch: Bool = false
 
     var body: some View {
         HStack(spacing: 10) {
@@ -174,7 +175,7 @@ struct TopFloatingCapsule: View {
                 HStack(spacing: 6) {
                     if vm.isSolarSystemView {
                         Image(systemName: "sparkles")
-                            .font(.system(size: 10.5, weight: .semibold))
+                            .scaledFont(size: 10.5, weight: .semibold)
                             .foregroundStyle(.cyan)
                     } else {
                         Circle()
@@ -182,11 +183,11 @@ struct TopFloatingCapsule: View {
                             .frame(width: 8, height: 8)
                     }
                     Text(vm.isSolarSystemView ? "Solar System" : vm.activeBody.name)
-                        .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                        .scaledFont(size: 12.5, weight: .semibold, design: .rounded)
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
                     Image(systemName: "chevron.down")
-                        .font(.system(size: 9, weight: .semibold))
+                        .scaledFont(size: 9, weight: .semibold)
                         .foregroundStyle(.secondary)
                 }
                 .fixedSize()
@@ -236,13 +237,13 @@ struct TopFloatingCapsule: View {
                     } label: {
                         HStack(spacing: 5) {
                             Image(systemName: vm.projection == .globe3D ? "globe" : "map")
-                                .font(.system(size: 11))
+                                .scaledFont(size: 11)
                             Text(vm.projection.title)
-                                .font(.system(size: 12, weight: .medium))
+                                .scaledFont(size: 12, weight: .medium)
                                 .lineLimit(1)
                                 .fixedSize(horizontal: true, vertical: false)
                             Image(systemName: "chevron.down")
-                                .font(.system(size: 9, weight: .semibold))
+                                .scaledFont(size: 9, weight: .semibold)
                                 .foregroundStyle(.secondary)
                         }
                         .padding(.horizontal, 8)
@@ -256,31 +257,53 @@ struct TopFloatingCapsule: View {
 
             Divider().frame(height: 16).background(.white.opacity(0.2))
 
-            // Quick Search Trigger
+            // Quick Search Bar Trigger
             Button {
                 vm.showSearch = true
             } label: {
-                HStack(spacing: 5) {
+                HStack(spacing: 6) {
                     Image(systemName: "magnifyingglass")
-                        .font(.system(size: 11.5, weight: .medium))
-                    Text("⌘K")
-                        .font(.system(size: 10, weight: .semibold, design: .rounded))
-                        .foregroundStyle(.secondary)
+                        .scaledFont(size: 11, weight: .medium)
+                        .foregroundStyle(.white.opacity(isHoveringSearch ? 0.88 : 0.65))
+                    Text("Search…")
+                        .scaledFont(size: 11.5, weight: .regular)
+                        .foregroundStyle(.white.opacity(isHoveringSearch ? 0.72 : 0.48))
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
+                    Spacer(minLength: 16)
+                    Text("⌘K")
+                        .scaledFont(size: 9.5, weight: .semibold, design: .rounded)
+                        .foregroundStyle(.white.opacity(isHoveringSearch ? 0.75 : 0.55))
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1.5)
+                        .background(.white.opacity(0.08), in: Capsule())
                 }
-                .fixedSize()
-                .padding(.horizontal, 8)
+                .padding(.leading, 9)
+                .padding(.trailing, 5)
                 .padding(.vertical, 4)
-                .background(.white.opacity(0.06), in: Capsule())
+                .frame(width: 168)
+                .background(.white.opacity(isHoveringSearch ? 0.11 : 0.065), in: Capsule())
+                .overlay(
+                    Capsule()
+                        .strokeBorder(.white.opacity(isHoveringSearch ? 0.24 : 0.13), lineWidth: 0.6)
+                )
+                .contentShape(Capsule())
             }
             .buttonStyle(.plain)
+            .onHover { hovering in
+                withAnimation(.easeOut(duration: 0.15)) {
+                    isHoveringSearch = hovering
+                }
+            }
             .help("Search countries, planets, wonders, NASA missions & constellations (⌘K)")
+            .accessibilityLabel("Quick Search")
 
             // Compact Discovery Progress Chip
             if !vm.isSolarSystemView && vm.activeBody.isEarth && !isQuiz {
                 Text("\(vm.progress.discoveredCountryISOs.count)/195")
-                    .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                    .scaledFont(size: 10.5, weight: .semibold, design: .monospaced)
                     .foregroundStyle(.cyan.opacity(0.9))
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
@@ -297,9 +320,9 @@ struct TopFloatingCapsule: View {
         Button(action: action) {
             HStack(spacing: 4) {
                 Image(systemName: systemImage)
-                    .font(.system(size: 10.5))
+                    .scaledFont(size: 10.5)
                 Text(title)
-                    .font(.system(size: 11.5, weight: isActive ? .semibold : .medium))
+                    .scaledFont(size: 11.5, weight: isActive ? .semibold : .medium)
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
             }
@@ -316,12 +339,15 @@ struct TopFloatingCapsule: View {
 struct BottomLayerDock: View {
     private enum DockGroup: Equatable { case map, space, orrery }
 
+    @Environment(\.uiFontScale) private var fontScale
     @Bindable var vm: AtlasViewModel
     @State private var openGroup: DockGroup?
 
+    private var upScale: CGFloat { max(1.0, fontScale) }
+
     private var hasMapControls: Bool {
         let caps = vm.activeBody.capabilities
-        return caps.contains(.borders) || caps.contains(.terrain) || caps.contains(.weather)
+        return caps.contains(.borders) || caps.contains(.countries) || caps.contains(.terrain) || caps.contains(.weather)
             || caps.contains(.timeZones) || caps.contains(.landmarks)
     }
 
@@ -329,10 +355,16 @@ struct BottomLayerDock: View {
         !SpaceMissionCatalog.missions(for: vm.activeBody.id, includeSecondary: false).isEmpty
     }
 
+    private var activeParentBody: PlanetaryBody? {
+        guard vm.activeBody.kind == .moon, let parentID = vm.activeBody.parentID else { return nil }
+        return SolarSystemCatalog.byID[parentID]
+    }
+
     private var mapActiveCount: Int {
         let caps = vm.activeBody.capabilities
         return [
             caps.contains(.borders) && vm.overlays.borders,
+            caps.contains(.countries) && vm.overlays.countryMap,
             caps.contains(.terrain) && vm.overlays.terrain,
             caps.contains(.weather) && vm.overlays.weather,
             caps.contains(.timeZones) && vm.overlays.timeZones,
@@ -347,9 +379,12 @@ struct BottomLayerDock: View {
         return [
             vm.activeBody.capabilities.contains(.moons) && vm.overlays.moons,
             vm.activeBody.capabilities.contains(.moons) && vm.overlays.moons && vm.overlays.moonLabels,
+            activeParentBody != nil && vm.overlays.parentBody,
+            activeParentBody != nil && vm.overlays.parentBody && vm.overlays.moonLabels,
             hasLocalMissions && vm.overlays.missions,
             vm.overlays.constellations,
-            vm.overlays.interiorCutaway
+            vm.overlays.interiorCutaway,
+            vm.isEarthEclipseActive
         ].filter { $0 }.count
     }
 
@@ -447,7 +482,7 @@ struct BottomLayerDock: View {
                 vm.resetView()
             } label: {
                 Image(systemName: "pin")
-                    .font(.system(size: 11, weight: .medium))
+                    .scaledFont(size: 11, weight: .medium)
                     .padding(6)
                     .background(.white.opacity(0.06), in: Circle())
             }
@@ -492,7 +527,7 @@ struct BottomLayerDock: View {
                 content()
             }
             .padding(10)
-            .frame(width: 232)
+            .frame(width: 232 * upScale)
         }
     }
 
@@ -515,14 +550,14 @@ struct BottomLayerDock: View {
     private func dropdownLabel(title: String, icon: String, activeCount: Int, isOpen: Bool, isHighlighted: Bool) -> some View {
         HStack(spacing: 5) {
             Image(systemName: icon)
-                .font(.system(size: 10.5))
+                .scaledFont(size: 10.5)
             Text(title)
-                .font(.system(size: 11, weight: isHighlighted ? .semibold : .medium))
+                .scaledFont(size: 11, weight: isHighlighted ? .semibold : .medium)
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
             if activeCount > 0 {
                 Text("\(activeCount)")
-                    .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                    .scaledFont(size: 9.5, weight: .bold, design: .monospaced)
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
                     .padding(.horizontal, 4.5)
@@ -530,7 +565,7 @@ struct BottomLayerDock: View {
                     .background(Color.cyan.opacity(0.28), in: Capsule())
             }
             Image(systemName: "chevron.up")
-                .font(.system(size: 8.5, weight: .semibold))
+                .scaledFont(size: 8.5, weight: .semibold)
                 .foregroundStyle(isHighlighted ? Color.cyan.opacity(0.85) : .secondary)
                 .rotationEffect(.degrees(isOpen ? 180 : 0))
         }
@@ -548,6 +583,9 @@ struct BottomLayerDock: View {
         let caps = vm.activeBody.capabilities
         if caps.contains(.borders) {
             popoverToggleRow("Borders", icon: "map.circle", shortcut: "⌘1", isOn: vm.overlays.borders) { vm.toggleBorders() }
+        }
+        if caps.contains(.countries) {
+            popoverToggleRow("Country", icon: "map.fill", shortcut: nil, isOn: vm.overlays.countryMap) { vm.toggleCountryMap() }
         }
         if caps.contains(.terrain) {
             popoverToggleRow("Terrain", icon: "mountain.2", shortcut: "⌘2", isOn: vm.overlays.terrain) { vm.toggleTerrain() }
@@ -571,11 +609,37 @@ struct BottomLayerDock: View {
                 popoverToggleRow("Moon Labels", icon: "tag", shortcut: nil, isOn: vm.overlays.moonLabels) { vm.toggleMoonLabels() }
             }
         }
+        if let parent = activeParentBody {
+            popoverToggleRow(
+                parent.name,
+                icon: parent.isEarth ? "globe.americas" : "circle.circle",
+                shortcut: nil,
+                isOn: vm.overlays.parentBody
+            ) { vm.toggleParentBody() }
+            if vm.overlays.parentBody {
+                popoverToggleRow("\(parent.name) Label", icon: "tag", shortcut: nil, isOn: vm.overlays.moonLabels) { vm.toggleMoonLabels() }
+            }
+        }
         if hasLocalMissions {
             popoverToggleRow("Satellites", icon: "antenna.radiowaves.left.and.right", shortcut: "⌘8", isOn: vm.overlays.missions) { vm.toggleMissions() }
         }
         popoverToggleRow("Constellations", icon: "sparkle", shortcut: "⌘6", isOn: vm.overlays.constellations) { vm.toggleConstellations() }
         popoverToggleRow("Planetary Interior", icon: "circle.dashed.inset.filled", shortcut: "⌘9", isOn: vm.overlays.interiorCutaway) { vm.toggleInteriorCutaway() }
+        if vm.activeBody.isEarth {
+            Divider().background(.white.opacity(0.12)).padding(.vertical, 3)
+            popoverToggleRow(
+                "Solar Eclipse",
+                icon: "circle.circle.fill",
+                shortcut: nil,
+                isOn: vm.isEarthEclipseActive && vm.solarEventState.preset == .solarEclipse
+            ) { vm.toggleEarthEclipse(.solarEclipse) }
+            popoverToggleRow(
+                "Lunar Eclipse",
+                icon: "moon.fill",
+                shortcut: nil,
+                isOn: vm.isEarthEclipseActive && vm.solarEventState.preset == .lunarEclipse
+            ) { vm.toggleEarthEclipse(.lunarEclipse) }
+        }
     }
 
     @ViewBuilder
@@ -596,7 +660,7 @@ struct BottomLayerDock: View {
 
     private func popoverHeader(_ title: String) -> some View {
         Text(title)
-            .font(.system(size: 9, weight: .bold, design: .rounded))
+            .scaledFont(size: 9, weight: .bold, design: .rounded)
             .tracking(0.9)
             .foregroundStyle(.secondary)
             .padding(.horizontal, 8)
@@ -613,20 +677,20 @@ struct BottomLayerDock: View {
         Button(action: action) {
             HStack(spacing: 8) {
                 Image(systemName: icon)
-                    .font(.system(size: 11.5))
+                    .scaledFont(size: 11.5)
                     .foregroundStyle(isOn ? .cyan : .secondary)
-                    .frame(width: 16)
+                    .frame(width: 16 * upScale)
                 Text(title)
-                    .font(.system(size: 12.5, weight: isOn ? .semibold : .medium))
+                    .scaledFont(size: 12.5, weight: isOn ? .semibold : .medium)
                     .foregroundStyle(isOn ? .white : .white.opacity(0.84))
                 Spacer()
                 if let shortcut {
                     Text(shortcut)
-                        .font(.system(size: 9.5, weight: .semibold, design: .rounded))
+                        .scaledFont(size: 9.5, weight: .semibold, design: .rounded)
                         .foregroundStyle(.secondary)
                 }
                 Image(systemName: isOn ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 12))
+                    .scaledFont(size: 12)
                     .foregroundStyle(isOn ? .cyan : .white.opacity(0.28))
             }
             .padding(.horizontal, 8)
@@ -641,9 +705,9 @@ struct BottomLayerDock: View {
         Button(action: action) {
             HStack(spacing: 4) {
                 Image(systemName: icon)
-                    .font(.system(size: 10.5))
+                    .scaledFont(size: 10.5)
                 Text(title)
-                    .font(.system(size: 11, weight: isOn ? .semibold : .regular))
+                    .scaledFont(size: 11, weight: isOn ? .semibold : .regular)
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
             }
@@ -659,9 +723,9 @@ struct BottomLayerDock: View {
     private func zoomIconButton(_ systemImage: String, label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: systemImage)
-                .font(.system(size: 10.5, weight: .semibold))
+                .scaledFont(size: 10.5, weight: .semibold)
                 .foregroundStyle(.white.opacity(0.78))
-                .frame(width: 22, height: 22)
+                .frame(width: 22 * upScale, height: 22 * upScale)
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
@@ -689,7 +753,7 @@ struct PlanetCycleButton: View {
                         .fill(Color(rgb: targetBody.accentTint))
                         .frame(width: 6, height: 6)
                     Text(targetBody.name)
-                        .font(.system(size: 11, weight: .semibold, design: .rounded))
+                        .scaledFont(size: 11, weight: .semibold, design: .rounded)
                         .foregroundStyle(.white.opacity(0.92))
                         .lineLimit(1)
                 }
@@ -721,19 +785,20 @@ struct PlanetCycleButton: View {
 
     private var chevron: some View {
         Image(systemName: direction == .previous ? "chevron.left" : "chevron.right")
-            .font(.system(size: 13, weight: .semibold))
+            .scaledFont(size: 13, weight: .semibold)
             .foregroundStyle(.white.opacity(isHovering ? 0.94 : 0.42))
     }
 }
 
 struct SolarSystemPickerPopover: View {
+    @Environment(\.uiFontScale) private var fontScale
     @Bindable var vm: AtlasViewModel
     @Binding var isPresented: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("SOLAR SYSTEM")
-                .font(.system(size: 9, weight: .bold, design: .rounded))
+                .scaledFont(size: 9, weight: .bold, design: .rounded)
                 .tracking(0.9)
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 8)
@@ -746,22 +811,22 @@ struct SolarSystemPickerPopover: View {
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "sparkles")
-                        .font(.system(size: 11, weight: .semibold))
+                        .scaledFont(size: 11, weight: .semibold)
                         .foregroundStyle(.cyan)
                         .frame(width: 9)
                     Text("Solar System")
-                        .font(.system(size: 13, weight: vm.isSolarSystemView ? .semibold : .medium))
+                        .scaledFont(size: 13, weight: vm.isSolarSystemView ? .semibold : .medium)
                     Text("All Planets")
-                        .font(.system(size: 10, weight: .medium))
+                        .scaledFont(size: 10, weight: .medium)
                         .foregroundStyle(.secondary)
                     Spacer()
                     if vm.isSolarSystemView {
                         Image(systemName: "checkmark")
-                            .font(.system(size: 10, weight: .bold))
+                            .scaledFont(size: 10, weight: .bold)
                             .foregroundStyle(.cyan)
                     } else {
                         Text("⌘0")
-                            .font(.system(size: 9.5, weight: .semibold, design: .rounded))
+                            .scaledFont(size: 9.5, weight: .semibold, design: .rounded)
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -783,7 +848,7 @@ struct SolarSystemPickerPopover: View {
             if vm.progress.plutoUnlocked {
                 Divider().background(.white.opacity(0.12)).padding(.vertical, 4)
                 Text("DWARF PLANETS")
-                    .font(.system(size: 8.5, weight: .bold, design: .rounded))
+                    .scaledFont(size: 8.5, weight: .bold, design: .rounded)
                     .tracking(0.8)
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 8)
@@ -793,7 +858,7 @@ struct SolarSystemPickerPopover: View {
             }
         }
         .padding(10)
-        .frame(width: 310)
+        .frame(width: 310 * max(1.0, fontScale))
     }
 
     private func bodyRow(_ body: PlanetaryBody) -> some View {
@@ -809,15 +874,15 @@ struct SolarSystemPickerPopover: View {
                         .fill(Color(rgb: body.accentTint))
                         .frame(width: 9, height: 9)
                     Text(body.name)
-                        .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
+                        .scaledFont(size: 13, weight: isSelected ? .semibold : .medium)
                     Spacer()
                     if isSelected {
                         Image(systemName: "checkmark")
-                            .font(.system(size: 10, weight: .bold))
+                            .scaledFont(size: 10, weight: .bold)
                             .foregroundStyle(.cyan)
                     } else if body.isStar {
                         Image(systemName: "sun.max.fill")
-                            .font(.system(size: 10))
+                            .scaledFont(size: 10)
                             .foregroundStyle(.orange.opacity(0.8))
                     }
                 }
@@ -837,7 +902,7 @@ struct SolarSystemPickerPopover: View {
                             isPresented = false
                         } label: {
                             Text(moon.name)
-                                .font(.system(size: 9.5, weight: moonSel ? .semibold : .medium))
+                                .scaledFont(size: 9.5, weight: moonSel ? .semibold : .medium)
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 2.5)
                                 .background(moonSel ? Color.cyan.opacity(0.28) : Color.white.opacity(0.07), in: Capsule())
@@ -854,8 +919,11 @@ struct SolarSystemPickerPopover: View {
 }
 
 struct SolarScrubberPopover: View {
+    @Environment(\.uiFontScale) private var fontScale
     @Bindable var vm: AtlasViewModel
     @State private var offsetHours: Double = 0
+
+    private var upScale: CGFloat { max(1.0, fontScale) }
 
     private var sliderBinding: Binding<Double> {
         Binding(
@@ -870,7 +938,7 @@ struct SolarScrubberPopover: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("LIGHTING")
-                .font(.system(size: 9, weight: .bold, design: .rounded))
+                .scaledFont(size: 9, weight: .bold, design: .rounded)
                 .tracking(0.9)
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 2)
@@ -879,18 +947,18 @@ struct SolarScrubberPopover: View {
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "circle.lefthalf.filled")
-                        .font(.system(size: 11.5))
+                        .scaledFont(size: 11.5)
                         .foregroundStyle(vm.overlays.dayNight ? .cyan : .secondary)
-                        .frame(width: 16)
+                        .frame(width: 16 * upScale)
                     Text("Day / Night")
-                        .font(.system(size: 12.5, weight: vm.overlays.dayNight ? .semibold : .medium))
+                        .scaledFont(size: 12.5, weight: vm.overlays.dayNight ? .semibold : .medium)
                         .foregroundStyle(vm.overlays.dayNight ? .white : .white.opacity(0.84))
                     Spacer()
                     Text("⌘7")
-                        .font(.system(size: 9.5, weight: .semibold, design: .rounded))
+                        .scaledFont(size: 9.5, weight: .semibold, design: .rounded)
                         .foregroundStyle(.secondary)
                     Image(systemName: vm.overlays.dayNight ? "checkmark.circle.fill" : "circle")
-                        .font(.system(size: 12))
+                        .scaledFont(size: 12)
                         .foregroundStyle(vm.overlays.dayNight ? .cyan : .white.opacity(0.28))
                 }
                 .padding(.horizontal, 8)
@@ -904,12 +972,12 @@ struct SolarScrubberPopover: View {
 
             HStack {
                 Text("SOLAR TIME")
-                    .font(.system(size: 10, weight: .bold, design: .rounded))
+                    .scaledFont(size: 10, weight: .bold, design: .rounded)
                     .tracking(0.8)
                     .foregroundStyle(.secondary)
                 Spacer()
                 Text((vm.overlays.solarTimeOverride ?? .now).formatted(date: .abbreviated, time: .shortened))
-                    .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                    .scaledFont(size: 10.5, weight: .semibold, design: .monospaced)
             }
             Slider(value: sliderBinding, in: -12...12, step: 0.25)
             HStack(spacing: 8) {
@@ -923,9 +991,10 @@ struct SolarScrubberPopover: View {
                 }
                 .controlSize(.small)
             }
+            .scaledFont(size: 11)
         }
         .padding(14)
-        .frame(width: 264)
+        .frame(width: 264 * upScale)
         .onAppear {
             syncOffsetFromOverride(vm.overlays.solarTimeOverride)
         }
@@ -959,10 +1028,10 @@ struct HoverStatusPill: View {
                         .fill(weatherDotColor)
                         .frame(width: 6, height: 6)
                     Text(vm.weatherStatus.label)
-                        .font(.system(size: 10.5, weight: .medium))
+                        .scaledFont(size: 10.5, weight: .medium)
                         .lineLimit(1)
                     Text("· NASA IMERG + Open-Meteo")
-                        .font(.system(size: 9.5))
+                        .scaledFont(size: 9.5)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.tail)
@@ -975,12 +1044,12 @@ struct HoverStatusPill: View {
             if let label = vm.hoverLabel {
                 HStack(spacing: 6) {
                     Text(label)
-                        .font(.system(size: 12, weight: .semibold))
+                        .scaledFont(size: 12, weight: .semibold)
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
                     if let sub = vm.hoverSublabel {
                         Text(sub)
-                            .font(.system(size: 11, design: .monospaced))
+                            .scaledFont(size: 11, design: .monospaced)
                             .foregroundStyle(.cyan.opacity(0.92))
                             .lineLimit(1)
                             .truncationMode(.tail)
@@ -1007,12 +1076,16 @@ struct HoverStatusPill: View {
 }
 
 struct ProjectedMarkersOverlay: View {
+    @Environment(\.uiFontScale) private var fontScale
     @Bindable var vm: AtlasViewModel
+
+    private var upScale: CGFloat { max(1.0, fontScale) }
 
     var body: some View {
         ZStack {
             ForEach(vm.markers) { marker in
                 markerView(marker)
+                    .opacity(marker.opacity)
                     .position(marker.screenPoint)
             }
         }
@@ -1022,37 +1095,6 @@ struct ProjectedMarkersOverlay: View {
     @ViewBuilder
     private func markerView(_ m: ProjectedMarker) -> some View {
         switch m.kind {
-        case .microstate:
-            Button { vm.selectMarker(m) } label: {
-                Circle()
-                    .fill(.cyan.opacity(0.85))
-                    .frame(width: 5.5, height: 5.5)
-                    .padding(4)
-            }
-            .buttonStyle(.plain)
-            .help(m.label)
-
-        case .landmark(let lm):
-            let showLabel = !vm.shouldHideWonderLabels && (vm.renderer.distance < 2.15 || !vm.activeBody.isEarth)
-            Button { vm.selectMarker(m) } label: {
-                HStack(spacing: 3) {
-                    Image(systemName: lm.era.markerIcon)
-                        .font(.system(size: 8.5))
-                        .foregroundStyle(lm.era.markerColor)
-                    if showLabel {
-                        Text(lm.name.components(separatedBy: " (").first ?? lm.name)
-                            .font(.system(size: 9, weight: .semibold))
-                            .foregroundStyle(.white.opacity(0.92))
-                            .lineLimit(1)
-                    }
-                }
-                .padding(.horizontal, showLabel ? 5 : 3.5)
-                .padding(.vertical, showLabel ? 2 : 3.5)
-                .background(.black.opacity(0.62), in: Capsule())
-            }
-            .buttonStyle(.plain)
-            .help(vm.shouldHideWonderLabels ? "Mystery Wonder" : lm.name)
-
         case .moon(let moon):
             // Non-hit-tested hover callout so the underlying 3D moon keeps hover/click tracking without flicker
             HStack(spacing: 4) {
@@ -1060,14 +1102,14 @@ struct ProjectedMarkersOverlay: View {
                     .fill(Color(rgb: moon.accentTint))
                     .frame(width: 6, height: 6)
                 Text(moon.name)
-                    .font(.system(size: 10, weight: .semibold))
+                    .scaledFont(size: 10, weight: .semibold)
                     .foregroundStyle(.white.opacity(0.9))
             }
             .padding(.horizontal, 6)
             .padding(.vertical, 2.5)
             .background(.black.opacity(0.62), in: Capsule())
             .overlay(Capsule().strokeBorder(.white.opacity(0.18), lineWidth: 0.5))
-            .offset(y: -24)
+            .offset(y: m.labelOffsetY != 0 ? m.labelOffsetY : -24 * upScale)
             .allowsHitTesting(false)
 
         case .solarBody(let body):
@@ -1081,7 +1123,7 @@ struct ProjectedMarkersOverlay: View {
                     .fill(Color(rgb: body.accentTint))
                     .frame(width: 5.5, height: 5.5)
                 Text(body.name)
-                    .font(.system(size: 9.5, weight: isHot ? .semibold : .medium, design: .rounded))
+                    .scaledFont(size: 9.5, weight: isHot ? .semibold : .medium, design: .rounded)
                     .foregroundStyle(.white.opacity(isHot ? 0.98 : 0.78))
             }
             .padding(.horizontal, 6)
@@ -1102,7 +1144,7 @@ struct ProjectedMarkersOverlay: View {
         case .constellation:
             Button { vm.selectMarker(m) } label: {
                 Text(m.label)
-                    .font(.system(size: 8.5, weight: .medium, design: .rounded))
+                    .scaledFont(size: 8.5, weight: .medium, design: .rounded)
                     .tracking(1.6)
                     .foregroundStyle(.white.opacity(0.42))
             }
@@ -1112,9 +1154,9 @@ struct ProjectedMarkersOverlay: View {
             Button { vm.selectMarker(m) } label: {
                 HStack(spacing: 3) {
                     Image(systemName: "arrow.up.forward")
-                        .font(.system(size: 8, weight: .bold))
+                        .scaledFont(size: 8, weight: .bold)
                     Text(m.label)
-                        .font(.system(size: 8.5, weight: .bold, design: .monospaced))
+                        .scaledFont(size: 8.5, weight: .bold, design: .monospaced)
                 }
                 .foregroundStyle(.white.opacity(0.92))
                 .padding(.horizontal, 5)
@@ -1126,9 +1168,9 @@ struct ProjectedMarkersOverlay: View {
 
         case .measurePoint(let idx):
             Text("\(idx + 1)")
-                .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                .scaledFont(size: 9.5, weight: .bold, design: .monospaced)
                 .foregroundStyle(.black)
-                .frame(width: 18, height: 18)
+                .frame(width: 18 * upScale, height: 18 * upScale)
                 .background(Color.cyan, in: Circle())
                 .overlay(Circle().stroke(.white, lineWidth: 1))
 
@@ -1140,10 +1182,10 @@ struct ProjectedMarkersOverlay: View {
             Button { vm.selectMarker(m) } label: {
                 HStack(spacing: 3.5) {
                     Image(systemName: mission.surfaceCoord != nil ? "figure.walk" : "antenna.radiowaves.left.and.right")
-                        .font(.system(size: 8.5, weight: .semibold))
+                        .scaledFont(size: 8.5, weight: .semibold)
                         .foregroundStyle(isHot ? .yellow : .cyan)
                     Text(mission.shortLabel)
-                        .font(.system(size: 8.5, weight: .semibold, design: .rounded))
+                        .scaledFont(size: 8.5, weight: .semibold, design: .rounded)
                         .foregroundStyle(.white.opacity(isHot ? 1.0 : 0.88))
                         .lineLimit(1)
                 }
@@ -1162,7 +1204,7 @@ struct ProjectedMarkersOverlay: View {
                         .fill(Color(rgb: zone.accentColor))
                         .frame(width: 5, height: 5)
                     Text(zone.name)
-                        .font(.system(size: 8.5, weight: .semibold, design: .rounded))
+                        .scaledFont(size: 8.5, weight: .semibold, design: .rounded)
                         .foregroundStyle(Color(rgb: zone.accentColor).opacity(0.95))
                 }
                 .padding(.horizontal, 6)
@@ -1180,10 +1222,10 @@ struct ProjectedMarkersOverlay: View {
             Button { vm.selectMarker(m) } label: {
                 HStack(spacing: 3.5) {
                     Image(systemName: "sparkle")
-                        .font(.system(size: 8.5, weight: .bold))
+                        .scaledFont(size: 8.5, weight: .bold)
                         .foregroundStyle(.cyan)
                     Text("1P/Halley")
-                        .font(.system(size: 9, weight: .semibold, design: .rounded))
+                        .scaledFont(size: 9, weight: .semibold, design: .rounded)
                         .foregroundStyle(.white)
                 }
                 .padding(.horizontal, 6)
@@ -1196,10 +1238,10 @@ struct ProjectedMarkersOverlay: View {
         case .transferProbe(let day):
             HStack(spacing: 3.5) {
                 Image(systemName: "paperplane.fill")
-                    .font(.system(size: 8, weight: .bold))
+                    .scaledFont(size: 8, weight: .bold)
                     .foregroundStyle(.mint)
                 Text("Day \(day)")
-                    .font(.system(size: 8.5, weight: .bold, design: .monospaced))
+                    .scaledFont(size: 8.5, weight: .bold, design: .monospaced)
                     .foregroundStyle(.white)
             }
             .padding(.horizontal, 6)
@@ -1213,7 +1255,7 @@ struct ProjectedMarkersOverlay: View {
                 HStack(spacing: 3) {
                     Circle().fill(.purple.opacity(0.9)).frame(width: 5, height: 5)
                     Text("???")
-                        .font(.system(size: 9, weight: .bold, design: .monospaced))
+                        .scaledFont(size: 9, weight: .bold, design: .monospaced)
                         .foregroundStyle(.white.opacity(0.88))
                 }
                 .padding(.horizontal, 6)
@@ -1239,18 +1281,22 @@ struct MarsLaunchWindowHUD: View {
                         .fill(s.isWindowOpen ? Color.green : Color.orange)
                         .frame(width: 6.5, height: 6.5)
                     Text(s.isWindowOpen ? "MARS WINDOW OPEN" : "EARTH → MARS TRANSFER")
-                        .font(.system(size: 9, weight: .bold, design: .rounded))
+                        .scaledFont(size: 9, weight: .bold, design: .rounded)
                         .tracking(0.8)
                         .foregroundStyle(s.isWindowOpen ? .green : .orange)
                 }
                 if let outcome = s.outcomeLabel {
                     Text(outcome)
-                        .font(.system(size: 11, weight: .semibold))
+                        .scaledFont(size: 11, weight: .semibold)
                         .foregroundStyle(outcome.contains("Achieved") ? .green : .orange)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                 } else {
                     Text(String(format: "Phase %+.1f°  ·  Opt +%.1f°  ·  %.2f AU  ·  %.1f min radio", s.phaseAngleDeg, MarsTransferState.optimalPhaseDeg, s.earthMarsDistanceAU, s.oneWayLightMinutes))
-                        .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                        .scaledFont(size: 10.5, weight: .medium, design: .monospaced)
                         .foregroundStyle(.white.opacity(0.88))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                 }
             }
 
@@ -1258,9 +1304,9 @@ struct MarsLaunchWindowHUD: View {
 
             VStack(alignment: .leading, spacing: 1) {
                 Text("Δv ≈ \(String(format: "%.1f", MarsTransferState.deltaVTotalKmS)) km/s")
-                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                    .scaledFont(size: 10, weight: .semibold, design: .monospaced)
                 Text("\(MarsTransferState.cruiseDays)-day cruise")
-                    .font(.system(size: 9.5))
+                    .scaledFont(size: 9.5)
                     .foregroundStyle(.secondary)
             }
 
@@ -1283,6 +1329,7 @@ struct MarsLaunchWindowHUD: View {
                         .controlSize(.small)
                 }
             }
+            .scaledFont(size: 11)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 9)
@@ -1292,7 +1339,14 @@ struct MarsLaunchWindowHUD: View {
 }
 
 struct SolarEventHUD: View {
+    @Environment(\.uiFontScale) private var fontScale
     @Bindable var vm: AtlasViewModel
+
+    private var upScale: CGFloat { max(1.0, fontScale) }
+
+    private var availablePresets: [SolarSystemEventPreset] {
+        vm.isSolarSystemView ? SolarSystemEventPreset.allCases : [.solarEclipse, .lunarEclipse]
+    }
 
     private var accentColor: Color {
         switch vm.solarEventState.preset {
@@ -1321,31 +1375,31 @@ struct SolarEventHUD: View {
                         .fill(accentColor)
                         .frame(width: 6.5, height: 6.5)
                     Text(state.preset.badgeLabel)
-                        .font(.system(size: 9, weight: .bold, design: .rounded))
+                        .scaledFont(size: 9, weight: .bold, design: .rounded)
                         .tracking(0.8)
                         .foregroundStyle(accentColor)
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
                     Text("· \(state.phaseStatusLabel)")
-                        .font(.system(size: 10, weight: .semibold, design: .rounded))
+                        .scaledFont(size: 10, weight: .semibold, design: .rounded)
                         .foregroundStyle(.white.opacity(0.88))
                         .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
+                        .minimumScaleFactor(0.82)
                 }
 
                 Spacer(minLength: 14)
 
                 HStack(spacing: 4) {
-                    ForEach(SolarSystemEventPreset.allCases) { preset in
+                    ForEach(availablePresets) { preset in
                         let active = state.preset == preset
                         Button {
                             vm.setSolarEventPreset(preset)
                         } label: {
                             HStack(spacing: 4) {
                                 Image(systemName: preset.icon)
-                                    .font(.system(size: 9.5))
+                                    .scaledFont(size: 9.5)
                                 Text(preset.shortTitle)
-                                    .font(.system(size: 10.5, weight: active ? .semibold : .medium))
+                                    .scaledFont(size: 10.5, weight: active ? .semibold : .medium)
                                     .lineLimit(1)
                                     .fixedSize(horizontal: true, vertical: false)
                             }
@@ -1363,25 +1417,25 @@ struct SolarEventHUD: View {
                     vm.toggleSolarEvent()
                 } label: {
                     Image(systemName: "xmark")
-                        .font(.system(size: 9.5, weight: .bold))
+                        .scaledFont(size: 9.5, weight: .bold)
                         .foregroundStyle(.white.opacity(0.65))
-                        .frame(width: 20, height: 20)
+                        .frame(width: 20 * upScale, height: 20 * upScale)
                         .background(.white.opacity(0.08), in: Circle())
                 }
                 .buttonStyle(.plain)
-                .help("Exit Eclipses & Alignments")
+                .help(vm.isSolarSystemView ? "Exit Eclipses & Alignments" : "Exit Eclipse Mode")
             }
 
             HStack(spacing: 12) {
                 HStack(spacing: 6) {
                     Text("−")
-                        .font(.system(size: 10, weight: .bold, design: .monospaced))
+                        .scaledFont(size: 10, weight: .bold, design: .monospaced)
                         .foregroundStyle(.secondary)
                     Slider(value: phaseBinding, in: -1.0...1.0)
                         .frame(width: 156)
                         .tint(accentColor)
                     Text("+")
-                        .font(.system(size: 10, weight: .bold, design: .monospaced))
+                        .scaledFont(size: 10, weight: .bold, design: .monospaced)
                         .foregroundStyle(.secondary)
                 }
 
@@ -1389,6 +1443,7 @@ struct SolarEventHUD: View {
                     if state.isSweeping { vm.toggleSolarEventSweep() }
                     vm.setSolarEventPhase(0.0)
                 }
+                .scaledFont(size: 11)
                 .buttonStyle(.bordered)
                 .tint(accentColor)
                 .controlSize(.small)
@@ -1400,6 +1455,7 @@ struct SolarEventHUD: View {
                     Label(state.isSweeping ? "Pause" : "Sweep", systemImage: state.isSweeping ? "pause.fill" : "play.fill")
                         .fixedSize()
                 }
+                .scaledFont(size: 11)
                 .buttonStyle(.borderedProminent)
                 .tint(accentColor)
                 .controlSize(.small)
@@ -1408,10 +1464,11 @@ struct SolarEventHUD: View {
                 Divider().frame(height: 18).background(.white.opacity(0.18))
 
                 Text(state.preset.scienceFact)
-                    .font(.system(size: 10))
+                    .scaledFont(size: 10)
                     .foregroundStyle(.white.opacity(0.76))
-                    .lineLimit(2)
-                    .frame(width: 308, alignment: .leading)
+                    .lineLimit(3)
+                    .minimumScaleFactor(0.85)
+                    .frame(width: min(360, 308 * upScale), alignment: .leading)
             }
         }
         .fixedSize(horizontal: true, vertical: false)
@@ -1423,7 +1480,10 @@ struct SolarEventHUD: View {
 }
 
 struct SizeLineupHUD: View {
+    @Environment(\.uiFontScale) private var fontScale
     @Bindable var vm: AtlasViewModel
+
+    private var upScale: CGFloat { max(1.0, fontScale) }
 
     private var activeComparedBody: PlanetaryBody? {
         if let hoveredID = vm.hoveredSolarBodyID {
@@ -1443,7 +1503,7 @@ struct SizeLineupHUD: View {
                         .fill(Color.cyan)
                         .frame(width: 6.5, height: 6.5)
                     Text("TRUE 1:1 DIAMETER SCALE")
-                        .font(.system(size: 9, weight: .bold, design: .rounded))
+                        .scaledFont(size: 9, weight: .bold, design: .rounded)
                         .tracking(0.8)
                         .foregroundStyle(.cyan)
                         .lineLimit(1)
@@ -1451,17 +1511,19 @@ struct SizeLineupHUD: View {
                 }
                 if let body = activeComparedBody {
                     Text("\(body.name)  ·  \(SizeLineupEntry.comparisonSubtitle(for: body))")
-                        .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                        .scaledFont(size: 10.5, weight: .semibold, design: .monospaced)
                         .foregroundStyle(.white.opacity(0.92))
                         .lineLimit(1)
+                        .minimumScaleFactor(0.82)
                 } else {
                     Text("Sun = 109.3× Earth  ·  Jupiter = 11.0× Earth  ·  Hover or click any world")
-                        .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                        .scaledFont(size: 10.5, weight: .medium, design: .monospaced)
                         .foregroundStyle(.white.opacity(0.82))
                         .lineLimit(1)
+                        .minimumScaleFactor(0.82)
                 }
             }
-            .frame(minWidth: 340, alignment: .leading)
+            .frame(minWidth: 340, maxWidth: 440, alignment: .leading)
 
             Divider().frame(height: 24).background(.white.opacity(0.18))
 
@@ -1473,9 +1535,9 @@ struct SizeLineupHUD: View {
                     } label: {
                         HStack(spacing: 4) {
                             Image(systemName: focus.icon)
-                                .font(.system(size: 9.5))
+                                .scaledFont(size: 9.5)
                             Text(focus.title)
-                                .font(.system(size: 10.5, weight: active ? .semibold : .medium))
+                                .scaledFont(size: 10.5, weight: active ? .semibold : .medium)
                                 .lineLimit(1)
                                 .fixedSize(horizontal: true, vertical: false)
                         }
@@ -1493,15 +1555,15 @@ struct SizeLineupHUD: View {
                 vm.toggleSizeLineup()
             } label: {
                 Image(systemName: "xmark")
-                    .font(.system(size: 9.5, weight: .bold))
+                    .scaledFont(size: 9.5, weight: .bold)
                     .foregroundStyle(.white.opacity(0.65))
-                    .frame(width: 20, height: 20)
+                    .frame(width: 20 * upScale, height: 20 * upScale)
                     .background(.white.opacity(0.08), in: Circle())
             }
             .buttonStyle(.plain)
             .help("Exit Size Lineup")
         }
-        .fixedSize()
+        .fixedSize(horizontal: true, vertical: false)
         .padding(.horizontal, 14)
         .padding(.vertical, 9)
         .atlasGlassCard(cornerRadius: 16)

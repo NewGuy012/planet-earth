@@ -64,6 +64,14 @@ public enum SphereMath {
         let subsolarLonDeg: Double
         if abs(abs(effectivePeriod) - 23.934) < 0.2 {
             subsolarLonDeg = (12.0 - utcHours) * 15.0
+        } else if abs(effectivePeriod - 655.7) < 0.5 {
+            // Sync Moon lighting to its real 29.53-day synodic cycle (J2000 New Moon: Jan 6 2000 18:14 UTC)
+            let synodicSec = 29.530588853 * 86_400.0
+            let j2000NewMoonSec = 947_182_440.0
+            var frac = ((date.timeIntervalSince1970 - j2000NewMoonSec) / synodicSec).truncatingRemainder(dividingBy: 1.0)
+            if frac < 0 { frac += 1.0 }
+            // New Moon (0.0) -> ±180° (Far Side lit), First Quarter (0.25) -> +90°E, Full Moon (0.5) -> 0° (Near Side lit)
+            subsolarLonDeg = (0.5 - frac) * 360.0
         } else {
             // Normalize elapsed UTC hours against the body's sidereal rotation period
             let hoursSinceEpoch = date.timeIntervalSince1970 / 3600.0
@@ -241,8 +249,8 @@ public enum SphereMath {
             windNote: windNote,
             departureUTCOffsetHours: departureUTC,
             arrivalUTCOffsetHours: arrivalUTC,
-            geodesicPoints: greatCirclePath(from: start, to: end, steps: 64),
-            rhumbPoints: rhumbLinePath(from: start, to: end, steps: 64)
+            geodesicPoints: greatCirclePath(from: start, to: end, steps: 128),
+            rhumbPoints: rhumbLinePath(from: start, to: end, steps: 128)
         )
     }
 
@@ -294,6 +302,69 @@ public enum SphereMath {
         return SIMD3<Float>(x, y, z)
     }
 
+    public struct ParentWorldLayout: Equatable, Sendable {
+        public let distance: Float
+        public let radius: Float
+        public let cameraYawOffsetRad: Float
+        public let cameraPitchRad: Float
+        public let cameraDistance: Float
+
+        public init(
+            distance: Float,
+            radius: Float,
+            cameraYawOffsetRad: Float,
+            cameraPitchRad: Float,
+            cameraDistance: Float
+        ) {
+            self.distance = distance
+            self.radius = radius
+            self.cameraYawOffsetRad = cameraYawOffsetRad
+            self.cameraPitchRad = cameraPitchRad
+            self.cameraDistance = cameraDistance
+        }
+    }
+
+    /// Computes camera-safe distance, radius, and Earthrise framing for a tidally locked moon's parent planet.
+    public static func parentWorldLayout(for moon: PlanetaryBody, parent: PlanetaryBody) -> ParentWorldLayout {
+        if moon.id == "moon" && parent.isEarth {
+            return ParentWorldLayout(
+                distance: 13.8,
+                radius: 1.55,
+                cameraYawOffsetRad: 0.47,
+                cameraPitchRad: 0.18,
+                cameraDistance: 3.65
+            )
+        }
+        let orbitFactor = max(0.0, min(1.0, (moon.visualOrbitRadius - 1.45) / 1.75))
+        let ratio = parent.meanRadiusKm / max(1.0, moon.meanRadiusKm)
+        let sizeBoost = Float(min(1.0, max(0.0, log10(max(1.0, ratio)) / 2.4)))
+        if parent.hasRings {
+            let radius = max(1.45, min(1.90, 1.85 - orbitFactor * 0.35))
+            let distance = 15.8 + orbitFactor * 2.8
+            return ParentWorldLayout(
+                distance: distance,
+                radius: radius,
+                cameraYawOffsetRad: 0.44,
+                cameraPitchRad: 0.32,
+                cameraDistance: 3.95
+            )
+        }
+        let radius = max(1.35, min(2.55, 1.40 + sizeBoost * 1.15 - orbitFactor * 0.40))
+        let distance = 13.2 + orbitFactor * 3.8
+        return ParentWorldLayout(
+            distance: distance,
+            radius: radius,
+            cameraYawOffsetRad: radius > 2.0 ? 0.51 : 0.48,
+            cameraPitchRad: 0.18,
+            cameraDistance: radius > 2.0 ? 3.80 : 3.65
+        )
+    }
+
+    /// Tidally-locked world position of a moon's parent planet directly over the moon's near side (lat 0°, lon 0°).
+    public static func parentWorldPosition(distance: Float, bodySpinRad: Float = 0) -> SIMD3<Float> {
+        rotateY(SIMD3<Float>(0, 0, distance), radians: bodySpinRad)
+    }
+
     /// World position of a primary body in the Solar System overview at animation time `timeSec`.
     public static func solarSystemBodyPosition(_ spec: SolarSystemOrbitSpec, timeSec: Double) -> SIMD3<Float> {
         guard spec.orbitRadius > 0 else { return .zero }
@@ -313,19 +384,8 @@ public enum SphereMath {
         return eccentricOrbitPosition(spec, meanAnomalyRad: m)
     }
 
-    public static func eccentricOrbitPosition(_ spec: EccentricOrbitSpec, meanAnomalyRad: Double) -> SIMD3<Float> {
+    private static func eccentricOrbitPosition(_ spec: EccentricOrbitSpec, eccentricAnomalyRad E: Double) -> SIMD3<Float> {
         let e = Double(max(0.0, min(0.95, spec.eccentricity)))
-        var m = meanAnomalyRad.isFinite ? meanAnomalyRad.truncatingRemainder(dividingBy: 2.0 * .pi) : 0.0
-        if m < 0 { m += 2.0 * .pi }
-        var E = e > 0.4 ? (m < .pi ? m + 0.85 * e : m - 0.85 * e) : m
-        for _ in 0..<8 {
-            let f = E - e * sin(E) - m
-            let fp = 1.0 - e * cos(E)
-            if abs(fp) < 1e-9 { break }
-            let delta = f / fp
-            E -= delta
-            if abs(delta) < 1e-9 { break }
-        }
         let a = Double(spec.semiMajorAxis)
         let xOrb = a * (cos(E) - e)
         let zOrb = a * sqrt(1.0 - e * e) * sin(E)
@@ -347,6 +407,22 @@ public enum SphereMath {
         return SIMD3<Float>(Float(x3), Float(y2), Float(z3))
     }
 
+    public static func eccentricOrbitPosition(_ spec: EccentricOrbitSpec, meanAnomalyRad: Double) -> SIMD3<Float> {
+        let e = Double(max(0.0, min(0.95, spec.eccentricity)))
+        var m = meanAnomalyRad.isFinite ? meanAnomalyRad.truncatingRemainder(dividingBy: 2.0 * .pi) : 0.0
+        if m < 0 { m += 2.0 * .pi }
+        var E = e > 0.4 ? (m < .pi ? m + 0.85 * e : m - 0.85 * e) : m
+        for _ in 0..<8 {
+            let f = E - e * sin(E) - m
+            let fp = 1.0 - e * cos(E)
+            if abs(fp) < 1e-9 { break }
+            let delta = f / fp
+            E -= delta
+            if abs(delta) < 1e-9 { break }
+        }
+        return eccentricOrbitPosition(spec, eccentricAnomalyRad: E)
+    }
+
     public static func eccentricOrbitVelocityDir(_ spec: EccentricOrbitSpec, timeSec: Double) -> SIMD3<Float> {
         let p0 = eccentricOrbitPosition(spec, timeSec: timeSec)
         let p1 = eccentricOrbitPosition(spec, timeSec: timeSec + 0.02)
@@ -355,11 +431,12 @@ public enum SphereMath {
         return len > 1e-6 ? d / len : SIMD3(1, 0, 0)
     }
 
-    public static func eccentricOrbitPoints(_ spec: EccentricOrbitSpec, steps: Int = 160) -> [SIMD3<Float>] {
+    public static func eccentricOrbitPoints(_ spec: EccentricOrbitSpec, steps: Int = 256) -> [SIMD3<Float>] {
         let count = max(8, steps)
+        // Step uniformly in eccentric anomaly so high-eccentricity orbits (e.g. Halley) stay smooth around perihelion.
         return (0...count).map { i in
-            let m = Double(i) / Double(count) * 2.0 * .pi
-            return eccentricOrbitPosition(spec, meanAnomalyRad: m)
+            let E = Double(i) / Double(count) * 2.0 * .pi
+            return eccentricOrbitPosition(spec, eccentricAnomalyRad: E)
         }
     }
 
@@ -530,6 +607,42 @@ public enum SphereMath {
             return earthPos + dir * r + SIMD3<Float>(0, sin(sweep) * 0.03, 0)
         case .planetParade:
             return earthPos + (tangent * 0.85 + antiSun * 0.52) * r
+        }
+    }
+
+    public static let earthSolarEclipseMoonOrbitRadius: Float = 2.05
+    public static let earthLunarEclipseMoonOrbitRadius: Float = 2.15
+    public static let earthLunarEclipseUmbraRadius: Float = 0.50
+
+    /// Positions the Moon around unit-radius Earth at the origin during Earth-view Solar or Lunar Eclipse sweeps.
+    /// Sweeps prograde (West -> East) across the subsolar (solar) or antisolar (lunar) axis for phase in [-1, +1].
+    public static func earthViewEclipseMoonPosition(
+        solarDir: SIMD3<Float>,
+        preset: SolarSystemEventPreset,
+        phase: Double
+    ) -> SIMD3<Float> {
+        let p = Float(phase.isFinite ? max(-1.0, min(1.0, phase)) : 0.0)
+        let sLen = simd_length(solarDir)
+        let toSun = sLen > 1e-5 ? (solarDir / sLen) : SIMD3<Float>(0, 0, 1)
+        let upRef: SIMD3<Float> = abs(toSun.y) < 0.96 ? SIMD3(0, 1, 0) : SIMD3(1, 0, 0)
+
+        switch preset {
+        case .solarEclipse:
+            let tangent = simd_normalize(simd_cross(upRef, toSun))
+            let lift = simd_normalize(simd_cross(toSun, tangent))
+            let sweep = p * 0.52
+            let dir = simd_normalize(toSun * cos(sweep) + tangent * sin(sweep) + lift * (sin(sweep) * 0.10))
+            return dir * earthSolarEclipseMoonOrbitRadius
+        case .lunarEclipse:
+            let antiSun = -toSun
+            let tangent = simd_normalize(simd_cross(upRef, antiSun))
+            let lift = simd_normalize(simd_cross(antiSun, tangent))
+            let sweep = p * 0.50
+            let dir = simd_normalize(antiSun * cos(sweep) + tangent * (sin(sweep) * 0.24) + lift * (sin(sweep) * 0.97))
+            return dir * earthLunarEclipseMoonOrbitRadius
+        case .planetParade:
+            let tangent = simd_normalize(simd_cross(upRef, toSun))
+            return simd_normalize(tangent * 0.85 - toSun * 0.52) * earthSolarEclipseMoonOrbitRadius
         }
     }
 

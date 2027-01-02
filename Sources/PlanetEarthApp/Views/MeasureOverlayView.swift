@@ -2,8 +2,11 @@ import SwiftUI
 import AtlasCore
 
 struct MeasureOverlayView: View {
+    @Environment(\.uiFontScale) private var fontScale
     @Bindable var vm: AtlasViewModel
     let tool: MeasurementTool
+
+    private var upScale: CGFloat { max(1.0, fontScale) }
 
     private var availableTools: [MeasurementTool] {
         vm.activeBody.isEarth ? MeasurementTool.allCases : [.distanceFlight, .area]
@@ -21,12 +24,13 @@ struct MeasureOverlayView: View {
                     }
                 }
                 .pickerStyle(.segmented)
-                .frame(width: vm.activeBody.isEarth ? 340 : 240)
+                .frame(width: min(440, (vm.activeBody.isEarth ? 340 : 240) * upScale))
 
                 Spacer()
 
                 if !vm.measureWaypoints.isEmpty {
                     Button("Clear") { vm.clearMeasurements() }
+                        .scaledFont(size: 11)
                         .buttonStyle(.bordered)
                         .controlSize(.small)
                 }
@@ -42,7 +46,7 @@ struct MeasureOverlayView: View {
             }
         }
         .padding(14)
-        .frame(width: 610)
+        .frame(width: min(780, 610 * upScale))
         .atlasGlassCard(cornerRadius: 20)
         .foregroundStyle(.white)
     }
@@ -53,12 +57,13 @@ struct MeasureOverlayView: View {
             HStack(spacing: 6) {
                 if vm.activeBody.isEarth {
                     Text("Presets:")
-                        .font(.system(size: 10, weight: .semibold))
+                        .scaledFont(size: 10, weight: .semibold)
                         .foregroundStyle(.secondary)
                     ForEach(FlightPreset.presets) { preset in
                         Button(preset.label) {
                             vm.selectFlightPreset(preset)
                         }
+                        .scaledFont(size: 10)
                         .buttonStyle(.bordered)
                         .controlSize(.mini)
                         .tint(.cyan)
@@ -68,7 +73,7 @@ struct MeasureOverlayView: View {
                 if vm.activeRoute != nil && vm.activeBody.supportsFlatProjections {
                     Button("Compare Mercator") { vm.setProjection(.mercator) }
                         .buttonStyle(.plain)
-                        .font(.system(size: 10, weight: .semibold))
+                        .scaledFont(size: 10, weight: .semibold)
                         .foregroundStyle(.orange)
                 }
             }
@@ -89,15 +94,15 @@ struct MeasureOverlayView: View {
             if vm.activeBody.isEarth {
                 HStack(spacing: 12) {
                     Text(route.windNote)
-                        .font(.system(size: 10))
+                        .scaledFont(size: 10)
                         .foregroundStyle(.cyan.opacity(0.9))
                     let delta = route.tzDeltaHours
                     Text(String(format: "UTC shift: %+.1f h", delta))
-                        .font(.system(size: 10, design: .monospaced))
+                        .scaledFont(size: 10, design: .monospaced)
                         .foregroundStyle(.secondary)
                     Spacer()
                     Text("Cyan = Great-Circle · Amber dashed = Rhumb")
-                        .font(.system(size: 9.5))
+                        .scaledFont(size: 9.5)
                         .foregroundStyle(.secondary)
                 }
             }
@@ -112,7 +117,7 @@ struct MeasureOverlayView: View {
                     ? "Click two points on \(vm.activeBody.name) (or pick a flight preset above) to compare great-circle distance, rhumb line, flight times, and elevation."
                     : "Click two points on \(vm.activeBody.name) to compare great-circle distance and rhumb line."
             )
-                .font(.system(size: 11.5))
+                .scaledFont(size: 11.5)
                 .foregroundStyle(.secondary)
         }
     }
@@ -131,7 +136,7 @@ struct MeasureOverlayView: View {
             }
         } else {
             Text("Click \(3 - vm.measureWaypoints.count) more point\(vm.measureWaypoints.count == 2 ? "" : "s") on \(vm.activeBody.name) to close a geodesic polygon (scaled to R = \(Int(vm.activeBody.meanRadiusKm)) km).")
-                .font(.system(size: 11.5))
+                .scaledFont(size: 11.5)
                 .foregroundStyle(.secondary)
         }
     }
@@ -150,7 +155,7 @@ struct MeasureOverlayView: View {
             }
         } else {
             Text("Click anywhere on Earth to inspect elevation / ocean bathymetry (offline DEM upgraded to 90m Copernicus DEM online).")
-                .font(.system(size: 11.5))
+                .scaledFont(size: 11.5)
                 .foregroundStyle(.secondary)
         }
     }
@@ -191,10 +196,10 @@ struct ElevationSparkline: View {
                         else { p.addLine(to: CGPoint(x: x, y: y)) }
                     }
                 }
-                .stroke(.cyan, lineWidth: 1.5)
+                .stroke(.cyan, style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
             }
             Text("Peak \(Int(maxE.rounded())) m  ·  Min \(Int(minE.rounded())) m")
-                .font(.system(size: 8.5, weight: .semibold, design: .monospaced))
+                .scaledFont(size: 8.5, weight: .semibold, design: .monospaced)
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 4)
         }

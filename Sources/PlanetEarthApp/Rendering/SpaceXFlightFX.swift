@@ -66,10 +66,12 @@ enum SpaceXFlightFX {
     float u_intensity;
     #pragma transparent
     #pragma body
+    // Back-face shell (r = 1.032 R): abs(dot(N, V)) is 0 at the outer rim and peaks at sqrt(1 - 1/1.032^2) at the planet horizon.
     float ndv = abs(dot(normalize(_surface.normal), normalize(_surface.view)));
-    float fres = pow(1.0 - ndv, 3.0);
-    float a = clamp(fres * 1.10 * u_intensity, 0.0, 1.0);
-    _output.color = float4(u_limbColor * (fres * 1.85 * u_intensity), a);
+    float t = clamp(ndv / 0.24709, 0.0, 1.0);
+    float fres = pow(t, 2.6);
+    float a = clamp(fres * 1.05 * u_intensity, 0.0, 1.0);
+    _output.color = float4(u_limbColor * (fres * 1.75 * u_intensity), a);
     """
 
     /// Subtle windward stagnation gradient for ceramic TPS tiles during hypersonic heating.

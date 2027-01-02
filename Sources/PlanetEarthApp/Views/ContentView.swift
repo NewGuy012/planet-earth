@@ -5,6 +5,7 @@ struct ContentView: View {
     private enum FloatingPanelID { case top, bottom, inspector }
     private static let hudCoordinateSpace = "atlasHUDCanvas"
 
+    @Environment(\.uiFontScale) private var fontScale
     @Bindable var vm: AtlasViewModel
     @State private var containerSize: CGSize = .zero
     @State private var bottomDockSize: CGSize = .zero
@@ -27,6 +28,7 @@ struct ContentView: View {
 
     private var hasActiveBottomHUD: Bool {
         if case .measure = vm.mode { return true }
+        if vm.isEarthEclipseActive { return true }
         return vm.isSolarSystemView && (vm.overlays.marsLaunchWindow || vm.isSolarEventActive || vm.isSizeLineupActive)
     }
 
@@ -56,6 +58,7 @@ struct ContentView: View {
             GlobeCanvasView(
                 renderer: vm.renderer,
                 isPaused: vm.showSpaceX,
+                toolTip: vm.canvasToolTip,
                 onHover: { pt, size in vm.handleHover(at: pt, viewSize: size) },
                 onClick: { pt, size, clicks in vm.handleClick(at: pt, viewSize: size, clickCount: clicks) }
             )
@@ -88,7 +91,7 @@ struct ContentView: View {
                             MeasureOverlayView(vm: vm, tool: tool)
                         } else if vm.isSolarSystemView && vm.overlays.marsLaunchWindow {
                             MarsLaunchWindowHUD(vm: vm)
-                        } else if vm.isSolarSystemView && vm.isSolarEventActive {
+                        } else if vm.isEarthEclipseActive || (vm.isSolarSystemView && vm.isSolarEventActive) {
                             SolarEventHUD(vm: vm)
                         } else if vm.isSolarSystemView && vm.isSizeLineupActive {
                             SizeLineupHUD(vm: vm)
@@ -105,13 +108,13 @@ struct ContentView: View {
                 VStack {
                     HStack(spacing: 10) {
                         Image(systemName: toast.icon)
-                            .font(.system(size: 16, weight: .semibold))
+                            .scaledFont(size: 16, weight: .semibold)
                             .foregroundStyle(.cyan)
                         VStack(alignment: .leading, spacing: 1) {
                             Text(toast.title)
-                                .font(.system(size: 13, weight: .semibold, design: .rounded))
+                                .scaledFont(size: 13, weight: .semibold, design: .rounded)
                             Text(toast.subtitle)
-                                .font(.system(size: 10.5))
+                                .scaledFont(size: 10.5)
                                 .foregroundStyle(.secondary)
                         }
                     }
@@ -234,6 +237,9 @@ struct ContentView: View {
         .animation(.spring(response: 0.28, dampingFraction: 0.86), value: vm.overlays.marsLaunchWindow)
         .animation(.spring(response: 0.28, dampingFraction: 0.86), value: vm.isSolarEventActive)
         .animation(.spring(response: 0.28, dampingFraction: 0.86), value: vm.isSizeLineupActive)
+        .onChange(of: fontScale, initial: true) { _, newScale in
+            vm.renderer.uiFontScale = Float(newScale)
+        }
         .onChange(of: hasActiveBottomHUD) { _, active in
             if !active { stackedHUDSize = .zero }
         }

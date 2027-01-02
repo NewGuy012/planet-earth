@@ -4,9 +4,29 @@ import AtlasCore
 
 @main
 struct PlanetEarthApp: App {
+    @AppStorage(UIFontScale.storageKey) private var uiFontScale: Double = UIFontScale.defaultScale
     @State private var viewModel: AtlasViewModel?
     @State private var startupError: String?
     @State private var titlebarExcludedRects: [CGRect] = []
+
+    private var clampedFontScale: Double { UIFontScale.clamp(uiFontScale) }
+
+    private var actualTextSizeTitle: String {
+        let pct = Int((clampedFontScale * 100).rounded())
+        return pct == 100 ? "Actual Text Size" : "Actual Text Size (\(pct)%)"
+    }
+
+    private func increaseFontSize() {
+        uiFontScale = UIFontScale.stepped(uiFontScale, delta: UIFontScale.step)
+    }
+
+    private func decreaseFontSize() {
+        uiFontScale = UIFontScale.stepped(uiFontScale, delta: -UIFontScale.step)
+    }
+
+    private func resetFontSize() {
+        uiFontScale = UIFontScale.defaultScale
+    }
 
     init() {
         NSApplication.shared.setActivationPolicy(.regular)
@@ -21,12 +41,12 @@ struct PlanetEarthApp: App {
                     } else if let err = startupError {
                         VStack(spacing: 12) {
                             Image(systemName: "exclamationmark.triangle.fill")
-                                .font(.system(size: 36))
+                                .scaledFont(size: 36)
                                 .foregroundStyle(.orange)
                             Text("Unable to initialize Planet Earth")
-                                .font(.headline)
+                                .scaledFont(size: 13, weight: .bold)
                             Text(err)
-                                .font(.caption)
+                                .scaledFont(size: 10)
                                 .foregroundStyle(.secondary)
                         }
                         .frame(width: 480, height: 320)
@@ -51,10 +71,18 @@ struct PlanetEarthApp: App {
                     }
                 }
             }
+            .scaledFont(size: 13)
+            .environment(\.uiFontScale, CGFloat(clampedFontScale))
             .onPreferenceChange(TitlebarExcludedRectsKey.self) { titlebarExcludedRects = $0 }
             .background {
                 TitlebarDoubleClickBridge(excludedRects: titlebarExcludedRects)
                     .allowsHitTesting(false)
+                // AppKit's ⌘+ menu item requires Shift on US keyboards; mirror unshifted ⌘= without duplicating the menu entry.
+                Button("", action: increaseFontSize)
+                    .keyboardShortcut("=", modifiers: .command)
+                    .opacity(0)
+                    .frame(width: 0, height: 0)
+                    .accessibilityHidden(true)
             }
             .preferredColorScheme(.dark)
         }
@@ -62,6 +90,16 @@ struct PlanetEarthApp: App {
         .defaultSize(width: 1320, height: 840)
         .commands {
             CommandGroup(replacing: .newItem) {}
+            CommandGroup(after: .toolbar) {
+                Divider()
+                // Keep text-size items enabled (UIFontScale clamps safely) so macOS CommandGroup doesn't cache stale disabled state before View opens.
+                Button("Larger Text", action: increaseFontSize)
+                    .keyboardShortcut("+", modifiers: .command)
+                Button("Smaller Text", action: decreaseFontSize)
+                    .keyboardShortcut("-", modifiers: .command)
+                Button(actualTextSizeTitle, action: resetFontSize)
+                    .keyboardShortcut("0", modifiers: [.option, .command])
+            }
             CommandMenu("Atlas") {
                 Button("Quick Search…") { viewModel?.showSearch = true }
                     .keyboardShortcut("k", modifiers: .command)

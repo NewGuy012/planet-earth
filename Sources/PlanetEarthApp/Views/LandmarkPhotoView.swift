@@ -50,7 +50,7 @@ struct LandmarkHeroPhotoView: View {
                     )
                     .overlay {
                         Image(systemName: "photo")
-                            .font(.system(size: 26, weight: .light))
+                            .scaledFont(size: 26, weight: .light)
                             .foregroundStyle(.white.opacity(0.32))
                     }
                 }
@@ -61,7 +61,7 @@ struct LandmarkHeroPhotoView: View {
                         Spacer()
                         if isHovering {
                             Image(systemName: "arrow.up.left.and.arrow.down.right")
-                                .font(.system(size: 9.5, weight: .semibold))
+                                .scaledFont(size: 9.5, weight: .semibold)
                                 .foregroundStyle(.white)
                                 .padding(5)
                                 .background(.black.opacity(0.55), in: Circle())
@@ -73,7 +73,7 @@ struct LandmarkHeroPhotoView: View {
                     HStack {
                         Spacer(minLength: 0)
                         Text("\(landmark.imageLicense) · \(landmark.imageCredit)")
-                            .font(.system(size: 8.5, weight: .medium))
+                            .scaledFont(size: 8.5, weight: .medium)
                             .foregroundStyle(.white.opacity(0.88))
                             .lineLimit(1)
                             .truncationMode(.tail)
@@ -148,17 +148,17 @@ struct LandmarkLightboxView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 6) {
                             Image(systemName: landmark.era.markerIcon)
-                                .font(.system(size: 10, weight: .semibold))
+                                .scaledFont(size: 10, weight: .semibold)
                                 .foregroundStyle(landmark.era.markerColor)
                             Text(landmark.era.rawValue.uppercased())
-                                .font(.system(size: 9.5, weight: .bold, design: .rounded))
+                                .scaledFont(size: 9.5, weight: .bold, design: .rounded)
                                 .tracking(0.8)
                                 .foregroundStyle(landmark.era.markerColor)
                         }
                         Text(landmark.name)
-                            .font(.system(size: 20, weight: .semibold, design: .rounded))
+                            .scaledFont(size: 20, weight: .semibold, design: .rounded)
                         Text("\(landmark.locationName) · \(landmark.dimensions)")
-                            .font(.system(size: 11.5))
+                            .scaledFont(size: 11.5)
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
@@ -166,7 +166,7 @@ struct LandmarkLightboxView: View {
                         vm.lightboxLandmark = nil
                     } label: {
                         Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 22))
+                            .scaledFont(size: 22)
                             .foregroundStyle(.white.opacity(0.65))
                     }
                     .buttonStyle(.plain)
@@ -177,18 +177,18 @@ struct LandmarkLightboxView: View {
                     if let img = image {
                         Image(nsImage: img)
                             .resizable()
+                            .interpolation(.high)
                             .scaledToFit()
                     } else {
                         ZStack {
                             Color.black.opacity(0.4)
                             Image(systemName: "photo")
-                                .font(.system(size: 40, weight: .light))
+                                .scaledFont(size: 40, weight: .light)
                                 .foregroundStyle(.white.opacity(0.35))
                         }
                     }
                 }
-                .frame(maxWidth: 880, maxHeight: 540)
-                .frame(maxWidth: .infinity)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Color.black.opacity(0.35))
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .overlay(
@@ -199,7 +199,7 @@ struct LandmarkLightboxView: View {
                 HStack(alignment: .center, spacing: 10) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Photo: \(landmark.imageCredit) · \(landmark.imageLicense)")
-                            .font(.system(size: 11))
+                            .scaledFont(size: 11)
                             .foregroundStyle(.white.opacity(0.80))
                             .lineLimit(2)
                         if let sourceURL = validatedSourceURL {
@@ -209,9 +209,9 @@ struct LandmarkLightboxView: View {
                                          ? "View source on Wikimedia Commons"
                                          : "View source on NASA")
                                     Image(systemName: "arrow.up.right")
-                                        .font(.system(size: 9))
+                                        .scaledFont(size: 9)
                                 }
-                                .font(.system(size: 10.5, weight: .medium))
+                                .scaledFont(size: 10.5, weight: .medium)
                                 .foregroundStyle(.cyan.opacity(0.92))
                             }
                         }
@@ -227,15 +227,17 @@ struct LandmarkLightboxView: View {
                             HStack(spacing: 4) { Text("Next"); Image(systemName: "chevron.right") }
                         }
                     }
+                    .scaledFont(size: 11)
                     .buttonStyle(.bordered)
                     .controlSize(.small)
                 }
             }
             .padding(18)
-            .frame(maxWidth: 920)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .atlasGlassCard(cornerRadius: 22)
             .foregroundStyle(.white)
-            .padding(28)
+            .padding(.horizontal, 28)
+            .padding(.vertical, 20)
         }
     }
 }

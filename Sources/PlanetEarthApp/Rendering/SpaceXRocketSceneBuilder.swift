@@ -1082,7 +1082,7 @@ enum SpaceXRocketSceneBuilder {
         }
     }
 
-    private static func assembleParts(_ parts: [RocketPartRig], into parent: SCNNode) {
+    static func assembleParts(_ parts: [RocketPartRig], into parent: SCNNode) {
         for part in parts {
             part.rootNode.position = SCNVector3(part.assembledPos.x, part.assembledPos.y, part.assembledPos.z)
             part.rootNode.eulerAngles = SCNVector3(part.assembledEuler.x, part.assembledEuler.y, part.assembledEuler.z)
@@ -1204,7 +1204,7 @@ enum SpaceXRocketSceneBuilder {
 
     // MARK: - Studio Lighting Scene
 
-    private static func makeBaseStudioScene() -> SCNScene {
+    static func makeBaseStudioScene() -> SCNScene {
         let scene = SCNScene()
         let mats = SpaceXMaterialLibrary.shared
         scene.background.contents = NSColor.clear
