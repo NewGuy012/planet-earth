@@ -37,6 +37,9 @@ final class InteractiveMTKView: MTKView {
         super.viewDidMoveToWindow()
         removeOcclusionObserver()
         guard let window else {
+            dragOrigin = nil
+            lastDrag = nil
+            onDragStateChanged?(false)
             onOcclusionChanged?(true)
             return
         }
@@ -153,6 +156,9 @@ struct GlobeCanvasView: NSViewRepresentable {
         let view = InteractiveMTKView(frame: .zero, device: renderer.device)
         view.colorPixelFormat = .bgra8Unorm
         view.depthStencilPixelFormat = .depth32Float
+        if renderer.device.supportsFamily(.apple1) {
+            view.depthStencilStorageMode = .memoryless
+        }
         view.sampleCount = renderer.sampleCount
         view.clearColor = MTLClearColor(red: 0.014, green: 0.019, blue: 0.038, alpha: 1.0)
         view.preferredFramesPerSecond = 120
