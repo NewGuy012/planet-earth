@@ -12,7 +12,7 @@ struct InspectorCardView: View {
     private static let minHeight: CGFloat = 180
 
     @Environment(\.uiUpScale) private var upScale
-    @Bindable var vm: AtlasViewModel
+    let vm: AtlasViewModel
     let target: SelectionTarget
     let containerSize: CGSize
     let bottomInset: CGFloat
@@ -29,10 +29,6 @@ struct InspectorCardView: View {
     @State private var resizeStart: (corner: ResizeCorner, size: CGSize, offset: CGSize)? = nil
     @State private var hoveredResizeCorner: ResizeCorner? = nil
     @State private var isPinHovering = false
-    @State private var hoveredInteriorLayerIndex: Int? = nil
-    @State private var isSurfaceExpanded = true
-    @State private var isFunFactsExpanded = true
-    @State private var isInteriorExpanded = false
 
     private var isDragging: Bool { liveTranslation != nil }
 
@@ -78,6 +74,7 @@ struct InspectorCardView: View {
                     .atlasGlassCard(cornerRadius: Self.cardCornerRadius)
                     .foregroundStyle(.white)
                     .contentShape(RoundedRectangle(cornerRadius: Self.cardCornerRadius, style: .continuous))
+                    .excludeFromTitlebarDoubleClick()
                     .onGeometryChange(for: CGSize.self) { $0.size } action: { newSize in
                         cardSize = newSize
                         clampStoredOffset()
@@ -105,17 +102,8 @@ struct InspectorCardView: View {
             clampCustomSize()
             clampStoredOffset()
         }
-        .onChange(of: target) { _, _ in
-            hoveredInteriorLayerIndex = nil
-            isSurfaceExpanded = true
-            isFunFactsExpanded = true
-            isInteriorExpanded = false
-            syncInteriorHighlight()
-        }
         .onDisappear {
             resizeStart = nil
-            hoveredInteriorLayerIndex = nil
-            syncInteriorHighlight()
         }
     }
 
@@ -126,38 +114,8 @@ struct InspectorCardView: View {
                 .padding(.horizontal, 16)
                 .padding(.top, 16)
 
-            ViewThatFits(in: .vertical) {
-                detailContent
-                ScrollView(.vertical, showsIndicators: true) {
-                    detailContent
-                }
-                .scrollIndicators(.visible)
-            }
+            InspectorDetailView(vm: vm, target: target)
         }
-    }
-
-    private var detailContent: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            switch target {
-            case .country(let country):
-                countryContent(country)
-            case .body(let body):
-                bodyContent(body)
-            case .landmark(let landmark):
-                landmarkContent(landmark)
-            case .mission(let mission):
-                missionContent(mission)
-            case .constellation(let constellation):
-                constellationContent(constellation)
-            case .solarZone(let zone):
-                solarZoneContent(zone)
-            case .halleyComet:
-                halleyContent()
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 16)
-        .padding(.bottom, 16)
     }
 
     private var headerInfo: (badge: String, title: String, subtitle: String) {
@@ -341,14 +299,121 @@ struct InspectorCardView: View {
         }
     }
 
+    // MARK: - Header
+
+    private func header(badge: String, title: String, subtitle: String) -> some View {
+        HStack(alignment: .top, spacing: 6) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(badge.uppercased())
+                    .scaledFont(size: 9, weight: .bold, design: .rounded)
+                    .tracking(0.9)
+                    .foregroundStyle(.cyan.opacity(0.92))
+                Text(title)
+                    .scaledFont(size: 19, weight: .semibold, design: .rounded)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(subtitle)
+                    .scaledFont(size: 11)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+            .pointerStyle(isDragging ? .grabActive : .grabIdle)
+
+            HStack(spacing: 6) {
+                if isDisplaced {
+                    Button(action: resetPosition) {
+                        Image(systemName: "pin.circle.fill")
+                            .scaledFont(size: 18)
+                            .foregroundStyle(.cyan.opacity(isPinHovering ? 1.0 : 0.78))
+                    }
+                    .buttonStyle(.plain)
+                    .onHover { isPinHovering = $0 }
+                    .help("Reset position")
+                    .accessibilityLabel("Reset position")
+                    .transition(.scale(scale: 0.7).combined(with: .opacity))
+                }
+
+                Button {
+                    vm.clearSelection()
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .scaledFont(size: 18)
+                        .foregroundStyle(.white.opacity(0.45))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Close inspector")
+            }
+            .animation(.spring(response: 0.24, dampingFraction: 0.85), value: isDisplaced)
+        }
+    }
+}
+
+/// Isolated from `InspectorCardView`'s drag/resize `@State` so dragging the card never re-evaluates `ViewThatFits` or detail content.
+private struct InspectorDetailView: View {
+    let vm: AtlasViewModel
+    let target: SelectionTarget
+
+    @State private var hoveredInteriorLayerIndex: Int? = nil
+    @State private var isSurfaceExpanded = true
+    @State private var isFunFactsExpanded = true
+    @State private var isInteriorExpanded = false
+
+    var body: some View {
+        ViewThatFits(in: .vertical) {
+            detailContent
+            ScrollView(.vertical, showsIndicators: true) {
+                detailContent
+            }
+            .scrollIndicators(.visible)
+        }
+        .onChange(of: target) { _, _ in
+            hoveredInteriorLayerIndex = nil
+            isSurfaceExpanded = true
+            isFunFactsExpanded = true
+            isInteriorExpanded = false
+            syncInteriorHighlight()
+        }
+        .onDisappear {
+            hoveredInteriorLayerIndex = nil
+            syncInteriorHighlight()
+        }
+    }
+
+    private var detailContent: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            switch target {
+            case .country(let country):
+                countryContent(country)
+            case .body(let body):
+                bodyContent(body)
+            case .landmark(let landmark):
+                landmarkContent(landmark)
+            case .mission(let mission):
+                missionContent(mission)
+            case .constellation(let constellation):
+                constellationContent(constellation)
+            case .solarZone(let zone):
+                solarZoneContent(zone)
+            case .halleyComet:
+                halleyContent()
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 16)
+        .padding(.bottom, 16)
+    }
+
     // MARK: - Country Inspector
 
     @ViewBuilder
     private func countryContent(_ c: Country) -> some View {
         HStack(spacing: 8) {
-            Label(c.currentLocalTimeString(), systemImage: "clock")
-                .scaledFont(size: 11, weight: .medium, design: .monospaced)
-                .foregroundStyle(.cyan.opacity(0.95))
+            TimelineView(.everyMinute) { ctx in
+                Label(c.currentLocalTimeString(referenceDate: ctx.date), systemImage: "clock")
+                    .scaledFont(size: 11, weight: .medium, design: .monospaced)
+                    .foregroundStyle(.cyan.opacity(0.95))
+            }
             Spacer()
             if let cw = vm.selectedCapitalWeather {
                 HStack(spacing: 5) {
@@ -498,50 +563,23 @@ struct InspectorCardView: View {
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.orange.opacity(0.28), lineWidth: 0.6))
         }
 
-        VStack(alignment: .leading, spacing: isSurfaceExpanded ? 6 : 0) {
-            Button {
-                withAnimation(.spring(response: 0.26, dampingFraction: 0.86)) {
-                    isSurfaceExpanded.toggle()
-                }
-            } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: b.isEarth ? "sun.max.fill" : "figure.stand")
-                        .scaledFont(size: 9.5, weight: .semibold)
-                        .foregroundStyle(.cyan)
-                    Text("ON THE SURFACE")
-                        .scaledFont(size: 9, weight: .bold, design: .rounded)
-                        .tracking(0.7)
-                        .foregroundStyle(.cyan.opacity(0.92))
-                    Spacer()
-                    Image(systemName: "chevron.right")
-                        .scaledFont(size: 9, weight: .semibold)
-                        .foregroundStyle(.cyan.opacity(0.7))
-                        .rotationEffect(.degrees(isSurfaceExpanded ? 90 : 0))
-                }
-                .contentShape(Rectangle())
+        CollapsibleInspectorSection(
+            title: "ON THE SURFACE",
+            icon: b.isEarth ? "sun.max.fill" : "figure.stand",
+            tint: .cyan,
+            accessibilitySubject: "surface details",
+            isExpanded: $isSurfaceExpanded
+        ) {
+            HStack(spacing: 5) {
+                pill(b.surfaceExperience.feelTag, color: .cyan)
+                pill(b.surfaceExperience.survivalTime, color: b.isEarth ? .green : .orange)
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(isSurfaceExpanded ? "Collapse surface details" : "Expand surface details")
 
-            if isSurfaceExpanded {
-                HStack(spacing: 5) {
-                    pill(b.surfaceExperience.feelTag, color: .cyan)
-                    pill(b.surfaceExperience.survivalTime, color: b.isEarth ? .green : .orange)
-                }
-
-                Text(b.surfaceExperience.summary)
-                    .scaledFont(size: 11.5)
-                    .foregroundStyle(.white.opacity(0.88))
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            Text(b.surfaceExperience.summary)
+                .scaledFont(size: 11.5)
+                .foregroundStyle(.white.opacity(0.88))
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(.cyan.opacity(0.18), lineWidth: 0.6)
-        )
 
         funFactsSection(b.funFacts)
 
@@ -667,36 +705,21 @@ struct InspectorCardView: View {
     @ViewBuilder
     private func interiorLayersSection(_ b: PlanetaryBody) -> some View {
         let layers = b.interiorLayers
-        VStack(alignment: .leading, spacing: isInteriorExpanded ? 6 : 0) {
-            HStack(spacing: 8) {
-                Button {
-                    withAnimation(.spring(response: 0.26, dampingFraction: 0.86)) {
-                        isInteriorExpanded.toggle()
-                        if !isInteriorExpanded {
-                            hoveredInteriorLayerIndex = nil
-                            syncInteriorHighlight()
-                        }
-                    }
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "circle.dashed.inset.filled")
-                            .scaledFont(size: 9.5, weight: .semibold)
-                            .foregroundStyle(.orange)
-                        Text("PLANETARY INTERIOR")
-                            .scaledFont(size: 9, weight: .bold, design: .rounded)
-                            .tracking(0.7)
-                            .foregroundStyle(.orange.opacity(0.92))
-                        Spacer()
-                        Image(systemName: "chevron.right")
-                            .scaledFont(size: 9, weight: .semibold)
-                            .foregroundStyle(.orange.opacity(0.7))
-                            .rotationEffect(.degrees(isInteriorExpanded ? 90 : 0))
-                    }
-                    .contentShape(Rectangle())
+        CollapsibleInspectorSection(
+            title: "PLANETARY INTERIOR",
+            icon: "circle.dashed.inset.filled",
+            tint: .orange,
+            accessibilitySubject: "planetary interior",
+            fillOpacity: 0.04,
+            borderOpacity: 0.22,
+            isExpanded: $isInteriorExpanded,
+            onToggle: { expanded in
+                if !expanded {
+                    hoveredInteriorLayerIndex = nil
+                    syncInteriorHighlight()
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(isInteriorExpanded ? "Collapse planetary interior" : "Expand planetary interior")
-
+            },
+            headerTrailing: {
                 if isInteriorExpanded && vm.highlightedInteriorLayerIndex != nil {
                     Button("Clear") {
                         hoveredInteriorLayerIndex = nil
@@ -709,16 +732,11 @@ struct InspectorCardView: View {
                     .accessibilityLabel("Clear highlighted interior layer")
                 }
             }
-
-            if isInteriorExpanded {
-                ForEach(Array(layers.enumerated()), id: \.element.id) { idx, layer in
-                    interiorLayerRow(idx: idx, layer: layer)
-                }
+        ) {
+            ForEach(Array(layers.enumerated()), id: \.element.id) { idx, layer in
+                interiorLayerRow(idx: idx, layer: layer)
             }
         }
-        .padding(10)
-        .background(.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.orange.opacity(0.22), lineWidth: 0.6))
     }
 
     private func interiorLayerRow(idx: Int, layer: PlanetaryLayer) -> some View {
@@ -783,6 +801,7 @@ struct InspectorCardView: View {
 
     private func syncInteriorHighlight() {
         vm.renderer.highlightedInteriorLayerIndex = Int32(hoveredInteriorLayerIndex ?? vm.highlightedInteriorLayerIndex ?? -1)
+        vm.renderer.requestRender()
     }
 
     // MARK: - NASA Missions & Instruments
@@ -1016,17 +1035,21 @@ struct InspectorCardView: View {
             let uniqueStars: [ConstellationArtwork.Point2]
         }
 
+        @MainActor private static var cache: [String: PrecomputedDiagram] = [:]
+
         let constellation: Constellation
         private let diagram: PrecomputedDiagram
 
+        @MainActor
         init(constellation: Constellation) {
             self.constellation = constellation
+            if let cached = Self.cache[constellation.id] {
+                self.diagram = cached
+                return
+            }
             let frame = ConstellationArtwork.tangentFrame(for: constellation)
-            let artwork = ConstellationArtwork.strokes(for: constellation.id)
-            let strokes: [(points: [ConstellationArtwork.Point2], closed: Bool)] = artwork?.compactMap { stroke in
-                let sampled = ConstellationArtwork.sampledPoints(for: stroke)
-                return sampled.count >= 2 ? (sampled, stroke.closed) : nil
-            } ?? []
+            let sampled = ConstellationArtwork.sampledStrokes(for: constellation.id)
+            let strokes = sampled ?? []
 
             let segs = constellation.segments
             var starSegments: [(ConstellationArtwork.Point2, ConstellationArtwork.Point2)] = []
@@ -1046,12 +1069,14 @@ struct InspectorCardView: View {
                 }
                 i += 4
             }
-            self.diagram = PrecomputedDiagram(
-                hasArtwork: artwork != nil,
+            let built = PrecomputedDiagram(
+                hasArtwork: sampled != nil,
                 strokes: strokes,
                 starSegments: starSegments,
                 uniqueStars: uniqueStars
             )
+            Self.cache[constellation.id] = built
+            self.diagram = built
         }
 
         var body: some View {
@@ -1127,53 +1152,6 @@ struct InspectorCardView: View {
 
     // MARK: - Shared Chrome
 
-    private func header(badge: String, title: String, subtitle: String) -> some View {
-        HStack(alignment: .top, spacing: 6) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(badge.uppercased())
-                    .scaledFont(size: 9, weight: .bold, design: .rounded)
-                    .tracking(0.9)
-                    .foregroundStyle(.cyan.opacity(0.92))
-                Text(title)
-                    .scaledFont(size: 19, weight: .semibold, design: .rounded)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text(subtitle)
-                    .scaledFont(size: 11)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
-            .pointerStyle(isDragging ? .grabActive : .grabIdle)
-
-            HStack(spacing: 6) {
-                if isDisplaced {
-                    Button(action: resetPosition) {
-                        Image(systemName: "pin.circle.fill")
-                            .scaledFont(size: 18)
-                            .foregroundStyle(.cyan.opacity(isPinHovering ? 1.0 : 0.78))
-                    }
-                    .buttonStyle(.plain)
-                    .onHover { isPinHovering = $0 }
-                    .help("Reset position")
-                    .accessibilityLabel("Reset position")
-                    .transition(.scale(scale: 0.7).combined(with: .opacity))
-                }
-
-                Button {
-                    vm.clearSelection()
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .scaledFont(size: 18)
-                        .foregroundStyle(.white.opacity(0.45))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Close inspector")
-            }
-            .animation(.spring(response: 0.24, dampingFraction: 0.85), value: isDisplaced)
-        }
-    }
-
     private func signatureRecordBanner(_ record: String) -> some View {
         HStack(spacing: 7) {
             Image(systemName: "trophy.fill")
@@ -1197,55 +1175,30 @@ struct InspectorCardView: View {
     @ViewBuilder
     private func funFactsSection(_ facts: [String]) -> some View {
         if !facts.isEmpty {
-            VStack(alignment: .leading, spacing: isFunFactsExpanded ? 7 : 0) {
-                Button {
-                    withAnimation(.spring(response: 0.26, dampingFraction: 0.86)) {
-                        isFunFactsExpanded.toggle()
-                    }
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "sparkles")
-                            .scaledFont(size: 9.5, weight: .semibold)
-                            .foregroundStyle(.yellow)
-                        Text("DID YOU KNOW?")
-                            .scaledFont(size: 9, weight: .bold, design: .rounded)
-                            .tracking(0.7)
-                            .foregroundStyle(.yellow.opacity(0.92))
-                        Spacer()
-                        Image(systemName: "chevron.right")
-                            .scaledFont(size: 9, weight: .semibold)
-                            .foregroundStyle(.yellow.opacity(0.7))
-                            .rotationEffect(.degrees(isFunFactsExpanded ? 90 : 0))
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(isFunFactsExpanded ? "Collapse fun facts" : "Expand fun facts")
-
-                if isFunFactsExpanded {
-                    VStack(alignment: .leading, spacing: 6) {
-                        ForEach(facts, id: \.self) { fact in
-                            HStack(alignment: .top, spacing: 7) {
-                                Circle()
-                                    .fill(Color.yellow.opacity(0.85))
-                                    .frame(width: 4.5, height: 4.5)
-                                    .padding(.top, 5.5)
-                                Text(fact)
-                                    .scaledFont(size: 11.5)
-                                    .foregroundStyle(.white.opacity(0.88))
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
+            CollapsibleInspectorSection(
+                title: "DID YOU KNOW?",
+                icon: "sparkles",
+                tint: .yellow,
+                accessibilitySubject: "fun facts",
+                contentSpacing: 7,
+                borderOpacity: 0.20,
+                isExpanded: $isFunFactsExpanded
+            ) {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(facts, id: \.self) { fact in
+                        HStack(alignment: .top, spacing: 7) {
+                            Circle()
+                                .fill(Color.yellow.opacity(0.85))
+                                .frame(width: 4.5, height: 4.5)
+                                .padding(.top, 5.5)
+                            Text(fact)
+                                .scaledFont(size: 11.5)
+                                .foregroundStyle(.white.opacity(0.88))
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                     }
                 }
             }
-            .padding(10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(.yellow.opacity(0.20), lineWidth: 0.6)
-            )
         }
     }
 
@@ -1258,5 +1211,89 @@ struct InspectorCardView: View {
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
             .background(color.opacity(0.14), in: Capsule())
+    }
+}
+
+private struct CollapsibleInspectorSection<HeaderTrailing: View, Content: View>: View {
+    let title: String
+    let icon: String
+    let tint: Color
+    let accessibilitySubject: String
+    var contentSpacing: CGFloat = 6
+    var fillOpacity: Double = 0.06
+    var borderOpacity: Double = 0.18
+    @Binding var isExpanded: Bool
+    var onToggle: ((Bool) -> Void)? = nil
+    @ViewBuilder var headerTrailing: () -> HeaderTrailing
+    @ViewBuilder var content: () -> Content
+
+    init(
+        title: String,
+        icon: String,
+        tint: Color,
+        accessibilitySubject: String,
+        contentSpacing: CGFloat = 6,
+        fillOpacity: Double = 0.06,
+        borderOpacity: Double = 0.18,
+        isExpanded: Binding<Bool>,
+        onToggle: ((Bool) -> Void)? = nil,
+        @ViewBuilder headerTrailing: @escaping () -> HeaderTrailing = { EmptyView() },
+        @ViewBuilder content: @escaping () -> Content
+    ) {
+        self.title = title
+        self.icon = icon
+        self.tint = tint
+        self.accessibilitySubject = accessibilitySubject
+        self.contentSpacing = contentSpacing
+        self.fillOpacity = fillOpacity
+        self.borderOpacity = borderOpacity
+        self._isExpanded = isExpanded
+        self.onToggle = onToggle
+        self.headerTrailing = headerTrailing
+        self.content = content
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: isExpanded ? contentSpacing : 0) {
+            HStack(spacing: 8) {
+                Button {
+                    withAnimation(.spring(response: 0.26, dampingFraction: 0.86)) {
+                        isExpanded.toggle()
+                        onToggle?(isExpanded)
+                    }
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: icon)
+                            .scaledFont(size: 9.5, weight: .semibold)
+                            .foregroundStyle(tint)
+                        Text(title)
+                            .scaledFont(size: 9, weight: .bold, design: .rounded)
+                            .tracking(0.7)
+                            .foregroundStyle(tint.opacity(0.92))
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .scaledFont(size: 9, weight: .semibold)
+                            .foregroundStyle(tint.opacity(0.7))
+                            .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(isExpanded ? "Collapse \(accessibilitySubject)" : "Expand \(accessibilitySubject)")
+
+                headerTrailing()
+            }
+
+            if isExpanded {
+                content()
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.white.opacity(fillOpacity), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(tint.opacity(borderOpacity), lineWidth: 0.6)
+        )
     }
 }

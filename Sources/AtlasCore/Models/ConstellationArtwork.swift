@@ -54,9 +54,12 @@ public enum ConstellationArtwork {
         strokes.map { sampledPoints(for: $0, subdivisions: 8) }
     }
 
-    /// Returns cached default-subdivision (8) sampled stroke polylines for a constellation ID.
-    public static func sampledStrokes(for constellationID: String) -> [[Point2]]? {
-        cachedSampledStrokes[constellationID]
+    /// Returns cached default-subdivision (8) sampled stroke polylines and closed flags for a constellation ID.
+    public static func sampledStrokes(for constellationID: String) -> [(points: [Point2], closed: Bool)]? {
+        guard let strokes = catalog[constellationID], let sampled = cachedSampledStrokes[constellationID] else { return nil }
+        return zip(strokes, sampled).compactMap { stroke, pts in
+            pts.count >= 2 ? (pts, stroke.closed) : nil
+        }
     }
 
     public static func tangentFrame(for constellation: Constellation) -> TangentFrame {

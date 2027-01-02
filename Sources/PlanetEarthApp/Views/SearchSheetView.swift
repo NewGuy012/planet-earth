@@ -55,9 +55,77 @@ struct SearchSheetView: View {
         }
     }
 
+    private static let posixLocale = Locale(identifier: "en_US_POSIX")
+
+    private static func fold(_ text: String) -> String {
+        text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: posixLocale)
+    }
+
+    @MainActor
+    private struct StaticCatalogIndex {
+        let bodies: [(body: PlanetaryBody, name: String)]
+        let landmarks: [(landmark: PlanetaryLandmark, searchable: String)]
+        let missions: [(mission: SpaceMission, searchable: String)]
+        let solarZones: [(zone: SolarSystemZone, searchable: String)]
+        let spaceXMissions: [(mission: SpaceXMission, searchable: String)]
+        let spaceXRockets: [(rocket: SpaceXRocket, searchable: String)]
+        let spaceXEngines: [(engine: SpaceXEngine, searchable: String)]
+
+        static let shared: StaticCatalogIndex = {
+            let bodies = SolarSystemCatalog.allBodies.map { ($0, SearchSheetView.fold($0.name)) }
+            let landmarks = LandmarkCatalog.allLandmarks.map {
+                ($0, SearchSheetView.fold("\($0.name) \($0.locationName) \($0.era.rawValue)"))
+            }
+            let missions = SpaceMissionCatalog.allMissions.map { m in
+                let instText = m.instruments.map { "\($0.name) \($0.category) \($0.role)" }.joined(separator: " ")
+                return (m, SearchSheetView.fold("\(m.name) \(m.shortLabel) \(m.agency) \(instText)"))
+            }
+            let zones = SolarSystemPhenomenaCatalog.zones.map {
+                ($0, SearchSheetView.fold("\($0.name) \($0.subtitle)"))
+            }
+            let sxMissions = SpaceXCatalog.missions.map {
+                ($0, SearchSheetView.fold("\($0.title) \($0.id)"))
+            }
+            let sxRockets = SpaceXCatalog.rockets.map {
+                ($0, SearchSheetView.fold("\($0.name) \($0.id.rawValue)"))
+            }
+            let sxEngines = SpaceXEngineCatalog.engines.map {
+                ($0, SearchSheetView.fold("\($0.name) \($0.shortName) \($0.family) \($0.propellants)"))
+            }
+            return StaticCatalogIndex(
+                bodies: bodies,
+                landmarks: landmarks,
+                missions: missions,
+                solarZones: zones,
+                spaceXMissions: sxMissions,
+                spaceXRockets: sxRockets,
+                spaceXEngines: sxEngines
+            )
+        }()
+    }
+
+    @MainActor
+    private final class RepositorySearchCache {
+        static var cachedCounts: (Int, Int)?
+        static var countries: [(country: Country, nameAndCapital: String, aliases: [String])] = []
+        static var constellations: [(constellation: Constellation, searchable: String)] = []
+
+        static func ensureLoaded(for repo: AtlasRepository) {
+            let counts = (repo.countries.count, repo.constellations.count)
+            if let existing = cachedCounts, existing == counts { return }
+            cachedCounts = counts
+            countries = repo.countries.map { c in
+                (c, SearchSheetView.fold("\(c.name) \(c.capital)"), c.acceptedAliases.map(SearchSheetView.fold))
+            }
+            constellations = repo.constellations.map { k in
+                (k, SearchSheetView.fold("\(k.name) \(k.englishName)"))
+            }
+        }
+    }
+
     private func computeResults() -> [SearchResult] {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        func has(_ text: String) -> Bool { text.localizedCaseInsensitiveContains(q) }
+        let fq = Self.fold(q)
         let visibleMissions = SpaceMissionCatalog.visibleMissions(
             plutoUnlocked: vm.progress.plutoUnlocked,
             halleyUnlocked: vm.progress.halleyUnlocked
@@ -70,7 +138,7 @@ struct SearchSheetView: View {
             }
         }
 
-        if q.isEmpty {
+        if fq.isEmpty {
             switch filter {
             case .all:
                 SolarSystemCatalog.primaryBodies.prefix(5).forEach { appendUnique(.body($0)) }
@@ -93,18 +161,40 @@ struct SearchSheetView: View {
             return filter == .wonders ? items : Array(items.prefix(18))
         }
 
-        if filter == .all,
-           has("spacex") || has("starship") || has("falcon") || has("dragon") || has("boca") || has("mechazilla") || has("mars landing") {
-            SpaceXCatalog.missions.forEach { appendUnique(.spaceX($0)) }
-            SpaceXCatalog.rockets.forEach { appendUnique(.rocket($0)) }
-        }
-        if filter == .all {
-            let genericEngineQuery = has("spacex") || has("rocket engine") || q.caseInsensitiveCompare("engine") == .orderedSame || q.caseInsensitiveCompare("engines") == .orderedSame
-            for eng in SpaceXEngineCatalog.engines where genericEngineQuery || has(eng.name) || has(eng.shortName) || has(eng.family) || has(eng.propellants) {
-                appendUnique(.engine(eng))
+        let idx = StaticCatalogIndex.shared
+        RepositorySearchCache.ensureLoaded(for: vm.repository)
+
+        func matchesKeyword(_ keywords: [String], minPrefix: Int = 3) -> Bool {
+            keywords.contains { kw in
+                fq.contains(kw) || (fq.count >= minPrefix && kw.hasPrefix(fq))
             }
         }
-        let matchesPlutoEgg = ["pluto", "9th planet", "ninth planet", "dwarf planet", "charon", "tombaugh", "new horizons"].contains { q.localizedCaseInsensitiveContains($0) }
+
+        let isExplicitSpaceX = matchesKeyword(["spacex", "boca chica", "mechazilla", "super heavy"], minPrefix: 3)
+            || fq.contains("mars landing")
+        let isSpaceXVehicleQuery = isExplicitSpaceX
+            || matchesKeyword(["starship", "falcon", "dragon", "raptor", "merlin", "draco"], minPrefix: 3)
+
+        func appendSpaceXMatches() {
+            guard filter == .all else { return }
+            for entry in idx.spaceXMissions where isExplicitSpaceX || (fq.count >= 3 && entry.searchable.contains(fq)) {
+                appendUnique(.spaceX(entry.mission))
+            }
+            for entry in idx.spaceXRockets where isExplicitSpaceX || (fq.count >= 3 && entry.searchable.contains(fq)) {
+                appendUnique(.rocket(entry.rocket))
+            }
+            let genericEngineQuery = isExplicitSpaceX || fq == "engine" || fq == "engines" || fq.contains("rocket engine")
+            for entry in idx.spaceXEngines where genericEngineQuery || (fq.count >= 2 && entry.searchable.contains(fq)) {
+                appendUnique(.engine(entry.engine))
+            }
+        }
+
+        // Only lead with SpaceX when the user actually typed a SpaceX/vehicle/engine keyword.
+        if isSpaceXVehicleQuery {
+            appendSpaceXMatches()
+        }
+
+        let matchesPlutoEgg = matchesKeyword(["pluto", "9th planet", "ninth planet", "dwarf planet", "charon", "tombaugh", "new horizons"])
         if matchesPlutoEgg {
             if filter == .all || filter == .worlds {
                 appendUnique(vm.progress.plutoUnlocked ? .body(SolarSystemCatalog.pluto) : .plutoEasterEgg)
@@ -113,54 +203,72 @@ struct SearchSheetView: View {
                 appendUnique(.mission(nh))
             }
         }
-        let matchesHalleyEgg = ["halley", "comet", "1p/halley", "2061", "1986", "giotto", "orionids", "aquariids"].contains { q.localizedCaseInsensitiveContains($0) }
+        let matchesHalleyEgg = matchesKeyword(["halley", "comet", "1p/halley", "2061", "1986", "giotto", "orionids", "aquariids"])
         if matchesHalleyEgg {
             if filter == .all || filter == .worlds { appendUnique(.halleyEasterEgg) }
             if (filter == .all || filter == .missions), let giotto = SpaceMissionCatalog.mission(id: "giotto") {
                 appendUnique(.mission(giotto))
             }
         }
-        if filter == .all {
-            if ["hohmann", "mars window", "launch window"].contains(where: { q.localizedCaseInsensitiveContains($0) }) { appendUnique(.marsWindow) }
-            if ["eclipse", "solar eclipse", "totality"].contains(where: { q.localizedCaseInsensitiveContains($0) }) { appendUnique(.solarEvent(.solarEclipse)) }
-            if ["eclipse", "lunar", "blood moon"].contains(where: { q.localizedCaseInsensitiveContains($0) }) { appendUnique(.solarEvent(.lunarEclipse)) }
-            if ["parade", "align", "syzygy", "line up", "eclipse"].contains(where: { q.localizedCaseInsensitiveContains($0) }) { appendUnique(.solarEvent(.planetParade)) }
-            if ["size", "scale", "lineup", "compare"].contains(where: { q.localizedCaseInsensitiveContains($0) }) { appendUnique(.sizeLineup) }
-            SolarSystemPhenomenaCatalog.zones.filter {
-                has($0.name) || has($0.subtitle) || (q.localizedCaseInsensitiveContains("goldilocks") && $0.id == "habitable-zone")
-            }.forEach { appendUnique(.solarZone($0)) }
-        }
 
         if filter == .all || filter == .worlds {
-            SolarSystemCatalog.allBodies.filter { b in
-                if !vm.progress.plutoUnlocked && (b.id == "pluto" || b.id == "charon") { return false }
-                return has(b.name)
-            }.forEach { appendUnique(.body($0)) }
+            for entry in idx.bodies {
+                if !vm.progress.plutoUnlocked && (entry.body.id == "pluto" || entry.body.id == "charon") { continue }
+                if entry.name.contains(fq) { appendUnique(.body(entry.body)) }
+            }
         }
         if filter == .all {
-            vm.repository.countries.filter {
-                has($0.name) || has($0.capital) || $0.acceptedAliases.contains { $0.caseInsensitiveCompare(q) == .orderedSame }
-            }.prefix(8).forEach { appendUnique(.country($0)) }
+            var count = 0
+            for entry in RepositorySearchCache.countries {
+                if entry.nameAndCapital.contains(fq) || entry.aliases.contains(fq) {
+                    appendUnique(.country(entry.country))
+                    count += 1
+                    if count == 8 { break }
+                }
+            }
         }
         if filter == .all || filter == .wonders {
-            let matching = LandmarkCatalog.allLandmarks.filter { lm in
-                if !vm.progress.plutoUnlocked && lm.bodyID == "pluto" { return false }
-                if filter == .wonders, let era = wonderEraFilter, lm.era != era { return false }
-                return has(lm.name) || has(lm.locationName) || has(lm.era.rawValue)
+            var count = 0
+            for entry in idx.landmarks {
+                if !vm.progress.plutoUnlocked && entry.landmark.bodyID == "pluto" { continue }
+                if filter == .wonders, let era = wonderEraFilter, entry.landmark.era != era { continue }
+                if entry.searchable.contains(fq) {
+                    appendUnique(.landmark(entry.landmark))
+                    count += 1
+                    if filter != .wonders && count == 6 { break }
+                }
             }
-            (filter == .wonders ? matching : Array(matching.prefix(6))).forEach { appendUnique(.landmark($0)) }
         }
         if filter == .all || filter == .missions {
-            visibleMissions.filter { m in
-                has(m.name) || has(m.shortLabel) || has(m.agency) || m.instruments.contains {
-                    has($0.name) || has($0.category) || has($0.role)
+            var count = 0
+            for entry in idx.missions {
+                if !vm.progress.plutoUnlocked && entry.mission.bodyID == "pluto" { continue }
+                if !vm.progress.halleyUnlocked && entry.mission.bodyID == "halley" { continue }
+                if entry.searchable.contains(fq) {
+                    appendUnique(.mission(entry.mission))
+                    count += 1
+                    if count == 10 { break }
                 }
-            }.prefix(10).forEach { appendUnique(.mission($0)) }
+            }
         }
         if filter == .all {
-            vm.repository.constellations.filter {
-                has($0.name) || has($0.englishName)
-            }.prefix(5).forEach { appendUnique(.constellation($0)) }
+            if matchesKeyword(["hohmann", "mars window", "launch window"], minPrefix: 4) { appendUnique(.marsWindow) }
+            if matchesKeyword(["eclipse", "solar eclipse", "totality"], minPrefix: 4) { appendUnique(.solarEvent(.solarEclipse)) }
+            if matchesKeyword(["eclipse", "lunar", "blood moon"], minPrefix: 4) { appendUnique(.solarEvent(.lunarEclipse)) }
+            if matchesKeyword(["parade", "align", "syzygy", "line up", "eclipse"], minPrefix: 4) { appendUnique(.solarEvent(.planetParade)) }
+            if matchesKeyword(["size", "scale", "lineup", "compare"], minPrefix: 4) { appendUnique(.sizeLineup) }
+            for entry in idx.solarZones where entry.searchable.contains(fq) || (fq.contains("goldilocks") && entry.zone.id == "habitable-zone") {
+                appendUnique(.solarZone(entry.zone))
+            }
+            var constCount = 0
+            for entry in RepositorySearchCache.constellations where entry.searchable.contains(fq) {
+                appendUnique(.constellation(entry.constellation))
+                constCount += 1
+                if constCount == 5 { break }
+            }
+            if !isSpaceXVehicleQuery {
+                appendSpaceXMatches()
+            }
         }
         return filter == .wonders ? items : Array(items.prefix(16))
     }
@@ -284,6 +392,7 @@ struct SearchSheetView: View {
         .frame(width: min(660, 520 * upScale))
         .atlasGlassCard(cornerRadius: 22)
         .foregroundStyle(.white)
+        .excludeFromTitlebarDoubleClick()
         .onAppear {
             refreshResults()
             focused = true
@@ -348,6 +457,10 @@ struct SearchSheetView: View {
 
     private func activate(_ res: SearchResult) {
         vm.showSearch = false
+        if case .explore = vm.mode {
+        } else {
+            vm.setMode(.explore)
+        }
         switch res {
         case .body(let b): vm.switchBody(b)
         case .country(let c): vm.selectCountry(c, zoomIn: true)

@@ -12,6 +12,7 @@ enum LandmarkImageCache {
         return c
     }()
     private static var missingIDs: Set<String> = []
+    private static var inFlight: [String: Task<NSImage?, Never>] = [:]
 
     static func cachedImage(for landmarkID: String) -> NSImage? {
         cache.object(forKey: landmarkID as NSString)
@@ -20,21 +21,29 @@ enum LandmarkImageCache {
     static func loadImage(for landmarkID: String, repository: AtlasRepository) async -> NSImage? {
         if let hit = cachedImage(for: landmarkID) { return hit }
         if missingIDs.contains(landmarkID) { return nil }
-        let decoded: (cgImage: CGImage, cost: Int)? = await Task.detached(priority: .userInitiated) {
-            guard let url = repository.landmarkImageURL(id: landmarkID),
-                  let src = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
-                  let cg = CGImageSourceCreateImageAtIndex(src, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary) else {
+        if let existing = inFlight[landmarkID] {
+            return await existing.value
+        }
+        let task = Task<NSImage?, Never> {
+            let decoded: (cgImage: CGImage, cost: Int)? = await Task.detached(priority: .userInitiated) {
+                guard let url = repository.landmarkImageURL(id: landmarkID),
+                      let src = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
+                      let cg = CGImageSourceCreateImageAtIndex(src, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary) else {
+                    return nil
+                }
+                return (cg, cg.bytesPerRow * cg.height)
+            }.value
+            inFlight[landmarkID] = nil
+            guard let decoded else {
+                missingIDs.insert(landmarkID)
                 return nil
             }
-            return (cg, cg.bytesPerRow * cg.height)
-        }.value
-        guard let decoded else {
-            missingIDs.insert(landmarkID)
-            return nil
+            let img = NSImage(cgImage: decoded.cgImage, size: NSSize(width: decoded.cgImage.width, height: decoded.cgImage.height))
+            cache.setObject(img, forKey: landmarkID as NSString, cost: decoded.cost)
+            return img
         }
-        let img = NSImage(cgImage: decoded.cgImage, size: NSSize(width: decoded.cgImage.width, height: decoded.cgImage.height))
-        cache.setObject(img, forKey: landmarkID as NSString, cost: decoded.cost)
-        return img
+        inFlight[landmarkID] = task
+        return await task.value
     }
 }
 
@@ -44,10 +53,10 @@ struct LandmarkHeroPhotoView: View {
     let onExpand: () -> Void
 
     @State private var isHovering = false
-    @State private var loadedImage: NSImage?
+    @State private var loaded: (id: String, image: NSImage)?
 
     private var image: NSImage? {
-        LandmarkImageCache.cachedImage(for: landmark.id) ?? loadedImage
+        LandmarkImageCache.cachedImage(for: landmark.id) ?? (loaded?.id == landmark.id ? loaded?.image : nil)
     }
 
     var body: some View {
@@ -124,7 +133,11 @@ struct LandmarkHeroPhotoView: View {
         .help("Click to enlarge photo")
         .accessibilityLabel("Enlarge photo of \(landmark.name)")
         .task(id: landmark.id) {
-            loadedImage = await LandmarkImageCache.loadImage(for: landmark.id, repository: repository)
+            let targetID = landmark.id
+            if LandmarkImageCache.cachedImage(for: targetID) != nil { return }
+            let img = await LandmarkImageCache.loadImage(for: targetID, repository: repository)
+            guard !Task.isCancelled, targetID == landmark.id else { return }
+            loaded = img.map { (targetID, $0) }
         }
     }
 }
@@ -132,10 +145,10 @@ struct LandmarkHeroPhotoView: View {
 struct LandmarkLightboxView: View {
     let vm: AtlasViewModel
     let landmark: PlanetaryLandmark
-    @State private var loadedImage: NSImage?
+    @State private var loaded: (id: String, image: NSImage)?
 
     private var image: NSImage? {
-        LandmarkImageCache.cachedImage(for: landmark.id) ?? loadedImage
+        LandmarkImageCache.cachedImage(for: landmark.id) ?? (loaded?.id == landmark.id ? loaded?.image : nil)
     }
 
     private var validatedSourceURL: URL? {
@@ -260,8 +273,13 @@ struct LandmarkLightboxView: View {
             .padding(.horizontal, 28)
             .padding(.vertical, 20)
         }
+        .excludeFromTitlebarDoubleClick()
         .task(id: landmark.id) {
-            loadedImage = await LandmarkImageCache.loadImage(for: landmark.id, repository: vm.repository)
+            let targetID = landmark.id
+            if LandmarkImageCache.cachedImage(for: targetID) != nil { return }
+            let img = await LandmarkImageCache.loadImage(for: targetID, repository: vm.repository)
+            guard !Task.isCancelled, targetID == landmark.id else { return }
+            loaded = img.map { (targetID, $0) }
         }
     }
 }

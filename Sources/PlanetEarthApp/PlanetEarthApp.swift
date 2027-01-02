@@ -7,7 +7,7 @@ struct PlanetEarthApp: App {
     @AppStorage(UIFontScale.storageKey) private var uiFontScale: Double = UIFontScale.defaultScale
     @State private var viewModel: AtlasViewModel?
     @State private var startupError: String?
-    @State private var titlebarExcludedRects: [CGRect] = []
+    @State private var titlebarExcludedRectsBox = TitlebarExcludedRectsBox()
 
     private var clampedFontScale: Double { UIFontScale.clamp(uiFontScale) }
 
@@ -26,6 +26,11 @@ struct PlanetEarthApp: App {
 
     private func resetFontSize() {
         uiFontScale = UIFontScale.defaultScale
+    }
+
+    private func withAtlasVM(_ action: (AtlasViewModel) -> Void) {
+        guard let vm = viewModel, !vm.showSpaceX else { return }
+        action(vm)
     }
 
     init() {
@@ -71,9 +76,9 @@ struct PlanetEarthApp: App {
             }
             .scaledFont(size: 13)
             .environment(\.uiFontScale, CGFloat(clampedFontScale))
-            .onPreferenceChange(TitlebarExcludedRectsKey.self) { titlebarExcludedRects = $0 }
+            .onPreferenceChange(TitlebarExcludedRectsKey.self) { titlebarExcludedRectsBox.rects = $0 }
             .background {
-                TitlebarDoubleClickBridge(excludedRects: titlebarExcludedRects)
+                TitlebarDoubleClickBridge(excludedRectsBox: titlebarExcludedRectsBox)
                     .allowsHitTesting(false)
                 // AppKit's ⌘+ menu item requires Shift on US keyboards; mirror unshifted ⌘= without duplicating the menu entry.
                 Button("", action: increaseFontSize)
@@ -99,48 +104,40 @@ struct PlanetEarthApp: App {
                     .keyboardShortcut("0", modifiers: [.option, .command])
             }
             CommandMenu("Atlas") {
-                Button("Quick Search…") {
-                    guard let vm = viewModel, !vm.showSpaceX else { return }
-                    vm.lightboxLandmark = nil
-                    vm.showSearch = true
-                }
+                Button("Quick Search…") { withAtlasVM { $0.openSearch() } }
                     .keyboardShortcut("k", modifiers: .command)
-                Button("Find…") {
-                    guard let vm = viewModel, !vm.showSpaceX else { return }
-                    vm.lightboxLandmark = nil
-                    vm.showSearch = true
-                }
+                Button("Find…") { withAtlasVM { $0.openSearch() } }
                     .keyboardShortcut("f", modifiers: .command)
-                Button("Solar System Overview") { viewModel?.enterSolarSystemView() }
+                Button("Solar System Overview") { withAtlasVM { $0.enterSolarSystemView() } }
                     .keyboardShortcut("0", modifiers: .command)
                 Divider()
-                Button("Toggle Borders") { viewModel?.toggleBorders() }
+                Button("Toggle Borders") { withAtlasVM { $0.toggleBorders() } }
                     .keyboardShortcut("1", modifiers: .command)
-                Button("Toggle Terrain") { viewModel?.toggleTerrain() }
+                Button("Toggle Terrain") { withAtlasVM { $0.toggleTerrain() } }
                     .keyboardShortcut("2", modifiers: .command)
-                Button("Toggle Weather") { viewModel?.toggleWeather() }
+                Button("Toggle Weather") { withAtlasVM { $0.toggleWeather() } }
                     .keyboardShortcut("3", modifiers: .command)
-                Button("Toggle Time Zones") { viewModel?.toggleTimeZones() }
+                Button("Toggle Time Zones") { withAtlasVM { $0.toggleTimeZones() } }
                     .keyboardShortcut("4", modifiers: .command)
-                Button("Toggle Wonders & Sites") { viewModel?.toggleWonders() }
+                Button("Toggle Wonders & Sites") { withAtlasVM { $0.toggleWonders() } }
                     .keyboardShortcut("5", modifiers: .command)
-                Button("Toggle Constellations") { viewModel?.toggleConstellations() }
+                Button("Toggle Constellations") { withAtlasVM { $0.toggleConstellations() } }
                     .keyboardShortcut("6", modifiers: .command)
-                Button("Toggle Day / Night") { viewModel?.toggleDayNight() }
+                Button("Toggle Day / Night") { withAtlasVM { $0.toggleDayNight() } }
                     .keyboardShortcut("7", modifiers: .command)
-                Button("Toggle Satellites & Missions") { viewModel?.toggleMissions() }
+                Button("Toggle Satellites & Missions") { withAtlasVM { $0.toggleMissions() } }
                     .keyboardShortcut("8", modifiers: .command)
-                Button("Toggle Planetary Interior") { viewModel?.toggleInteriorCutaway() }
+                Button("Toggle Planetary Interior") { withAtlasVM { $0.toggleInteriorCutaway() } }
                     .keyboardShortcut("9", modifiers: .command)
                 Divider()
-                Button("Reset Orbit View") { viewModel?.resetView() }
+                Button("Reset Orbit View") { withAtlasVM { $0.resetView() } }
                     .keyboardShortcut("r", modifiers: .command)
                 Button(viewModel?.progress.plutoUnlocked == true ? "Pluto & Charon" : "Deep Space Signal…") {
-                    viewModel?.unlockAndVisitPluto(visitBody: false)
+                    withAtlasVM { $0.unlockAndVisitPluto(visitBody: false) }
                 }
                 .keyboardShortcut("p", modifiers: [.option, .shift])
                 Button(viewModel?.progress.halleyUnlocked == true ? "Halley's Comet (1P/Halley)" : "Periodic Visitor…") {
-                    viewModel?.unlockAndInspectHalley(jumpToPerihelion: true)
+                    withAtlasVM { $0.unlockAndInspectHalley(jumpToPerihelion: true) }
                 }
                 .keyboardShortcut("h", modifiers: [.option, .shift])
                 Button("Flight Architecture (Easter Egg)") { viewModel?.openSpaceX() }
@@ -169,19 +166,25 @@ extension View {
     }
 }
 
+/// Reference box avoids triggering root `App` body re-evaluations when toolbars drag at 60–120 Hz.
+@MainActor
+private final class TitlebarExcludedRectsBox {
+    var rects: [CGRect] = []
+}
+
 /// Restores standard double-click-to-zoom on macOS `.hiddenTitleBar` windows,
 /// whose transparent titlebar suppresses AppKit's built-in double-click handler.
 private struct TitlebarDoubleClickBridge: NSViewRepresentable {
-    let excludedRects: [CGRect]
+    let excludedRectsBox: TitlebarExcludedRectsBox
 
     func makeNSView(context: Context) -> TitlebarDoubleClickView {
         let view = TitlebarDoubleClickView()
-        view.excludedRects = excludedRects
+        view.excludedRectsBox = excludedRectsBox
         return view
     }
 
     func updateNSView(_ nsView: TitlebarDoubleClickView, context: Context) {
-        nsView.excludedRects = excludedRects
+        nsView.excludedRectsBox = excludedRectsBox
     }
 
     static func dismantleNSView(_ nsView: TitlebarDoubleClickView, coordinator: ()) {
@@ -190,9 +193,13 @@ private struct TitlebarDoubleClickBridge: NSViewRepresentable {
 }
 
 private final class TitlebarDoubleClickView: NSView {
-    var excludedRects: [CGRect] = []
+    var excludedRectsBox: TitlebarExcludedRectsBox?
     private var eventMonitor: Any?
     private var pendingDoubleClickOrigin: NSPoint?
+
+    isolated deinit {
+        removeMonitor()
+    }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
@@ -247,6 +254,7 @@ private final class TitlebarDoubleClickView: NSView {
         }
 
         let topLeftPoint = CGPoint(x: point.x, y: window.frame.height - point.y)
+        let excludedRects = excludedRectsBox?.rects ?? []
         guard !excludedRects.contains(where: { $0.insetBy(dx: -4, dy: -4).contains(topLeftPoint) }) else {
             return
         }
