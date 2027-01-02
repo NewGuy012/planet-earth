@@ -405,6 +405,47 @@ public enum SphereMath {
         rotateY(SIMD3<Float>(0, 0, distance), radians: bodySpinRad)
     }
 
+    public static let backgroundSunDistance: Float = 38.0
+    public static let backgroundSunCoronaScale: Float = 3.4
+
+    public struct BackgroundSunLayout: Equatable, Sendable {
+        public let distance: Float
+        public let radius: Float
+        public let coronaIntensity: Float
+
+        public init(distance: Float, radius: Float, coronaIntensity: Float) {
+            self.distance = distance
+            self.radius = radius
+            self.coronaIntensity = coronaIntensity
+        }
+    }
+
+    /// Computes camera-safe distance, apparent radius, and corona intensity for the distant Sun in single-body Day/Night view.
+    public static func backgroundSunLayout(for body: PlanetaryBody) -> BackgroundSunLayout {
+        let hostID = body.kind == .moon ? (body.parentID ?? body.id) : body.id
+        let earthOrbitR = SolarSystemCatalog.orrerySpecByID["earth"]?.orbitRadius ?? 4.40
+        let orbitR: Float
+        if let spec = SolarSystemCatalog.orrerySpecByID[hostID], spec.orbitRadius > 0 {
+            orbitR = spec.orbitRadius
+        } else if hostID == "pluto" {
+            orbitR = SolarSystemPhenomenaCatalog.plutoOrbit.semiMajorAxis
+        } else {
+            orbitR = earthOrbitR
+        }
+        let ratio = earthOrbitR / max(1.0, orbitR)
+        let radius = max(0.42, min(1.30, 0.90 * pow(ratio, 0.50)))
+        let coronaIntensity = max(0.85, min(1.18, 1.00 * pow(ratio, 0.14)))
+        return BackgroundSunLayout(distance: backgroundSunDistance, radius: radius, coronaIntensity: coronaIntensity)
+    }
+
+    /// World position of the distant Sun along the active sunlight direction.
+    public static func backgroundSunPosition(solarDir: SIMD3<Float>, distance: Float = backgroundSunDistance) -> SIMD3<Float> {
+        let finite = solarDir.x.isFinite && solarDir.y.isFinite && solarDir.z.isFinite
+        let lenSq = finite ? simd_length_squared(solarDir) : 0
+        let unit = lenSq > 1e-12 ? (solarDir / sqrt(lenSq)) : SIMD3<Float>(0, 0, 1)
+        return unit * distance
+    }
+
     /// World position of a primary body in the Solar System overview at animation time `timeSec`.
     public static func solarSystemBodyPosition(_ spec: SolarSystemOrbitSpec, timeSec: Double) -> SIMD3<Float> {
         guard spec.orbitRadius > 0 else { return .zero }

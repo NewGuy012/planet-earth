@@ -498,4 +498,51 @@ struct SphereMathAndProjectionTests {
         #expect(sunNew.z < -0.95)
         #expect(sunFull.z > 0.95)
     }
+
+    @Test("Background Sun layout clears parent bodies & starfield, scales by orbital distance, and tracks solarDir")
+    func backgroundSunLayoutAndPosition() {
+        let dayNightWorlds = SolarSystemCatalog.allBodies.filter { $0.capabilities.contains(.dayNight) }
+        #expect(!dayNightWorlds.isEmpty)
+
+        // Compute the farthest outer extent of any moon's parent planet (+ rings) so the Sun stays strictly behind it
+        var maxParentOuterExtent: Float = 0
+        for moon in SolarSystemCatalog.allBodies where moon.kind == .moon {
+            if let parentID = moon.parentID, let parent = SolarSystemCatalog.byID[parentID] {
+                let pLayout = SphereMath.parentWorldLayout(for: moon, parent: parent)
+                let pOuter = pLayout.distance + pLayout.radius * (parent.hasRings ? parent.ringOuterRadius : 1.05)
+                maxParentOuterExtent = max(maxParentOuterExtent, pOuter)
+            }
+        }
+
+        for body in dayNightWorlds {
+            let layout = SphereMath.backgroundSunLayout(for: body)
+            let coronaOuter = layout.radius * SphereMath.backgroundSunCoronaScale
+            #expect(layout.radius > 0.35 && layout.radius < 1.4, "\(body.id) Sun radius out of visual range")
+            #expect(layout.distance - coronaOuter > maxParentOuterExtent + 5.0, "\(body.id) Sun corona encroaches on parent bodies")
+            #expect(layout.distance + coronaOuter < 44.0, "\(body.id) Sun corona exceeds constellation/starfield sphere")
+        }
+
+        // Apparent Sun size decreases monotonically outward from Mercury -> Earth -> Mars -> Jupiter -> Saturn -> Neptune -> Pluto
+        let orderedIDs = ["mercury", "venus", "earth", "mars", "jupiter", "saturn", "uranus", "neptune", "pluto"]
+        let radii = orderedIDs.map { SphereMath.backgroundSunLayout(for: SolarSystemCatalog.body(id: $0)).radius }
+        for i in 1..<radii.count {
+            #expect(radii[i] < radii[i - 1], "Sun should appear smaller at \(orderedIDs[i]) than \(orderedIDs[i - 1])")
+        }
+
+        // Moons inherit their parent planet's heliocentric Sun size
+        #expect(SphereMath.backgroundSunLayout(for: SolarSystemCatalog.body(id: "moon")) == SphereMath.backgroundSunLayout(for: SolarSystemCatalog.earth))
+        #expect(SphereMath.backgroundSunLayout(for: SolarSystemCatalog.body(id: "titan")) == SphereMath.backgroundSunLayout(for: SolarSystemCatalog.body(id: "saturn")))
+        #expect(SphereMath.backgroundSunLayout(for: SolarSystemCatalog.body(id: "charon")) == SphereMath.backgroundSunLayout(for: SolarSystemCatalog.pluto))
+
+        // Position aligns strictly along normalized solarDir and guards degenerate vectors
+        let dir = SIMD3<Float>(1.2, -0.4, 0.8)
+        let pos = SphereMath.backgroundSunPosition(solarDir: dir)
+        #expect(abs(simd_length(pos) - SphereMath.backgroundSunDistance) < 1e-4)
+        #expect(simd_dot(simd_normalize(pos), simd_normalize(dir)) > 0.9999)
+
+        let zeroPos = SphereMath.backgroundSunPosition(solarDir: .zero)
+        let nanPos = SphereMath.backgroundSunPosition(solarDir: SIMD3(.nan, 1, 0))
+        #expect(simd_distance(zeroPos, SIMD3<Float>(0, 0, SphereMath.backgroundSunDistance)) < 1e-4)
+        #expect(simd_distance(nanPos, SIMD3<Float>(0, 0, SphereMath.backgroundSunDistance)) < 1e-4)
+    }
 }

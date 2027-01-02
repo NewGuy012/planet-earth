@@ -945,6 +945,7 @@ public enum SolarSystemCatalog {
 
     public static let byID: [String: PlanetaryBody] = Dictionary(uniqueKeysWithValues: allBodies.map { ($0.id, $0) })
 
+    public static let sun: PlanetaryBody = byID["sun"]!
     public static let earth: PlanetaryBody = byID["earth"]!
     public static let mars: PlanetaryBody = byID["mars"]!
     public static let pluto: PlanetaryBody = byID["pluto"]!
