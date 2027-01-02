@@ -1475,6 +1475,13 @@ public enum SpaceXRocketID: String, Identifiable, Sendable {
     public var id: String { rawValue }
 }
 
+public struct SpaceXEngineeringNotes: Hashable, Sendable {
+    public let summary: String
+    public let firstPrinciples: String
+    public let verticalIntegration: String
+    public let rapidIteration: String
+}
+
 public struct SpaceXRocket: Identifiable, Hashable, Sendable {
     public let id: SpaceXRocketID
     public let name: String
@@ -1487,6 +1494,7 @@ public struct SpaceXRocket: Identifiable, Hashable, Sendable {
     public let propellant: String
     public let reusability: String
     public let linkedMissionID: String
+    public let engineering: SpaceXEngineeringNotes
     public let hotspots: [SpaceXStageHotspot]
 
     public var widthLabel: String {
@@ -1512,29 +1520,35 @@ public enum SpaceXCatalog {
             heightMeters: 21.3, diameterMeters: 1.7, thrustKN: "349 kN",
             payloadLEO: "470 kg", propellant: "RP-1 / LOX", reusability: "Expendable",
             linkedMissionID: "earth-launch",
+            engineering: SpaceXEngineeringNotes(
+                summary: "SpaceX's lean orbital pathfinder: built from raw aerospace alloys on a tight budget to prove a clean-sheet rocket could reach orbit.",
+                firstPrinciples: "Stripped an orbital launcher to bare essentials — a single common-bulkhead aluminum tank, one sea-level gas-generator engine, and a pump-less pressure-fed second stage to cut moving parts and cost.",
+                verticalIntegration: "Facing high quotes from legacy suppliers, SpaceX began designing engines, avionics, friction-stir-welded tanks, and ground gear in-house at El Segundo/Hawthorne, testing at McGregor before shipping to Omelek Island.",
+                rapidIteration: "Three launch failures (2006–2008) exposed a corroded fitting, slosh coupling, and residual thrust bump; each fix flew within months, culminating in Flight 4's orbit on Sep 28, 2008 — the first privately developed liquid rocket in orbit."
+            ),
             hotspots: [
                 SpaceXStageHotspot(
                     id: "f1-fairing", section: "PAYLOAD", label: "Payload fairing", subtitle: "1.5 m Clamshell Shroud",
-                    specs: "Lightweight aluminum-composite two-piece nosecone protecting small orbital payloads through transonic max-Q.",
-                    inFlight: "Separates via pneumatic latches once above the dense atmosphere during Stage 2 burn.",
+                    specs: "Lightweight aluminum-composite two-piece nosecone protecting small orbital payloads through transonic max-Q, sized directly for early rideshare and defense microsats.",
+                    inFlight: "Separates via pneumatic latches once above the dense atmosphere during Stage 2 burn, trimming dead mass early in orbital insertion.",
                     metrics: [SpaceXComponentMetric(label: "Diameter", value: "1.5 m"), SpaceXComponentMetric(label: "Construction", value: "Al / Composite")]
                 ),
                 SpaceXStageHotspot(
                     id: "f1-s2", section: "UPPER STAGE", label: "Stage 2 & Kestrel", subtitle: "Pressure-Fed Upper Stage",
-                    specs: "2014 aluminum-copper propellant tank feeding a single restartable Kestrel vacuum engine with an ablative chamber and niobium nozzle extension.",
-                    inFlight: "Ignites after stage separation, executes orbital insertion and circularization burns using helium pressurization.",
+                    specs: "2014 aluminum-copper propellant tank feeding a single restartable Kestrel vacuum engine with an ablative chamber and niobium nozzle extension — zero turbopump to fail.",
+                    inFlight: "Ignites after stage separation, executes orbital insertion and circularization burns using helium pressurization warmed through a titanium heat exchanger.",
                     metrics: [SpaceXComponentMetric(label: "Thrust", value: "31 kN"), SpaceXComponentMetric(label: "Vac Isp", value: "317 s")]
                 ),
                 SpaceXStageHotspot(
                     id: "f1-s1", section: "FIRST STAGE", label: "Stage 1 tank", subtitle: "Friction-Stir Welded Al 2219",
-                    specs: "Monocoque 2219 aluminum common-bulkhead tank holding RP-1 kerosene and liquid oxygen.",
-                    inFlight: "Burns for ~169 seconds to lift the vehicle out of the lower atmosphere before main engine cutoff (MECO).",
+                    specs: "Monocoque 2219 aluminum common-bulkhead tank holding RP-1 kerosene and liquid oxygen; sharing one dome between tanks saved structural length and mass.",
+                    inFlight: "Burns for ~169 seconds to lift the vehicle out of the lower atmosphere before main engine cutoff (MECO); baffles were added after Flight 2 slosh oscillations.",
                     metrics: [SpaceXComponentMetric(label: "Alloy", value: "Al 2219"), SpaceXComponentMetric(label: "Burn Time", value: "169 s")]
                 ),
                 SpaceXStageHotspot(
                     id: "f1-eng", section: "PROPULSION", label: "Merlin 1C", subtitle: "Gas-Generator Sea-Level Engine",
-                    specs: "Single regeneratively cooled RP-1/LOX engine with pintle injector and roll-control turbopump exhaust nozzle.",
-                    inFlight: "Gimbals hydraulically for pitch and yaw control throughout liftoff and gravity-turn ascent.",
+                    specs: "Single regeneratively cooled RP-1/LOX engine with Apollo-heritage pintle injector and roll-control turbopump exhaust nozzle — replacing Merlin 1A's ablative chamber.",
+                    inFlight: "Gimbals hydraulically for pitch and yaw control throughout liftoff and gravity-turn ascent; became the direct stepping stone to Falcon 9's 9-engine cluster.",
                     metrics: [SpaceXComponentMetric(label: "Thrust", value: "349 kN SL"), SpaceXComponentMetric(label: "Cycle", value: "Gas-generator")]
                 )
             ]
@@ -1544,40 +1558,46 @@ public enum SpaceXCatalog {
             heightMeters: 70.0, diameterMeters: 3.7, thrustKN: "7,607 kN",
             payloadLEO: "22,800 kg (Exp.)", propellant: "Subcooled RP-1 / LOX", reusability: "Booster + Fairings",
             linkedMissionID: "earth-launch",
+            engineering: SpaceXEngineeringNotes(
+                summary: "The world's first orbital-class reusable rocket — turning a throwaway booster cost center into a rapidly reflown fleet asset.",
+                firstPrinciples: "Propellant is <1% of a launch's cost, so throwing away the first stage makes spaceflight absurdly expensive. Subcooling LOX (−207 °C) and RP-1 (−7 °C) boosts density ~8% without enlarging the highway-transportable 3.7 m tank, while 9 identical engines provide engine-out safety.",
+                verticalIntegration: "SpaceX builds the engines, Al-Li tanks, carbon fairings, cold-gas thrusters, droneship recovery hardware, and triple-redundant COTS Linux flight computers in-house in Hawthorne — collapsing avionics cost and shipping stages directly from factory to pad.",
+                rapidIteration: "Flown Block 1 → v1.1 → Full Thrust → Block 5 upgrades on live customer missions: moving from aluminum to forged titanium grid fins, replacing ablative shields, and hardening heat barriers pushed boosters beyond 20–30 flights each."
+            ),
             hotspots: [
                 SpaceXStageHotspot(
                     id: "f9-fair", section: "PAYLOAD", label: "Payload fairing", subtitle: "5.2 m Clamshell Shroud",
-                    specs: "Two carbon-fiber aluminum-honeycomb shells housing satellites, equipped with cold-gas thrusters and steerable parafoils for recovery.",
-                    inFlight: "Splits cleanly ~3 minutes after liftoff at >110 km altitude; both halves descend under parafoils for ocean vessel recovery.",
+                    specs: "Two carbon-fiber aluminum-honeycomb shells housing satellites, equipped with cold-gas nitrogen thrusters and steerable parafoils for recovery — saving millions per relaunch.",
+                    inFlight: "Splits cleanly ~3 minutes after liftoff at >110 km altitude; both halves descend under autonomous parafoils for ocean vessel recovery and rapid reuse.",
                     metrics: [SpaceXComponentMetric(label: "Dimensions", value: "13.1 × 5.2 m"), SpaceXComponentMetric(label: "Recovery", value: "Parafoil + Ship")]
                 ),
                 SpaceXStageHotspot(
                     id: "f9-s2", section: "UPPER STAGE", label: "Upper stage & MVac", subtitle: "Merlin Vacuum Stage 2",
-                    specs: "Short aluminum-lithium RP-1/LOX tank paired with a high-expansion radiatively cooled niobium Merlin Vacuum nozzle.",
-                    inFlight: "Ignites seconds after stage separation and can restart multiple times to reach LEO, GTO, or interplanetary escape orbits.",
+                    specs: "Short aluminum-lithium RP-1/LOX tank paired with a high-expansion radiatively cooled niobium Merlin Vacuum nozzle sharing the common Merlin 1D powerhead.",
+                    inFlight: "Ignites seconds after stage separation and can restart multiple times to reach LEO, GTO, or interplanetary escape orbits such as Europa Clipper.",
                     metrics: [SpaceXComponentMetric(label: "Thrust", value: "981 kN"), SpaceXComponentMetric(label: "Vac Isp", value: "348 s")]
                 ),
                 SpaceXStageHotspot(
                     id: "f9-fins", section: "INTERSTAGE", label: "Interstage & grid fins", subtitle: "Carbon Composite + Titanium Fins",
-                    specs: "Composite interstage housing the pneumatic pusher separation system, ringed by four forged uncooled titanium hypersonic grid fins.",
-                    inFlight: "Grid fins deploy after stage separation and flip to steer the booster down through Mach 6+ atmospheric reentry to pinpoint accuracy.",
+                    specs: "Composite interstage housing the pneumatic pusher separation system (avoiding pyrotechnic bolts for reliable reuse), ringed by four uncooled forged titanium hypersonic grid fins.",
+                    inFlight: "Early aluminum fins melted and ablated on entry; monolithic forged titanium fins survive Mach 6+ reentry uncooled and steer the booster to meter-level pad accuracy.",
                     metrics: [SpaceXComponentMetric(label: "Grid Fins", value: "4× Forged Ti"), SpaceXComponentMetric(label: "Interstage", value: "Carbon-Al Core")]
                 ),
                 SpaceXStageHotspot(
                     id: "f9-s1", section: "FIRST STAGE", label: "Booster tanks", subtitle: "30+ Flight Al-Li Core",
-                    specs: "Friction-stir welded aluminum-lithium LOX and RP-1 tanks with exterior avionics raceway, proven across 30+ flights per booster.",
-                    inFlight: "Carries over 410 metric tons of densified subcooled propellant and withstands extreme reentry thermal and aerodynamic loads.",
+                    specs: "Friction-stir welded aluminum-lithium LOX and RP-1 tanks with a highway-sized 3.7 m diameter and exterior avionics raceway, proven across 30+ flights per booster.",
+                    inFlight: "Carries over 410 metric tons of densified subcooled propellant and survives repeated hypersonic deceleration, thermal cycling, and high-G hover-slam loads.",
                     metrics: [SpaceXComponentMetric(label: "Propellant", value: "411 t RP-1/LOX"), SpaceXComponentMetric(label: "Fleet Reuse", value: "30+ flights")]
                 ),
                 SpaceXStageHotspot(
                     id: "f9-legs", section: "RECOVERY", label: "Landing legs", subtitle: "Carbon-Fiber Honeycomb Legs",
-                    specs: "Four stowed aerodynamic legs with telescoping pneumatic pistons and crushable aluminum-honeycomb shock absorbers.",
-                    inFlight: "Remain flush against the booster during ascent and reentry, then swing down and lock seconds before touchdown.",
+                    specs: "Four stowed aerodynamic legs with telescoping pneumatic pistons and crushable aluminum-honeycomb shock absorbers. Block 5 made legs rapidly retractable instead of single-use.",
+                    inFlight: "Remain flush against the booster during ascent and reentry, then swing down via high-pressure helium and lock seconds before touchdown.",
                     metrics: [SpaceXComponentMetric(label: "Span", value: "18 m deployed"), SpaceXComponentMetric(label: "Actuation", value: "High-P Helium")]
                 ),
                 SpaceXStageHotspot(
                     id: "f9-eng", section: "PROPULSION", label: "9× Merlin 1D", subtitle: "Octaweb Engine Cluster",
-                    specs: "Eight perimeter Merlin 1D engines surrounding one central gimballing engine inside a shielded metallic octaweb thrust structure.",
+                    specs: "Eight perimeter Merlin 1D engines surrounding one central gimballing engine inside a bolted, shielded metallic octaweb thrust structure engineered for fast refurbishment.",
                     inFlight: "All 9 ignite at liftoff; 3 reignite for boostback and entry burns, tapering to 1–3 engines for the final propulsive hover-slam touchdown.",
                     metrics: [SpaceXComponentMetric(label: "Liftoff Thrust", value: "7,607 kN"), SpaceXComponentMetric(label: "Layout", value: "8 + 1 Octaweb")]
                 )
@@ -1588,41 +1608,47 @@ public enum SpaceXCatalog {
             heightMeters: 70.0, diameterMeters: 12.2, thrustKN: "22,819 kN",
             payloadLEO: "63,800 kg (Exp.)", propellant: "Subcooled RP-1 / LOX", reusability: "Side Cores + Fairings",
             linkedMissionID: "earth-launch",
+            engineering: SpaceXEngineeringNotes(
+                summary: "Three Falcon 9 cores strapped in parallel to unlock super-heavy lift without funding a clean-sheet engine or upper stage.",
+                firstPrinciples: "Reusing Falcon 9's diameter, octaweb, Merlin 1D, and second stage multiplied liftoff thrust 3× via parallel staging while avoiding years of separate propulsion development — though aero/structural loads forced deep center-core redesign.",
+                verticalIntegration: "Shares Hawthorne assembly lines, McGregor test stands, LC-39A ground infrastructure, and flight-proven side boosters (many flown previously as Falcon 9 cores) across both programs.",
+                rapidIteration: "Strapping three cores looked simple on paper but tripled structural, acoustic, and throttling complexity; rapid software and structural iteration delivered the 2018 dual LZ-1/LZ-2 synchronized landing and high-energy NASA science missions."
+            ),
             hotspots: [
                 SpaceXStageHotspot(
                     id: "fh-fair", section: "PAYLOAD", label: "Payload fairing", subtitle: "5.2 m Heavy-Lift Shroud",
-                    specs: "Two carbon-composite clamshell halves housing high-energy interplanetary spacecraft (Europa Clipper, Psyche) and massive GEO satellites.",
-                    inFlight: "Jettisons cleanly in upper vacuum flight once aerodynamic heating drops below mission thresholds.",
+                    specs: "Two carbon-composite clamshell halves housing high-energy interplanetary spacecraft (Europa Clipper, Psyche) and massive GEO satellites, shared directly with Falcon 9.",
+                    inFlight: "Jettisons cleanly in upper vacuum flight once aerodynamic heating drops below mission thresholds; halves remain recoverable on most profiles.",
                     metrics: [SpaceXComponentMetric(label: "Width", value: "5.2 m"), SpaceXComponentMetric(label: "Height", value: "13.1 m")]
                 ),
                 SpaceXStageHotspot(
                     id: "fh-s2", section: "UPPER STAGE", label: "Upper stage & MVac", subtitle: "High-Energy Injection Stage",
-                    specs: "Falcon upper stage with dark gray thermal coast-band coating for extended multi-hour coast phases to direct geostationary or heliocentric orbits.",
-                    inFlight: "Fires multiple times after center-core MECO to deliver payloads directly to high-energy deep-space trajectories.",
+                    specs: "Falcon upper stage with dark gray thermal coast-band coating that absorbs solar warmth to prevent RP-1 freezing during multi-hour coasts to direct GEO or heliocentric orbits.",
+                    inFlight: "Fires multiple times after center-core MECO to deliver payloads directly to high-energy deep-space trajectories without needing kick stages.",
                     metrics: [SpaceXComponentMetric(label: "Engine", value: "1× Merlin Vac"), SpaceXComponentMetric(label: "Thrust", value: "981 kN")]
                 ),
                 SpaceXStageHotspot(
                     id: "fh-side", section: "BOOSTERS", label: "Side boosters", subtitle: "Dual Synchronized Cores",
-                    specs: "Two modified Falcon 9 first stages capped with aerodynamic nosecones and linked to the center core via structural hold-down struts.",
-                    inFlight: "Throttle full through liftoff, separate simultaneously at ~T+02:30, flip in tandem, and land near-simultaneously at Cape Canaveral pads or droneships.",
+                    specs: "Two modified Falcon 9 first stages capped with aerodynamic nosecones and linked to the center core via quick-release structural hold-down struts.",
+                    inFlight: "Throttle full through liftoff, separate simultaneously at ~T+02:30, flip in tandem, and land seconds apart at Cape Canaveral pads or droneships.",
                     metrics: [SpaceXComponentMetric(label: "Cores", value: "2× F9 Boosters"), SpaceXComponentMetric(label: "Engines", value: "18× Merlin 1D")]
                 ),
                 SpaceXStageHotspot(
                     id: "fh-center", section: "CORE STAGE", label: "Center core", subtitle: "Reinforced Structural Core",
-                    specs: "Structurally strengthened Falcon core absorbing the full thrust of both side boosters through reinforced thrust domes and forward attachment rings.",
-                    inFlight: "Throttles down shortly after liftoff to preserve propellant, then throttles back up after side-booster separation for a longer downrange burn; typically expended on high-energy flights.",
+                    specs: "Structurally strengthened Falcon core absorbing the full asymmetric thrust of both side boosters through reinforced thrust domes, octet rings, and forward attach frames.",
+                    inFlight: "Throttles down shortly after liftoff to conserve propellant, then surges to 100% after side-booster separation for a longer downrange burn.",
                     metrics: [SpaceXComponentMetric(label: "Diameter", value: "3.7 m"), SpaceXComponentMetric(label: "Engines", value: "9× Merlin 1D")]
                 ),
                 SpaceXStageHotspot(
                     id: "fh-recovery", section: "RECOVERY", label: "Fins & landing legs", subtitle: "Multi-Core Recovery Suite",
-                    specs: "Up to twelve forged titanium grid fins and twelve stowed carbon-honeycomb landing legs (four each per recoverable core; omitted when flown expendable).",
-                    inFlight: "Steer each returning booster independently during hypersonic descent and deploy legs moments prior to vertical touchdown.",
+                    specs: "Up to twelve forged titanium grid fins and twelve stowed carbon-honeycomb landing legs (four each per recoverable core; omitted when flown expendable for maximum delta-v).",
+                    inFlight: "Steer each returning booster independently during hypersonic descent and deploy legs moments prior to synchronized vertical touchdown.",
                     metrics: [SpaceXComponentMetric(label: "Grid Fins", value: "Up to 12× Ti"), SpaceXComponentMetric(label: "Legs", value: "Up to 12× Carbon")]
                 ),
                 SpaceXStageHotspot(
                     id: "fh-eng", section: "PROPULSION", label: "27× Merlin 1D", subtitle: "Triple Octaweb Propulsion",
-                    specs: "Three independent 9-engine octaweb clusters delivering over 5.1 million lbf of combined liftoff thrust.",
-                    inFlight: "Staggered ignition sequence verifies chamber pressure across all 27 engines before launch clamp release.",
+                    specs: "Three independent 9-engine octaweb clusters delivering over 5.1 million lbf of combined liftoff thrust — roughly equal to eighteen 747 airliners at full takeoff power.",
+                    inFlight: "Staggered ignition sequence verifies chamber pressure across all 27 engines before launch clamp release, cutting vibration spikes.",
                     metrics: [SpaceXComponentMetric(label: "Total Thrust", value: "22,819 kN"), SpaceXComponentMetric(label: "Cluster", value: "3 × 9 Merlin")]
                 )
             ]
@@ -1632,6 +1658,12 @@ public enum SpaceXCatalog {
             heightMeters: 8.1, diameterMeters: 4.0, thrustKN: "568 kN (8× Abort)",
             payloadLEO: "6,000 kg / 7 Crew", propellant: "Hypergolic MMH / NTO", reusability: "Capsule Reusable",
             linkedMissionID: "earth-launch",
+            engineering: SpaceXEngineeringNotes(
+                summary: "America's first private orbital crew spacecraft — pairing modern touchscreen autonomy with a reusable integrated launch-abort system.",
+                firstPrinciples: "Traditional capsules threw away an escape tower on every flight. Integrating eight 3D-printed SuperDraco pods directly into Dragon's hull keeps abort capability armed all the way to orbit while enabling rapid capsule turnaround.",
+                verticalIntegration: "SpaceX built its own PICA-X ablative heat shield (adapted from NASA's PICA for lower cost and higher reusability), DMLS Inconel abort engines, docking mechanism, flight software, and custom astronaut pressure suits.",
+                rapidIteration: "Evolved from cargo Dragon 1 (berthing via Canadarm) through autonomous docking, Demo-1/2, the Jan 2020 In-Flight Abort test, and fleet-leading multi-flight capsule refurbishment across dozens of ISS and private missions."
+            ),
             hotspots: [
                 SpaceXStageHotspot(
                     id: "d2-nose", section: "DOCKING", label: "Nosecone & docking ring", subtitle: "Hinged Aerodynamic Cap",
@@ -1641,8 +1673,8 @@ public enum SpaceXCatalog {
                 ),
                 SpaceXStageHotspot(
                     id: "d2-cap", section: "CAPSULE", label: "Pressurized cabin", subtitle: "Crew & PICA-X Heat Shield",
-                    specs: "9.3 m³ pressurized cabin accommodating up to 7 astronauts (4 on NASA ISS missions) with glass touchscreen consoles, backed by a PICA-X phenolic ablative heat shield.",
-                    inFlight: "Sustains crew in orbit for up to 210 days docked, endures >1,900 °C reentry plasma, and splashes down under four main parachutes.",
+                    specs: "9.3 m³ pressurized cabin accommodating up to 7 astronauts (4 on NASA ISS missions) with glass touchscreen consoles and manual backups, shielded by SpaceX's PICA-X heat shield.",
+                    inFlight: "Sustains crew in orbit for up to 210 days docked, endures >1,900 °C reentry plasma, and splashes down gently under four main parachutes.",
                     metrics: [SpaceXComponentMetric(label: "Volume", value: "9.3 m³"), SpaceXComponentMetric(label: "Heat Shield", value: "PICA-X 3.0")]
                 ),
                 SpaceXStageHotspot(
@@ -1653,7 +1685,7 @@ public enum SpaceXCatalog {
                 ),
                 SpaceXStageHotspot(
                     id: "d2-trunk", section: "SERVICE BAY", label: "Trunk & solar arrays", subtitle: "Unpressurized Cargo & Power",
-                    specs: "Cylindrical composite service section wrapped with bonded photovoltaic solar arrays on one side, white thermal radiators opposite, and four aero fins.",
+                    specs: "Cylindrical composite service section wrapped with bonded photovoltaic solar arrays on one side, white thermal radiators opposite, and four aero stabilization fins.",
                     inFlight: "Supplies electrical power and cooling throughout orbital flight, carries unpressurized external cargo, and is jettisoned after the deorbit burn for targeted ocean breakup.",
                     metrics: [SpaceXComponentMetric(label: "Cargo Bay", value: "37 m³"), SpaceXComponentMetric(label: "Stabilizers", value: "4× Aero Fins")]
                 )
@@ -1664,59 +1696,65 @@ public enum SpaceXCatalog {
             heightMeters: 124.0, diameterMeters: 9.0, thrustKN: "80,800 kN",
             payloadLEO: "100+ t (Reus.)", propellant: "Subcooled Methane / LOX", reusability: "100% Rapid Reuse",
             linkedMissionID: "earth-launch",
+            engineering: SpaceXEngineeringNotes(
+                summary: "The tallest and most powerful rocket ever built — engineered from raw stainless steel for full, rapid reuse via launch-tower catch.",
+                firstPrinciples: "After two years on ~$135/kg carbon fiber, SpaceX pivoted to ~$3/kg 304L stainless steel: it nearly doubles in yield strength at cryogenic LOX/CH₄ temperatures, tolerates ~800 °C uncooled heat, and welds outdoors. Catching both stages with Mechazilla deletes heavy landing legs from the rocket itself.",
+                verticalIntegration: "Starbase in Boca Chica, Texas treats the factory as the product — unwinding raw steel coils into stacked rings, fabricating ~18,000 silica tiles, casting Raptor 3 engines, and operating twin Stage 0 catch towers on one integrated campus.",
+                rapidIteration: "Built and tested dozens of prototypes from Starhopper and SN15 through integrated orbital tests — trading slow paper reviews for flight-rich telemetry: adding hot-staging (+~10% payload), upgrading to shieldless Raptor 3, and proving mid-air Super Heavy catches."
+            ),
             hotspots: [
                 SpaceXStageHotspot(
                     id: "ss-nose", section: "STARSHIP", label: "Nose & payload", subtitle: "9 m Stainless Ogive Fairing",
-                    specs: "304L stainless-steel ogive nosecone housing a ~1,000 m³ payload bay, integrated PEZ satellite dispenser slot, and forward LOX/CH₄ header tanks.",
-                    inFlight: "Protects deep-space or Starlink payloads during ascent; forward nose header tanks shift center of mass to trim hypersonic belly-flop descent.",
+                    specs: "304L stainless-steel ogive nosecone housing a ~1,000 m³ payload bay, integrated PEZ-style satellite dispenser slot, and insulated forward LOX/CH₄ header tanks.",
+                    inFlight: "Protects deep-space or Starlink payloads during ascent; forward header tanks shift center of mass nose-ward to balance hypersonic belly-flop reentry.",
                     metrics: [SpaceXComponentMetric(label: "Bay Volume", value: "~1,000 m³"), SpaceXComponentMetric(label: "Hull Alloy", value: "304L Steel")]
                 ),
                 SpaceXStageHotspot(
                     id: "ss-flaps", section: "STARSHIP", label: "Body flaps", subtitle: "Forward & Aft Aero Surfaces",
-                    specs: "Two forward and two larger aft stainless-steel control flaps with windward ceramic thermal shielding and high-torque electric hinge actuators.",
-                    inFlight: "Act independently like a skydiver's arms and legs to control pitch, roll, and yaw during horizontal hypersonic reentry before folding for the landing flip.",
+                    specs: "Two forward and two larger aft stainless-steel control flaps with windward ceramic thermal shielding and high-torque electric hinge actuators — lighter than hydraulics.",
+                    inFlight: "Act independently like a skydiver's arms and legs to control pitch, roll, and yaw during horizontal hypersonic reentry before tucking to trigger the landing flip.",
                     metrics: [SpaceXComponentMetric(label: "Surfaces", value: "2 Fwd + 2 Aft"), SpaceXComponentMetric(label: "Actuation", value: "Electric Motors")]
                 ),
                 SpaceXStageHotspot(
                     id: "ss-tps", section: "STARSHIP", label: "Heat shield", subtitle: "Hexagonal Ceramic TPS",
-                    specs: "Approximately 18,000 uniform black hexagonal silica-ceramic tiles mechanically pinned over an ablative backing layer across the entire windward hull.",
-                    inFlight: "Radiates away >1,400 °C hypersonic orbital reentry plasma without requiring post-flight refurbishment, enabling rapid airline-like turnaround.",
+                    specs: "Roughly 18,000 uniform black hexagonal silica-ceramic tiles mechanically pinned over a secondary ablative backing blanket across the entire windward stainless belly.",
+                    inFlight: "Radiates away >1,400 °C hypersonic orbital reentry plasma without post-flight overhaul; stainless steel underneath handles local tile loss without melting.",
                     metrics: [SpaceXComponentMetric(label: "Tiles", value: "~18,000 Hex"), SpaceXComponentMetric(label: "Peak Temp", value: ">1,400 °C")]
                 ),
                 SpaceXStageHotspot(
                     id: "ss-shiptanks", section: "STARSHIP", label: "Ship tanks", subtitle: "Cryogenic Methalox Barrels",
-                    specs: "Ring-welded 4 mm 304L stainless-steel main liquid oxygen and liquid methane tanks separated by a common elliptical bulkhead.",
-                    inFlight: "Stores 1,200–1,500 metric tons of subcooled methalox; stainless steel's cryogenic strength carries structural flight loads without heavy internal frames.",
-                    metrics: [SpaceXComponentMetric(label: "Propellant", value: "1,200–1,500 t"), SpaceXComponentMetric(label: "Diameter", value: "9.0 m")]
+                    specs: "Ring-welded ~4 mm 304L stainless-steel main LOX and CH₄ tanks separated by a common elliptical bulkhead — exploiting steel's cryogenic strength gain.",
+                    inFlight: "Stores 1,200–1,600 metric tons of subcooled methalox; autogenous tank pressurization uses warm propellant gas instead of separate helium bottles.",
+                    metrics: [SpaceXComponentMetric(label: "Propellant", value: "1,200–1,600 t"), SpaceXComponentMetric(label: "Diameter", value: "9.0 m")]
                 ),
                 SpaceXStageHotspot(
                     id: "ss-shipeng", section: "STARSHIP", label: "Ship engines", subtitle: "3× Raptor + 3× Raptor Vac",
-                    specs: "Six full-flow methalox engines: three outer wide-bell Raptor Vacuum nozzles for high orbital efficiency and three center gimballing sea-level Raptors.",
-                    inFlight: "All six ignite during hot-staging to accelerate Starship to orbital velocity; the three inner gimballing Raptors later perform the dramatic landing flip burn.",
+                    specs: "Six full-flow methalox engines: three outer wide-bell Raptor Vacuum nozzles for orbital efficiency and three center gimballing sea-level Raptors sharing the same powerhead.",
+                    inFlight: "All six ignite during hot-staging to accelerate Starship to orbital velocity; the three inner SL Raptors later fire the landing flip, stepping 3 → 2 → 1 to catch.",
                     metrics: [SpaceXComponentMetric(label: "Engines", value: "3 SL + 3 RVac"), SpaceXComponentMetric(label: "Vac Isp", value: "380 s")]
                 ),
                 SpaceXStageHotspot(
                     id: "ss-hotstage", section: "INTERSTAGE", label: "Hot-stage ring", subtitle: "Vented Steel Truss Ring",
-                    specs: "Vented stainless-steel interstage ring/truss with an armored blast dome shielding Super Heavy's forward tank from Ship exhaust.",
-                    inFlight: "Allows Starship to ignite its engines while still attached to Super Heavy, eliminating ullage coast losses and boosting payload capacity by ~10%.",
+                    specs: "Vented stainless-steel interstage ring/truss with an armored blast dome shielding Super Heavy's forward tank from Ship's firing Raptors.",
+                    inFlight: "Allows Starship to ignite its engines while still pushed by Super Heavy, eliminating zero-G ullage coast losses and boosting payload capacity by ~10%.",
                     metrics: [SpaceXComponentMetric(label: "Diameter", value: "9.0 m"), SpaceXComponentMetric(label: "Design", value: "Vented Truss")]
                 ),
                 SpaceXStageHotspot(
                     id: "ss-fins", section: "SUPER HEAVY", label: "Grid fins", subtitle: "Waffle Fins & Catch Pins",
-                    specs: "Four massive welded-steel waffle-lattice grid fins paired with reinforced load-bearing catch points just beneath the forward skirt.",
+                    specs: "Four massive welded-steel waffle-lattice grid fins paired with reinforced load-bearing catch pins just beneath the forward skirt, shifting recovery mass to the tower.",
                     inFlight: "Never folded — they generate immense aerodynamic authority during transonic descent to steer Super Heavy cleanly between Mechazilla's chopstick arms.",
                     metrics: [SpaceXComponentMetric(label: "Count", value: "4× Steel Fins"), SpaceXComponentMetric(label: "Mass", value: "~3 t each")]
                 ),
                 SpaceXStageHotspot(
                     id: "ss-boostertanks", section: "SUPER HEAVY", label: "Booster tanks", subtitle: "72 m Super Heavy Hull",
-                    specs: "Towering stacked 304L stainless-steel rings with exterior aerodynamic chines housing propellant transfer lines, COPVs, and hot-gas thrusters.",
-                    inFlight: "Holds ~3,400 metric tons of subcooled CH₄ and LOX, feeding 33 engines at over 20 tons of propellant per second at liftoff.",
-                    metrics: [SpaceXComponentMetric(label: "Propellant", value: "~3,400 t"), SpaceXComponentMetric(label: "Height", value: "72.0 m")]
+                    specs: "Towering stacked 304L stainless-steel rings with exterior aerodynamic chines protecting propellant transfer lines, COPVs, and hot-gas thrusters.",
+                    inFlight: "Holds ~3,400–3,650 metric tons of subcooled CH₄ and LOX, feeding 33 engines at over 20 tons of propellant per second at liftoff.",
+                    metrics: [SpaceXComponentMetric(label: "Propellant", value: "~3,400–3,650 t"), SpaceXComponentMetric(label: "Height", value: "72.0 m")]
                 ),
                 SpaceXStageHotspot(
                     id: "ss-boostereng", section: "SUPER HEAVY", label: "Booster engines", subtitle: "33× Raptor Concentric Cluster",
-                    specs: "A cluster of 33 full-flow staged-combustion Raptor engines powering the entire stack: 20 fixed outer-ring boosters, 10 mid-ring gimballing, and 3 center engines.",
-                    inFlight: "All 33 ignite at liftoff; 30 cut off at MECO while Starship hot-stages. Thirteen reignite for boostback, followed by an engine-off aero entry and a 13→3 Raptor landing burn into Mechazilla.",
+                    specs: "A cluster of 33 full-flow staged-combustion Raptor engines powering the stack: 20 fixed outer-ring boosters, 10 mid-ring gimballing, and 3 center engines.",
+                    inFlight: "All 33 ignite at liftoff; 30 shut down at MECO for hot-staging. Thirteen boost back, coast engine-off, and fire a 13 → 3 landing burn until cutoff on Mechazilla catch.",
                     metrics: [SpaceXComponentMetric(label: "Engines", value: "33× Raptor"), SpaceXComponentMetric(label: "Thrust", value: "80,800 kN")]
                 )
             ]
@@ -1726,23 +1764,29 @@ public enum SpaceXCatalog {
             heightMeters: 52.0, diameterMeters: 9.0, thrustKN: "15,800 kN (6 Engines)",
             payloadLEO: "100+ t to Mars", propellant: "CH₄ / LOX (ISRU on Mars)", reusability: "Earth-Mars Refuel Loop",
             linkedMissionID: "starship-mars",
+            engineering: SpaceXEngineeringNotes(
+                summary: "Interplanetary Starship built around orbital refueling and making return propellant directly from Martian air and subsurface water ice.",
+                firstPrinciples: "Sending return propellant from Earth fails the rocket equation. Methane (CH₄) and LOX can be synthesized on Mars via the Sabatier reaction (CO₂ + 2H₂O → CH₄ + 2O₂), while LEO tanker refueling resets delta-v at the top of Earth's gravity well — letting Mars carry 100+ t.",
+                verticalIntegration: "Uses the same 9 m stainless hull, silica heat shield, Raptor 3 / RVac engines, and Starbase mass-production line as Earth Starship, avoiding a bespoke low-rate Mars lander program.",
+                rapidIteration: "Every Earth orbital reentry, belly-flop, flap-trim adjustment, and tower-catch landing retires risk for Mars entry, descent, and landing (EDL) before the first uncrewed Arcadia Planitia flights depart."
+            ),
             hotspots: [
                 SpaceXStageHotspot(
                     id: "sm-cab", section: "CREW SECTION", label: "Habitation deck", subtitle: "Multi-Month Transit Cabin",
-                    specs: "Multi-deck pressurized living and cargo volume (~1,000 m³) featuring panoramic forward observation ports, solar-storm shelter, and closed-loop ECLSS.",
+                    specs: "Multi-deck pressurized living and cargo volume (~1,000 m³) featuring panoramic forward observation ports, solar-storm shelter surrounded by water/supplies, and closed-loop ECLSS.",
                     inFlight: "Protects crew and >100 t of surface infrastructure across the 6-month Earth-to-Mars transit and serves as an immediate surface habitat on landing.",
                     metrics: [SpaceXComponentMetric(label: "Volume", value: "~1,000 m³"), SpaceXComponentMetric(label: "Payload", value: "100+ t Mars")]
                 ),
                 SpaceXStageHotspot(
                     id: "sm-flaps", section: "AERO CONTROL", label: "Body flaps", subtitle: "Hypersonic Belly-Flop Flaps",
-                    specs: "Forward and aft articulated aerodynamic flaps tuned for Mars's thin CO₂ atmosphere (1% of Earth sea-level density).",
-                    inFlight: "Maintain an inverted lift vector during high-speed entry so Starship stays deep in the Martian atmosphere long enough to bleed velocity.",
+                    specs: "Forward and aft articulated aerodynamic flaps tuned for Mars's thin CO₂ atmosphere (~1% of Earth sea-level density), driven by high-torque redundant electric actuators.",
+                    inFlight: "Maintain an inverted lift vector during high-speed entry so Starship stays deep in the Martian atmosphere long enough to bleed velocity before flipping.",
                     metrics: [SpaceXComponentMetric(label: "Surfaces", value: "2 Fwd + 2 Aft"), SpaceXComponentMetric(label: "Entry Speed", value: "7.5 km/s")]
                 ),
                 SpaceXStageHotspot(
                     id: "sm-tps", section: "THERMAL", label: "Heat shield", subtitle: "Windward Ceramic Tiles",
-                    specs: "Full windward mosaic of hexagonal thermal protection tiles rated for interplanetary hyperbolic entry heating.",
-                    inFlight: "Dissipates 99% of Starship's kinetic energy aerodynamically at temperatures exceeding 1,400 °C before terminal propulsion.",
+                    specs: "Full windward mosaic of hexagonal silica-ceramic thermal protection tiles over an ablative backing blanket, rated for interplanetary hyperbolic entry heating.",
+                    inFlight: "Dissipates 99% of Starship's kinetic energy aerodynamically at temperatures exceeding 1,400 °C before terminal propulsion engages.",
                     metrics: [SpaceXComponentMetric(label: "Aerobraking", value: "99% Energy"), SpaceXComponentMetric(label: "Peak Heat", value: ">1,400 °C")]
                 ),
                 SpaceXStageHotspot(
@@ -1753,14 +1797,14 @@ public enum SpaceXCatalog {
                 ),
                 SpaceXStageHotspot(
                     id: "sm-leg", section: "LANDING", label: "Mars landing legs", subtitle: "Self-Leveling Regolith Legs",
-                    specs: "Six deployable high-clearance crush-core legs stowed inside shielded lower-skirt pods, engineered for sloped, rocky Martian regolith plains.",
-                    inFlight: "Remain stowed flush inside the aft skirt throughout hypersonic entry, then telescope down and swing outward seconds before touchdown to level the 52 m ship.",
+                    specs: "Six deployable high-clearance crush-core legs stowed inside shielded lower-skirt pods, engineered for sloped, rocky Martian regolith plains with no launch tower.",
+                    inFlight: "Remain stowed flush inside the aft skirt throughout hypersonic entry, then telescope down and swing outward during terminal descent to level the 52 m ship.",
                     metrics: [SpaceXComponentMetric(label: "Count", value: "6× Crush-Core"), SpaceXComponentMetric(label: "Target", value: "Arcadia Planitia")]
                 ),
                 SpaceXStageHotspot(
                     id: "sm-eng", section: "PROPULSION", label: "Raptor + RVac", subtitle: "Trans-Mars & Flip Propulsion",
-                    specs: "Three Raptor Vacuum engines for high-Isp interplanetary injection paired with three gimballing sea-level Raptors for terminal landing.",
-                    inFlight: "Executes Trans-Mars Injection from LEO, mid-course corrections, and the dramatic supersonic flip and propulsive vertical landing burn on Mars.",
+                    specs: "Three Raptor Vacuum engines for high-Isp interplanetary injection paired with three gimballing sea-level Raptors for supersonic flip and terminal touchdown.",
+                    inFlight: "Executes Trans-Mars Injection from LEO, mid-course corrections, and the supersonic flip stepping 3 → 2 → 1 Raptors down to Arcadia Planitia touchdown.",
                     metrics: [SpaceXComponentMetric(label: "Engines", value: "3 SL + 3 RVac"), SpaceXComponentMetric(label: "Thrust", value: "15,800 kN")]
                 )
             ]

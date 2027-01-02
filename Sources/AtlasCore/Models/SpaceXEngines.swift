@@ -44,6 +44,7 @@ public struct SpaceXEngine: Identifiable, Hashable, Sendable {
     public let dryMass: String
     public let heightMeters: Double
     public let linkedRocketID: SpaceXRocketID
+    public let engineering: SpaceXEngineeringNotes
     public let evolution: [SpaceXEngineEvolutionRow]
     public let hotspots: [SpaceXStageHotspot]
 }
@@ -92,6 +93,12 @@ public enum SpaceXEngineCatalog {
             dryMass: "1,525 kg",
             heightMeters: 3.1,
             linkedRocketID: .starship,
+            engineering: SpaceXEngineeringNotes(
+                summary: "The first flown full-flow staged-combustion engine — simplified until even its external heat shield was engineered out of existence.",
+                firstPrinciples: "FFSC vaporizes 100% of both LOX and CH₄ into dual turbines running cooler at 350 bar with zero soot coking. On Raptor 3, SpaceX deleted external heat shielding by moving vulnerable plumbing inside and cooling exposed surfaces regeneratively.",
+                verticalIntegration: "Cast, laser-powder-bed-printed, welded, and assembled across Hawthorne and McGregor with proprietary superalloys, eliminating bolted flanges and external vendor bottlenecks.",
+                rapidIteration: "Collapsed installed mass from 3,630 kg (Raptor 1) → 2,875 kg (Raptor 2) → 1,720 kg (Raptor 3) while jumping thrust from 185 tf to 250–280 tf in just a few years of relentless test-stand firing."
+            ),
             evolution: raptorEvolutionRows,
             hotspots: [
                 SpaceXStageHotspot(
@@ -171,6 +178,12 @@ public enum SpaceXEngineCatalog {
             dryMass: "~1,800 kg",
             heightMeters: 4.3,
             linkedRocketID: .starship,
+            engineering: SpaceXEngineeringNotes(
+                summary: "A 2.3-meter actively cooled methane vacuum bell delivering ~380 s specific impulse for orbit, Moon, and Mars.",
+                firstPrinciples: "Instead of a fragile radiatively cooled niobium skirt that cannot survive sea-level static fires or heavy reentry buffeting, RVac runs cryogenic methane through its full 2.3 m bell — saving launch-pad testing complexity and surviving reentry intact.",
+                verticalIntegration: "Shares the exact 350-bar FFSC powerhead, preburners, and turbopumps with sea-level Raptor 3, letting one Hawthorne production line supply both booster and orbital upper-stage fleets.",
+                rapidIteration: "Upgraded from bolted Raptor 2 RVac units to welded, shieldless Raptor 3 powerheads while stiffening external hoops across repeated Starship orbital reentries and belly-flop tests."
+            ),
             evolution: [],
             hotspots: [
                 SpaceXStageHotspot(
@@ -238,6 +251,12 @@ public enum SpaceXEngineCatalog {
             dryMass: "470 kg",
             heightMeters: 2.9,
             linkedRocketID: .falcon9,
+            engineering: SpaceXEngineeringNotes(
+                summary: "The most flight-proven orbital booster engine in modern history — built for >180:1 thrust-to-weight and dozens of reuses.",
+                firstPrinciples: "Choosing a simple gas-generator cycle with an Apollo-heritage coaxial pintle injector traded a few seconds of Isp for rock-solid combustion stability, deep throttling, and RP-1-powered hydraulic TVC with zero separate hydraulic fluid system.",
+                verticalIntegration: "Machined, welded, instrumented, and hot-fired at SpaceX's Hawthorne and McGregor facilities — turning out hundreds of engines per year and servicing Block 5 cores back into flight readiness rapidly.",
+                rapidIteration: "Doubled thrust and halved mass from Merlin 1A (340 kN, 760 kg, ablative) → 1C (regen cooled) → 1D Block 5 (845 kN SL, 470 kg), proving 30+ flights per booster."
+            ),
             evolution: [
                 SpaceXEngineEvolutionRow(id: "m1a", name: "Merlin 1A", thrust: "340 kN", pressure: "55 bar", mass: "760 kg", note: "2006 Falcon 1 debut; ablatively cooled chamber."),
                 SpaceXEngineEvolutionRow(id: "m1c", name: "Merlin 1C", thrust: "420 kN", pressure: "67 bar", mass: "630 kg", note: "2008; first regeneratively cooled Merlin, powered early Falcon 9."),
@@ -309,6 +328,12 @@ public enum SpaceXEngineCatalog {
             dryMass: "~550 kg",
             heightMeters: 3.6,
             linkedRocketID: .falcon9,
+            engineering: SpaceXEngineeringNotes(
+                summary: "A cherry-orange glowing 165:1 niobium vacuum extension turning Falcon's workhorse powerhead into a 348 s orbital engine.",
+                firstPrinciples: "In vacuum, gas-generator exhaust isn't just waste — routing cool fuel-rich turbine gas through a toroidal manifold film-cools the ultra-thin C-103 niobium skirt, allowing radiative heat rejection at ~1,300 °C without heavy liquid-cooling channels.",
+                verticalIntegration: "Reuses the sea-level Merlin 1D turbopump, gas generator, and pintle chamber nearly unchanged, focusing unique tooling solely on the thin radiative vacuum skirt and dual TEA-TEB restart igniters.",
+                rapidIteration: "Grew steadily across Falcon 9 Full Thrust and Block 5 upgrades to 981 kN vacuum thrust while proving hundreds of orbital insertions, multi-hour coasts, and deep-space injection burns."
+            ),
             evolution: [],
             hotspots: [
                 SpaceXStageHotspot(
@@ -376,6 +401,12 @@ public enum SpaceXEngineCatalog {
             dryMass: "52 kg",
             heightMeters: 1.5,
             linkedRocketID: .falcon1,
+            engineering: SpaceXEngineeringNotes(
+                summary: "A 52 kg pump-less upper-stage engine that carried SpaceX's first orbital payload into space in September 2008.",
+                firstPrinciples: "At Falcon 1's small thrust scale, turbopumps add far more mass and failure modes than they save. Helium-pressurized tanks eliminated rotating machinery entirely, while a titanium heat exchanger warmed helium using waste chamber heat.",
+                verticalIntegration: "Engineered in-house around SpaceX's signature pintle injector and a carbon-phenolic ablative liner paired with a niobium radiative skirt — teaching the team radiative nozzle craft later scaled up to MVac.",
+                rapidIteration: "Refined across Falcon 1 Flights 1–5 (2006–2009), adding restartability and structural margin before retiring once Falcon 9 replaced the vehicle line."
+            ),
             evolution: [],
             hotspots: [
                 SpaceXStageHotspot(
@@ -443,6 +474,12 @@ public enum SpaceXEngineCatalog {
             dryMass: "~150 kg (est.)",
             heightMeters: 0.72,
             linkedRocketID: .dragon2,
+            engineering: SpaceXEngineeringNotes(
+                summary: "SpaceX's first flight-qualified 3D-printed Inconel engine — spooling to full 71 kN abort thrust in ~100 milliseconds.",
+                firstPrinciples: "Launch abort cannot depend on an igniter or turbopump spin-up. Pressure-fed hypergolic NTO/MMH ignites on contact in milliseconds, and mounting eight engines inside reusable hull pods eliminates jettisoning an entire escape tower every flight.",
+                verticalIntegration: "Pioneered in-house direct-metal laser sintering (DMLS) for flight rocket chambers in Hawthorne — shrinking traditional multi-month casting/brazing lead times into repeatable additive prints.",
+                rapidIteration: "Originally explored for propulsive Dragon landings before NASA pivoted recovery to parachutes; SpaceX retained the fully proven abort pods, culminating in the dramatic January 2020 In-Flight Abort test."
+            ),
             evolution: [],
             hotspots: [
                 SpaceXStageHotspot(
@@ -510,6 +547,12 @@ public enum SpaceXEngineCatalog {
             dryMass: "~4 kg (est.)",
             heightMeters: 0.38,
             linkedRocketID: .dragon2,
+            engineering: SpaceXEngineeringNotes(
+                summary: "Precision 400 N hypergolic thrusters executing thousands of millisecond pulses for autonomous ISS docking and deorbit.",
+                firstPrinciples: "Sharing Dragon's storable NTO/MMH hypergolic tanks keeps propellants liquid without cryogenic boil-off across 210-day orbital stays while delivering ~300 s vacuum Isp for both fine attitude pulses and major orbital burns.",
+                verticalIntegration: "Built, valve-matched, and vacuum-tested in-house at SpaceX alongside Dragon's autonomous LiDAR/thermal guidance software and dual-seat pulse-modulated solenoid valves.",
+                rapidIteration: "Continuously flown since Dragon 1 (2010), accumulating tens of thousands of orbital restarts across cargo resupply, NASA Commercial Crew, and free-flying private missions."
+            ),
             evolution: [],
             hotspots: [
                 SpaceXStageHotspot(
@@ -565,6 +608,12 @@ public enum SpaceXEngineCatalog {
             dryMass: "Modular pod",
             heightMeters: 0.85,
             linkedRocketID: .starshipMars,
+            engineering: SpaceXEngineeringNotes(
+                summary: "Hot-gas methalox thrusters turning Starship's tank ullage into high-thrust RCS and regolith-safe Lunar HLS landing engines.",
+                firstPrinciples: "Eliminates separate toxic hypergolic tanks and heavy cold-gas nitrogen bottles by tapping warm gaseous CH₄ and O₂ directly from Starship's autogenously pressurized main tanks — unifying every propellant system for Earth, Moon, and Mars ISRU.",
+                verticalIntegration: "Spark-torch igniters, gas-gas mixing combustors, and angled mid-body nozzle pods are co-designed with Starship's header tanks and HLS lunar-lander architecture inside one vehicle team.",
+                rapidIteration: "Scaled from early Starship cold-gas tests toward high-authority hot-gas RCS and the ~100 kN ring of upper-mounted HLS thrusters that keep lunar ejecta clear during Artemis touchdowns."
+            ),
             evolution: [],
             hotspots: [
                 SpaceXStageHotspot(
