@@ -50,12 +50,12 @@ enum SpaceXFlightFX {
     #pragma arguments
     float u_fadeInner;
     float u_fadeOuter;
-    float u_opacity;
     #pragma transparent
     #pragma body
     float2 centered = (_surface.diffuseTexcoord - float2(0.5)) * 2.0;
     float r = length(centered);
-    float factor = (1.0 - smoothstep(u_fadeInner, u_fadeOuter, r)) * u_opacity;
+    float factor = 1.0 - smoothstep(u_fadeInner, u_fadeOuter, r);
+    if (factor < 0.004) { discard_fragment(); }
     _output.color.rgb *= factor;
     _output.color.a *= factor;
     """
@@ -104,7 +104,7 @@ enum SpaceXFlightFX {
     float rawY = _geometry.position.y * targetLen;
     float clipLim = max(0.14, u_groundClip);
     float over = max(0.0, (-rawY) - clipLim);
-    float clampedY = (over > 0.0) ? (-clipLim + 0.05 * exp(-over * 1.2)) : rawY;
+    float clampedY = (over > 0.0) ? (-clipLim - 0.05 * (1.0 - exp(-over * 1.2))) : rawY;
     float splash = 1.0 + min(1.45, over * 0.42) * smoothstep(0.35, 1.0, (-clampedY) / clipLim);
     float radial = (vacFlare + flutter) * u_radiusScale * mix(0.76, 1.0, u_throttle) * splash;
     _geometry.position.xz *= radial;
@@ -613,7 +613,6 @@ enum SpaceXFlightFX {
         m.shaderModifiers = [.fragment: featheredGroundFragmentShader]
         m.setValue(NSNumber(value: fadeInner), forKey: "u_fadeInner")
         m.setValue(NSNumber(value: fadeOuter), forKey: "u_fadeOuter")
-        m.setValue(NSNumber(value: 1.0), forKey: "u_opacity")
         m.writesToDepthBuffer = true
         return m
     }

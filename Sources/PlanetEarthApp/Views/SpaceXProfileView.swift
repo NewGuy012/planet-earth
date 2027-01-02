@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import ImageIO
 import AtlasCore
 
 @MainActor
@@ -7,18 +8,41 @@ private enum SpaceXFlightImageCache {
     private static let cache: NSCache<NSString, NSImage> = {
         let c = NSCache<NSString, NSImage>()
         c.countLimit = 4
+        c.totalCostLimit = 32 * 1024 * 1024
         return c
     }()
+    private static var inFlight: [SpaceXFlightVehicle: Task<NSImage?, Never>] = [:]
 
-    static func image(for vehicle: SpaceXFlightVehicle, repository: AtlasRepository) -> NSImage? {
-        let key = vehicle.rawValue as NSString
-        if let cached = cache.object(forKey: key) { return cached }
-        guard let url = repository.spaceXFlightImageURL(vehicle: vehicle),
-              let img = NSImage(contentsOf: url) else {
-            return nil
+    static func cachedImage(for vehicle: SpaceXFlightVehicle) -> NSImage? {
+        cache.object(forKey: vehicle.rawValue as NSString)
+    }
+
+    static func loadImage(for vehicle: SpaceXFlightVehicle, repository: AtlasRepository) async -> NSImage? {
+        if let hit = cachedImage(for: vehicle) { return hit }
+        if let existing = inFlight[vehicle] { return await existing.value }
+        let task = Task<NSImage?, Never> {
+            let decoded: (cg: CGImage, cost: Int)? = await Task.detached(priority: .userInitiated) {
+                guard let url = repository.spaceXFlightImageURL(vehicle: vehicle),
+                      let src = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
+                      let cg = CGImageSourceCreateImageAtIndex(src, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary) else {
+                    return nil
+                }
+                return (cg, cg.bytesPerRow * cg.height)
+            }.value
+            inFlight[vehicle] = nil
+            guard !Task.isCancelled, let decoded else { return nil }
+            let img = NSImage(cgImage: decoded.cg, size: NSSize(width: decoded.cg.width, height: decoded.cg.height))
+            cache.setObject(img, forKey: vehicle.rawValue as NSString, cost: decoded.cost)
+            return img
         }
-        cache.setObject(img, forKey: key)
-        return img
+        inFlight[vehicle] = task
+        return await task.value
+    }
+
+    static func purge() {
+        for task in inFlight.values { task.cancel() }
+        inFlight.removeAll()
+        cache.removeAllObjects()
     }
 }
 
@@ -47,6 +71,12 @@ struct SpaceXProfileView: View {
     @State private var showInspector: Bool = true
     @State private var inspectorTab: ComponentInspectorTab = .overview
     @State private var viewportController = RocketViewportController()
+    @State private var topBarHeight: CGFloat = 54
+    @FocusState private var isStageFocused: Bool
+
+    private var contentTopInset: CGFloat {
+        max(54, topBarHeight + 10)
+    }
 
     private enum ComponentInspectorTab: String, CaseIterable {
         case overview = "Overview"
@@ -61,15 +91,14 @@ struct SpaceXProfileView: View {
                 flight2DStage
             case .flight3D:
                 flightCinemaStage
-            case .rocketFleet:
-                studioStage(isEngine: false)
-            case .engines:
-                studioStage(isEngine: true)
+            case .rocketFleet, .engines:
+                studioStage(isEngine: vm.spaceXTab == .engines)
             }
 
             // Single Unified Floating Top Bar (clears macOS hidden-titlebar traffic lights)
             VStack(spacing: 8) {
                 unifiedTopBar
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { topBarHeight = $0 }
                 if vm.spaceXTab == .engines, let cmp = engineCompareMode {
                     HStack(spacing: 2) {
                         ForEach(SpaceXEngineCompareMode.allCases) { mode in
@@ -98,15 +127,29 @@ struct SpaceXProfileView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(red: 0.016, green: 0.019, blue: 0.026))
         .foregroundStyle(.white)
+        .focusable()
+        .focusEffectDisabled()
+        .focused($isStageFocused)
+        .background {
+            SpaceXKeyMonitorBridge(onKeyEvent: handleSpaceXKeyEvent)
+                .allowsHitTesting(false)
+        }
         .onAppear {
+            isStageFocused = true
             syncSelectedPart(for: vm.spaceXTab)
             flightController.resetForVehicle(vm.activeSpaceXFlightVehicle)
             flightController.setPlaying(vm.spaceXTab == .flight3D)
         }
         .onDisappear {
             flightController.stop()
+            viewportController.stop()
+            SpaceXFlightImageCache.purge()
+            SpaceXFlightSceneBuilder.purgeCaches()
+            SpaceXMaterialLibrary.purge()
+            SpaceXEngineMaterials.purge()
         }
         .onChange(of: vm.spaceXTab) { _, newTab in
+            isStageFocused = true
             flightController.setPlaying(newTab == .flight3D)
             isolatedPartID = nil
             explodeAmount = 0.0
@@ -131,49 +174,49 @@ struct SpaceXProfileView: View {
             flightController.resetForVehicle(newVehicle)
             flightController.setPlaying(vm.spaceXTab == .flight3D)
         }
-        .onKeyPress(.space) {
+    }
+
+    private func handleSpaceXKeyEvent(_ event: NSEvent) -> Bool {
+        guard event.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return false }
+        switch event.keyCode {
+        case 49: // Space
             if vm.spaceXTab == .flight3D {
                 flightController.togglePlayPause()
-                return .handled
+                return true
             }
-            return .ignored
-        }
-        .onKeyPress(.leftArrow) {
-            if vm.spaceXTab == .rocketFleet {
-                if scaleCompareMode { vm.cycleSpaceXRocket(delta: -1) } else { stepSelectedComponent(delta: -1) }
-                return .handled
-            }
-            if vm.spaceXTab == .engines {
-                if engineCompareMode != nil { vm.cycleSpaceXEngine(delta: -1) } else { stepSelectedComponent(delta: -1) }
-                return .handled
-            }
-            return .ignored
-        }
-        .onKeyPress(.rightArrow) {
-            if vm.spaceXTab == .rocketFleet {
-                if scaleCompareMode { vm.cycleSpaceXRocket(delta: 1) } else { stepSelectedComponent(delta: 1) }
-                return .handled
-            }
-            if vm.spaceXTab == .engines {
-                if engineCompareMode != nil { vm.cycleSpaceXEngine(delta: 1) } else { stepSelectedComponent(delta: 1) }
-                return .handled
-            }
-            return .ignored
-        }
-        .onKeyPress(.escape) {
+            return false
+        case 123: // Left arrow
+            return handleArrowStep(delta: -1)
+        case 124: // Right arrow
+            return handleArrowStep(delta: 1)
+        case 53: // Escape
             if vm.spaceXTab == .rocketFleet || vm.spaceXTab == .engines {
                 if isolatedPartID != nil {
                     isolatedPartID = nil
-                    return .handled
+                    return true
                 }
                 if viewportController.isFocusedOnPart {
                     viewportController.clearFocus()
-                    return .handled
+                    return true
                 }
             }
             vm.showSpaceX = false
-            return .handled
+            return true
+        default:
+            return false
         }
+    }
+
+    private func handleArrowStep(delta: Int) -> Bool {
+        if vm.spaceXTab == .rocketFleet && !scaleCompareMode {
+            stepSelectedComponent(delta: delta)
+            return true
+        }
+        if vm.spaceXTab == .engines && engineCompareMode == nil {
+            stepSelectedComponent(delta: delta)
+            return true
+        }
+        return false
     }
 
     // MARK: - Unified Floating Top Bar
@@ -422,31 +465,11 @@ struct SpaceXProfileView: View {
     // MARK: - Mode 1: High-Quality 2D Flight Profile Schematic
 
     private var flight2DStage: some View {
-        let vehicle = vm.activeSpaceXFlightVehicle
-        return ZStack {
-            Color.black.ignoresSafeArea()
-            if let image = SpaceXFlightImageCache.image(for: vehicle, repository: vm.repository) {
-                Image(nsImage: image)
-                    .resizable()
-                    .interpolation(.high)
-                    .antialiased(true)
-                    .scaledToFit()
-                    .padding(.top, 54 * upScale)
-                    .padding(.bottom, 16)
-                    .padding(.horizontal, 16)
-                    .accessibilityLabel("\(vehicle.displayTitle) 2D flight profile")
-            } else {
-                VStack(spacing: 8) {
-                    Image(systemName: "photo")
-                        .scaledFont(size: 28)
-                        .foregroundStyle(.white.opacity(0.35))
-                    Text("Flight schematic unavailable")
-                        .scaledFont(size: 13, weight: .medium)
-                        .foregroundStyle(.white.opacity(0.65))
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        SpaceXFlight2DStageView(
+            vehicle: vm.activeSpaceXFlightVehicle,
+            repository: vm.repository,
+            topInset: contentTopInset
+        )
     }
 
     // MARK: - Mode 2: Full-Window Live 3D Launch Webcast Stage
@@ -454,7 +477,7 @@ struct SpaceXProfileView: View {
     private var flightCinemaStage: some View {
         let vehicle = vm.activeSpaceXFlightVehicle
         return ZStack {
-            // Pure altitude-reactive sky & starfield (60 Hz isolated)
+            // Pure altitude-reactive sky & starfield (25 Hz isolated)
             SpaceXFlightBackdropContainer(vehicle: vehicle, controller: flightController)
 
             // HDR SceneKit 3D Launch Viewport
@@ -465,7 +488,7 @@ struct SpaceXProfileView: View {
             )
 
             // Authentic SpaceX Webcast Floating HUD
-            SpaceXWebcastOverlayView(vehicle: vehicle, controller: flightController)
+            SpaceXWebcastOverlayView(vehicle: vehicle, controller: flightController, topInset: contentTopInset)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -569,7 +592,7 @@ struct SpaceXProfileView: View {
                     .padding(.horizontal, 12)
                     .padding(.vertical, 5.5)
                     .atlasGlassCapsule()
-                    .padding(.top, 60)
+                    .padding(.top, contentTopInset)
                     Spacer()
                 }
             }
@@ -645,7 +668,7 @@ struct SpaceXProfileView: View {
                     }
                 }
                 .padding(.trailing, 18)
-                .padding(.top, 62)
+                .padding(.top, contentTopInset)
                 .padding(.bottom, 76)
             }
 
@@ -947,7 +970,109 @@ struct SpaceXProfileView: View {
     }
 }
 
-// MARK: - 60 Hz Isolated Sky Backdrop
+// MARK: - Async 2D Flight Schematic Stage & Local Key Monitor
+
+private struct SpaceXFlight2DStageView: View {
+    let vehicle: SpaceXFlightVehicle
+    let repository: AtlasRepository
+    let topInset: CGFloat
+
+    @State private var loaded: (vehicle: SpaceXFlightVehicle, image: NSImage)?
+    @State private var loadFailed = false
+
+    private var image: NSImage? {
+        SpaceXFlightImageCache.cachedImage(for: vehicle) ?? (loaded?.vehicle == vehicle ? loaded?.image : nil)
+    }
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            if let img = image {
+                Image(nsImage: img)
+                    .resizable()
+                    .interpolation(.high)
+                    .antialiased(true)
+                    .scaledToFit()
+                    .padding(.top, topInset)
+                    .padding(.bottom, 16)
+                    .padding(.horizontal, 16)
+                    .accessibilityLabel("\(vehicle.displayTitle) 2D flight profile")
+            } else if loadFailed {
+                VStack(spacing: 8) {
+                    Image(systemName: "photo")
+                        .scaledFont(size: 28)
+                        .foregroundStyle(.white.opacity(0.35))
+                    Text("Flight schematic unavailable")
+                        .scaledFont(size: 13, weight: .medium)
+                        .foregroundStyle(.white.opacity(0.65))
+                }
+            } else {
+                ProgressView()
+                    .controlSize(.small)
+                    .tint(.white.opacity(0.6))
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .task(id: vehicle) {
+            loadFailed = false
+            if SpaceXFlightImageCache.cachedImage(for: vehicle) != nil { return }
+            let target = vehicle
+            let decoded = await SpaceXFlightImageCache.loadImage(for: target, repository: repository)
+            guard !Task.isCancelled, target == vehicle else { return }
+            if let decoded {
+                loaded = (target, decoded)
+            } else {
+                loadFailed = true
+            }
+        }
+    }
+}
+
+private struct SpaceXKeyMonitorBridge: NSViewRepresentable {
+    let onKeyEvent: (NSEvent) -> Bool
+
+    func makeNSView(context: Context) -> SpaceXKeyMonitorView {
+        let view = SpaceXKeyMonitorView()
+        view.onKeyEvent = onKeyEvent
+        return view
+    }
+
+    func updateNSView(_ nsView: SpaceXKeyMonitorView, context: Context) {
+        nsView.onKeyEvent = onKeyEvent
+    }
+
+    static func dismantleNSView(_ nsView: SpaceXKeyMonitorView, coordinator: ()) {
+        nsView.removeMonitor()
+    }
+}
+
+private final class SpaceXKeyMonitorView: NSView {
+    var onKeyEvent: ((NSEvent) -> Bool)?
+    private var monitor: Any?
+
+    isolated deinit {
+        removeMonitor()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        removeMonitor()
+        guard window != nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self, let win = self.window, event.window === win else { return event }
+            return (self.onKeyEvent?(event) == true) ? nil : event
+        }
+    }
+
+    func removeMonitor() {
+        if let monitor {
+            NSEvent.removeMonitor(monitor)
+            self.monitor = nil
+        }
+    }
+}
+
+// MARK: - Isolated Sky Backdrop
 
 private struct SpaceXFlightBackdropContainer: View {
     let vehicle: SpaceXFlightVehicle
@@ -964,6 +1089,7 @@ private struct SpaceXWebcastOverlayView: View {
     @Environment(\.uiFontScale) private var fontScale
     let vehicle: SpaceXFlightVehicle
     let controller: FlightViewportController
+    let topInset: CGFloat
 
     private var upScale: CGFloat { max(1.0, fontScale) }
 
@@ -1009,7 +1135,7 @@ private struct SpaceXWebcastOverlayView: View {
                 }
             }
             .padding(.trailing, 18)
-            .padding(.top, 56)
+            .padding(.top, topInset)
 
             Spacer()
 
@@ -1193,6 +1319,7 @@ private struct SpaceXStageTelemetryPod: View {
             HStack(spacing: 14) {
                 if alignment == .trailing {
                     SpaceXEngineClusterCanvas(kind: clusterKind, activeCount: activeEngines)
+                        .equatable()
                         .frame(width: clusterWidth, height: 64)
                 }
 
@@ -1210,6 +1337,7 @@ private struct SpaceXStageTelemetryPod: View {
 
                 if alignment == .leading {
                     SpaceXEngineClusterCanvas(kind: clusterKind, activeCount: activeEngines)
+                        .equatable()
                         .frame(width: clusterWidth, height: 64)
                 }
             }
@@ -1266,8 +1394,8 @@ private struct SpaceXStageTelemetryPod: View {
 
 // MARK: - Live SpaceX Engine Cluster Dot Matrix
 
-private struct SpaceXEngineClusterCanvas: View {
-    enum Kind {
+private struct SpaceXEngineClusterCanvas: View, Equatable {
+    enum Kind: Equatable {
         case superHeavy33
         case falcon9Octaweb
         case falconHeavyTwin9
@@ -1468,20 +1596,9 @@ private struct SpaceXCurvedTimelineArc: View {
                 let p = max(0, min(1, progress))
 
                 ZStack {
-                    // Static background arc isolated from 60 Hz progress/playhead draws.
-                    Canvas { ctx, _ in
-                        let arcLift = min(14.0, h * 0.44)
-                        let baseY = h - 6.0
-                        let bgArc = Path { path in
-                            path.move(to: CGPoint(x: 0, y: baseY))
-                            for i in 1...96 {
-                                let u = Double(i) / 96.0
-                                path.addLine(to: CGPoint(x: u * w, y: baseY - sin(.pi * u) * arcLift))
-                            }
-                        }
-                        ctx.stroke(bgArc, with: .color(.white.opacity(0.20)), style: StrokeStyle(lineWidth: 1.2, lineCap: .round, lineJoin: .round))
-                    }
-                    .allowsHitTesting(false)
+                    StaticTimelineArcBackground()
+                        .equatable()
+                        .allowsHitTesting(false)
 
                     Canvas { ctx, _ in
                         let arcLift = min(14.0, h * 0.44)
@@ -1544,6 +1661,25 @@ private struct SpaceXCurvedTimelineArc: View {
                         .lineLimit(1)
                 }
             }
+        }
+    }
+}
+
+private struct StaticTimelineArcBackground: View, Equatable {
+    var body: some View {
+        Canvas { ctx, size in
+            let w = max(1, size.width)
+            let h = size.height
+            let arcLift = min(14.0, h * 0.44)
+            let baseY = h - 6.0
+            let bgArc = Path { path in
+                path.move(to: CGPoint(x: 0, y: baseY))
+                for i in 1...96 {
+                    let u = Double(i) / 96.0
+                    path.addLine(to: CGPoint(x: u * w, y: baseY - sin(.pi * u) * arcLift))
+                }
+            }
+            ctx.stroke(bgArc, with: .color(.white.opacity(0.20)), style: StrokeStyle(lineWidth: 1.2, lineCap: .round, lineJoin: .round))
         }
     }
 }

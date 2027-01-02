@@ -55,6 +55,9 @@ final class RocketViewportController {
         isAutoSpinning.toggle()
         activeView?.setAutoSpin(isAutoSpinning)
     }
+    func stop() {
+        activeView?.stopAnimationLoop()
+    }
 }
 
 // MARK: - Studio Subject & SwiftUI Bridge
@@ -127,7 +130,7 @@ struct SpaceXRocket3DView: NSViewRepresentable {
     }
 
     static func dismantleNSView(_ nsView: InteractiveRocketSCNView, coordinator: ()) {
-        nsView.stopAnimationLoop()
+        nsView.teardown()
     }
 }
 
@@ -189,9 +192,11 @@ final class InteractiveRocketSCNView: SCNView {
     private var dragMovedEnough = false
     private var hoverTrackingArea: NSTrackingArea?
 
-    // On-demand 60fps animation timer (sleeps at 0% CPU when settled)
-    private var animTimer: Timer?
+    // Display-synced CADisplayLink driver (sleeps at 0% CPU when settled)
+    private var displayLink: CADisplayLink?
+    private var displayLinkProxy: SpaceXDisplayLinkProxy?
     private var lastTickTime: CFTimeInterval = 0
+    private var lastAppliedPartMorph: (explode: Float, isolate: Float, isoID: String?)?
     private var lastLabels: [ProjectedPartLabel] = []
     private var pendingLabelPublish = false
     private nonisolated(unsafe) var windowObservers: [NSObjectProtocol] = []
@@ -237,15 +242,25 @@ final class InteractiveRocketSCNView: SCNView {
                 kickAnimationLoop()
             }
         } else {
+            isDragging = false
+            NSCursor.arrow.set()
             stopAnimationLoop()
         }
     }
 
     private func deferControllerState(_ update: @escaping @MainActor (RocketViewportController) -> Void) {
         DispatchQueue.main.async { [weak self] in
-            guard let ctrl = self?.controller else { return }
+            guard let self, let ctrl = self.controller, ctrl.activeView === self else { return }
             update(ctrl)
         }
+    }
+
+    private func wrapCurrentYawNear(_ target: Float) {
+        let twoPi = Float.pi * 2
+        var delta = (currentYaw - target).truncatingRemainder(dividingBy: twoPi)
+        if delta > .pi { delta -= twoPi }
+        if delta < -.pi { delta += twoPi }
+        currentYaw = target + delta
     }
 
     override init(frame frameRect: NSRect, options: [String: Any]? = nil) {
@@ -292,9 +307,27 @@ final class InteractiveRocketSCNView: SCNView {
             installWindowObservers(for: window)
             handleWindowVisibilityChange()
         } else {
+            isDragging = false
+            NSCursor.arrow.set()
             removeWindowObservers()
             stopAnimationLoop()
         }
+    }
+
+    func teardown() {
+        isDragging = false
+        NSCursor.arrow.set()
+        stopAnimationLoop()
+        removeWindowObservers()
+        if controller?.activeView === self {
+            controller?.activeView = nil
+        }
+        cameraPivot.removeFromParentNode()
+        scene = nil
+        builtScene = nil
+        lineupItems = []
+        loadedSubject = nil
+        lastAppliedPartMorph = nil
     }
 
     override func updateTrackingAreas() {
@@ -373,16 +406,19 @@ final class InteractiveRocketSCNView: SCNView {
             shouldClearFocusFlag = true
         }
 
-        // Smoothly re-center orientation when crossing between assembled and exploded showcase
+        // Smoothly re-center orientation via shortest-angle delta when crossing between assembled and exploded showcase
         let explodeSide = clampedExplode >= 0.55
         if !needsRebuild && !scaleCompareMode && explodeSide != lastReportedExplodeSide {
             lastReportedExplodeSide = explodeSide
             if explodeSide {
+                wrapCurrentYawNear(0.0)
                 targetYaw = 0.0
                 targetPitch = 0.06
                 targetZoom = 1.0
             } else {
-                targetYaw = builtScene?.defaultYaw ?? -0.34
+                let nextYaw = builtScene?.defaultYaw ?? -0.34
+                wrapCurrentYawNear(nextYaw)
+                targetYaw = nextYaw
                 targetPitch = builtScene?.defaultPitch ?? 0.14
                 targetZoom = 1.0
             }
@@ -401,6 +437,7 @@ final class InteractiveRocketSCNView: SCNView {
                 targetFocusY = 0.0
                 shouldClearFocusFlag = true
                 targetIsolate = 1.0
+                wrapCurrentYawNear(0.22)
                 targetYaw = 0.22
                 targetPitch = 0.14
                 targetZoom = 1.0
@@ -431,6 +468,7 @@ final class InteractiveRocketSCNView: SCNView {
         cameraPivot.removeFromParentNode()
         lineupItems = []
         builtScene = nil
+        lastAppliedPartMorph = nil
 
         switch subject {
         case .rocketScale:
@@ -572,6 +610,7 @@ final class InteractiveRocketSCNView: SCNView {
             targetZoom = 1.0
             targetFocusY = 0.0
         }
+        wrapCurrentYawNear(targetYaw)
         applySelectionHighlights()
         kickAnimationLoop()
     }
@@ -727,27 +766,24 @@ final class InteractiveRocketSCNView: SCNView {
         }
     }
 
-    // MARK: - On-Demand 60fps Animation Loop
+    // MARK: - On-Demand Display-Synced Animation Loop
 
     private func kickAnimationLoop() {
-        guard isWindowVisible, animTimer == nil else { return }
+        guard isWindowVisible, displayLink == nil else { return }
         lastTickTime = CACurrentMediaTime()
-        let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] timer in
-            guard let self else {
-                timer.invalidate()
-                return
-            }
-            MainActor.assumeIsolated {
-                self.tickFrame()
-            }
+        let proxy = SpaceXDisplayLinkProxy { [weak self] in
+            self?.tickFrame()
         }
-        RunLoop.main.add(timer, forMode: .common)
-        animTimer = timer
+        let link = self.displayLink(target: proxy, selector: #selector(SpaceXDisplayLinkProxy.handleDisplayLink(_:)))
+        link.add(to: .main, forMode: .common)
+        displayLinkProxy = proxy
+        displayLink = link
     }
 
     func stopAnimationLoop() {
-        animTimer?.invalidate()
-        animTimer = nil
+        displayLink?.invalidate()
+        displayLink = nil
+        displayLinkProxy = nil
     }
 
     private func tickFrame() {
@@ -838,54 +874,63 @@ final class InteractiveRocketSCNView: SCNView {
         // Shift camera pivot horizontally so rocket sits visually centered left of the floating glass inspector
         let aspect = Float(max(0.8, bounds.width / max(1.0, bounds.height)))
         let halfW = finalDist * tan(Float(17.0 * Double.pi / 180.0)) * aspect
-        let shiftFrac = Float(min(0.16, 158.0 / max(500.0, bounds.width)))
+        let shiftFrac = Float(min(0.20, (inspectorMargin * 0.5) / max(500.0, bounds.width)))
         let shiftAmount = currentInspectorShift * (1.0 - iso * 0.5) * (2.0 * halfW * shiftFrac)
         cameraPivot.position = SCNVector3(cos(currentYaw) * shiftAmount, currentFocusY, -sin(currentYaw) * shiftAmount)
         cameraPivot.eulerAngles = SCNVector3(-currentPitch, currentYaw, 0)
         cameraNode.position = SCNVector3(0, 0, finalDist)
 
-        // Update every modular rocket part & its internal sub-pieces
-        let arcBell = sin(t * Float.pi)
-        for part in built.parts {
-            let normalPos = lerp(part.assembledPos, part.explodedPos, t) + part.arcOffset * arcBell
-            let normalScale = lerp(part.assembledScale, part.explodedScale, t)
-            let normalQuat = simd_slerp(part.assembledQuat, part.explodedQuat, t)
+        // Skip part & sub-part transform loop during pure orbit/turntable spin when explode/isolate are unchanged.
+        let partMorphChanged: Bool = {
+            guard let prev = lastAppliedPartMorph else { return true }
+            return abs(prev.explode - currentExplode) > 0.0001
+                || abs(prev.isolate - currentIsolate) > 0.0001
+                || prev.isoID != activeIsolatedTrackID
+        }()
+        if partMorphChanged {
+            lastAppliedPartMorph = (currentExplode, currentIsolate, activeIsolatedTrackID)
+            let arcBell = sin(t * Float.pi)
+            for part in built.parts {
+                let normalPos = lerp(part.assembledPos, part.explodedPos, t) + part.arcOffset * arcBell
+                let normalScale = lerp(part.assembledScale, part.explodedScale, t)
+                let normalQuat = simd_slerp(part.assembledQuat, part.explodedQuat, t)
 
-            let isIsolatedTarget = (activeIsolatedTrackID != nil && part.id == activeIsolatedTrackID)
+                let isIsolatedTarget = (activeIsolatedTrackID != nil && part.id == activeIsolatedTrackID)
 
-            if iso > 0.001 && activeIsolatedTrackID != nil {
-                if isIsolatedTarget {
-                    let finalPos = lerp(normalPos, .zero, iso)
-                    let finalScale = lerp(normalScale, part.isolatedScale, iso)
-                    let finalQuat = simd_slerp(normalQuat, part.isolatedQuat, iso)
-                    part.rootNode.simdPosition = finalPos
-                    part.rootNode.simdOrientation = finalQuat
-                    part.rootNode.scale = SCNVector3(finalScale, finalScale, finalScale)
-                    part.rootNode.opacity = 1.0
-                    part.rootNode.isHidden = false
+                if iso > 0.001 && activeIsolatedTrackID != nil {
+                    if isIsolatedTarget {
+                        let finalPos = lerp(normalPos, .zero, iso)
+                        let finalScale = lerp(normalScale, part.isolatedScale, iso)
+                        let finalQuat = simd_slerp(normalQuat, part.isolatedQuat, iso)
+                        part.rootNode.simdPosition = finalPos
+                        part.rootNode.simdOrientation = finalQuat
+                        part.rootNode.scale = SCNVector3(finalScale, finalScale, finalScale)
+                        part.rootNode.opacity = 1.0
+                        part.rootNode.isHidden = false
+                    } else {
+                        part.rootNode.simdPosition = normalPos
+                        part.rootNode.simdOrientation = normalQuat
+                        part.rootNode.scale = SCNVector3(normalScale, normalScale, normalScale)
+                        let alpha = CGFloat(max(0, 1.0 - iso * 1.45))
+                        part.rootNode.opacity = alpha
+                        part.rootNode.isHidden = alpha < 0.02
+                    }
                 } else {
                     part.rootNode.simdPosition = normalPos
                     part.rootNode.simdOrientation = normalQuat
                     part.rootNode.scale = SCNVector3(normalScale, normalScale, normalScale)
-                    let alpha = CGFloat(max(0, 1.0 - iso * 1.45))
-                    part.rootNode.opacity = alpha
-                    part.rootNode.isHidden = alpha < 0.02
+                    part.rootNode.opacity = 1.0
+                    part.rootNode.isHidden = false
                 }
-            } else {
-                part.rootNode.simdPosition = normalPos
-                part.rootNode.simdOrientation = normalQuat
-                part.rootNode.scale = SCNVector3(normalScale, normalScale, normalScale)
-                part.rootNode.opacity = 1.0
-                part.rootNode.isHidden = false
-            }
 
-            // Internal sub-part explosion (clamshell fairings, curved TPS blankets, grid fins, legs, flaps, barrels)
-            let subT = isIsolatedTarget ? max(t, iso) : t
-            for sub in part.subParts {
-                sub.node.simdPosition = lerp(sub.assembledPos, sub.explodedPos, subT)
-                sub.node.simdOrientation = simd_slerp(sub.assembledQuat, sub.explodedQuat, subT)
-                let ss = lerp(sub.assembledScale, sub.explodedScale, subT)
-                sub.node.scale = SCNVector3(ss, ss, ss)
+                // Internal sub-part explosion (clamshell fairings, curved TPS blankets, grid fins, legs, flaps, barrels)
+                let subT = isIsolatedTarget ? max(t, iso) : t
+                for sub in part.subParts {
+                    sub.node.simdPosition = lerp(sub.assembledPos, sub.explodedPos, subT)
+                    sub.node.simdOrientation = simd_slerp(sub.assembledQuat, sub.explodedQuat, subT)
+                    let ss = lerp(sub.assembledScale, sub.explodedScale, subT)
+                    sub.node.scale = SCNVector3(ss, ss, ss)
+                }
             }
         }
 
@@ -1036,6 +1081,7 @@ final class InteractiveRocketSCNView: SCNView {
                 DispatchQueue.main.async { [weak self] in
                     guard let self else { return }
                     self.pendingLabelPublish = false
+                    guard self.controller?.activeView === self else { return }
                     self.controller?.projectedLabels = self.lastLabels
                 }
             } else {

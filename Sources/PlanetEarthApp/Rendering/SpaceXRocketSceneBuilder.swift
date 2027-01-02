@@ -8,7 +8,17 @@ import AtlasCore
 
 @MainActor
 final class SpaceXMaterialLibrary {
-    static let shared = SpaceXMaterialLibrary()
+    private static var _shared: SpaceXMaterialLibrary?
+    static var shared: SpaceXMaterialLibrary {
+        if let existing = _shared { return existing }
+        let lib = SpaceXMaterialLibrary()
+        _shared = lib
+        return lib
+    }
+
+    static func purge() {
+        _shared = nil
+    }
 
     lazy var studioEnvironment: NSImage = Self.makeStudioEnvironmentMap()
     private lazy var falconTextures = Self.makeFalconHullTextures(withSoot: true)
@@ -39,6 +49,14 @@ final class SpaceXMaterialLibrary {
         m.normal.contents = hexBump
         m.normal.intensity = 1.25
         m.roughness.contents = hexRough
+        m.normal.wrapS = .repeat
+        m.normal.wrapT = .repeat
+        m.roughness.wrapS = .repeat
+        m.roughness.wrapT = .repeat
+        let tile = SCNMatrix4MakeScale(2.0, 2.0, 1.0)
+        m.diffuse.contentsTransform = tile
+        m.normal.contentsTransform = tile
+        m.roughness.contentsTransform = tile
         m.diffuse.mipFilter = .linear
         m.normal.mipFilter = .linear
         m.roughness.mipFilter = .linear
@@ -232,6 +250,26 @@ final class SpaceXMaterialLibrary {
         return img
     }
 
+    /// Single-channel 8-bit grayscale texture generator (4× smaller RAM/VRAM than RGBA for roughness maps).
+    static func drawGrayscaleImage(width: Int, height: Int, _ body: (CGContext, CGSize) -> Void) -> NSImage {
+        let size = CGSize(width: width, height: height)
+        guard width > 0, height > 0,
+              let ctx = CGContext(
+                data: nil,
+                width: width,
+                height: height,
+                bitsPerComponent: 8,
+                bytesPerRow: width,
+                space: CGColorSpaceCreateDeviceGray(),
+                bitmapInfo: CGImageAlphaInfo.none.rawValue
+              ) else {
+            return NSImage(size: size)
+        }
+        body(ctx, size)
+        guard let cg = ctx.makeImage() else { return NSImage(size: size) }
+        return NSImage(cgImage: cg, size: size)
+    }
+
     /// High-resolution 1024×512 studio softbox equirectangular IBL map with crisp cylindrical steel reflections.
     private static func makeStudioEnvironmentMap() -> NSImage {
         drawImage(width: 1024, height: 512) { ctx, size in
@@ -352,42 +390,50 @@ final class SpaceXMaterialLibrary {
             }
         }
 
-        let roughness = drawImage(width: w, height: h) { ctx, size in
+        // Compact 16×256 1-channel grayscale roughness map for 16 horizontal stainless weld bands (4 KB vs 8 MB RGBA).
+        let roughH = 256
+        let roughRingH = CGFloat(roughH) / CGFloat(ringCount)
+        let roughness = drawGrayscaleImage(width: 16, height: roughH) { ctx, size in
             ctx.setFillColor(CGColor(gray: 0.32, alpha: 1))
             ctx.fill(CGRect(origin: .zero, size: size))
             for i in 0..<ringCount {
-                let y = CGFloat(i) * ringH
+                let y = CGFloat(i) * roughRingH
                 let rVal: CGFloat = 0.28 + CGFloat((i * 13) % 7) * 0.022
                 ctx.setFillColor(CGColor(gray: rVal, alpha: 1))
-                ctx.fill(CGRect(x: 0, y: y, width: size.width, height: ringH))
-                // Weld seams slightly rougher than rolled sheets
+                ctx.fill(CGRect(x: 0, y: y, width: size.width, height: roughRingH))
                 ctx.setFillColor(CGColor(gray: 0.50, alpha: 1))
-                ctx.fill(CGRect(x: 0, y: y, width: size.width, height: 6.0))
+                ctx.fill(CGRect(x: 0, y: y, width: size.width, height: 1.5))
             }
         }
 
         return (diffuse, normal, roughness)
     }
 
-    /// 1024×1024 crisp hexagonal ceramic TPS tile diffuse, normal & roughness textures.
+    /// Seamless tileable 512×512 hexagonal ceramic TPS tile diffuse, normal & 1-channel roughness textures (2× tiled).
     private static func makeHexTileTextures() -> (NSImage, NSImage, NSImage) {
-        let r: CGFloat = 28.0
-        let dx = r * 1.5
-        let dy = r * sqrt(3.0)
+        // Exact periodic lattice (6 pairs = 12 columns across 512 px, 10 rows across 512 px) wraps seamlessly at both edges.
+        let tileW: CGFloat = 512.0
+        let tileH: CGFloat = 512.0
+        let pairCols = 6
+        let rows = 10
+        let dx = tileW / CGFloat(pairCols * 2) // 1.5 * rx
+        let dy = tileH / CGFloat(rows)
+        let rx = dx / 1.5
+        let ry = dy / sqrt(3.0)
 
-        let diff = drawImage(width: 1024, height: 1024) { ctx, size in
+        let diff = drawImage(width: Int(tileW), height: Int(tileH)) { ctx, size in
             ctx.setFillColor(CGColor(red: 0.035, green: 0.04, blue: 0.055, alpha: 1))
             ctx.fill(CGRect(origin: .zero, size: size))
-            var col = 0
-            var x: CGFloat = -r
-            while x < size.width + r * 2 {
-                let yOffset: CGFloat = (col % 2 == 0) ? 0 : dy * 0.5
-                var row = 0
-                var y: CGFloat = -dy + yOffset
-                while y < size.height + dy {
-                    let hash = Double(((col * 73) ^ (row * 137)) & 63) / 63.0
+            for col in -1...(pairCols * 2 + 1) {
+                let x = CGFloat(col) * dx
+                let yOffset: CGFloat = ((col & 1) == 0) ? 0 : dy * 0.5
+                let wrapCol = ((col % (pairCols * 2)) + pairCols * 2) % (pairCols * 2)
+                for row in -1...(rows + 1) {
+                    let y = CGFloat(row) * dy + yOffset
+                    let wrapRow = ((row % rows) + rows) % rows
+                    let hash = Double(((wrapCol * 73) ^ (wrapRow * 137)) & 63) / 63.0
                     let tone = CGFloat(0.095 + hash * 0.07)
-                    let hex = Self.hexPath(center: CGPoint(x: x, y: y), radius: r - 2.6)
+                    let hex = Self.hexPath(center: CGPoint(x: x, y: y), rx: rx - 2.4, ry: ry - 2.4)
                     ctx.addPath(hex)
                     ctx.setFillColor(CGColor(red: tone, green: tone * 1.03, blue: tone * 1.12, alpha: 1))
                     ctx.fillPath()
@@ -395,75 +441,63 @@ final class SpaceXMaterialLibrary {
                     ctx.setStrokeColor(CGColor(red: 0.28, green: 0.31, blue: 0.38, alpha: 0.32))
                     ctx.setLineWidth(1.2)
                     ctx.strokePath()
-                    y += dy
-                    row += 1
                 }
-                x += dx
-                col += 1
             }
         }
 
-        let normal = drawImage(width: 1024, height: 1024) { ctx, size in
+        let normal = drawImage(width: Int(tileW), height: Int(tileH)) { ctx, size in
             ctx.setFillColor(CGColor(red: 0.5, green: 0.5, blue: 1.0, alpha: 1))
             ctx.fill(CGRect(origin: .zero, size: size))
-            var col = 0
-            var x: CGFloat = -r
-            while x < size.width + r * 2 {
-                let yOffset: CGFloat = (col % 2 == 0) ? 0 : dy * 0.5
-                var y: CGFloat = -dy + yOffset
-                while y < size.height + dy {
-                    let hex = Self.hexPath(center: CGPoint(x: x, y: y), radius: r - 2.0)
+            for col in -1...(pairCols * 2 + 1) {
+                let x = CGFloat(col) * dx
+                let yOffset: CGFloat = ((col & 1) == 0) ? 0 : dy * 0.5
+                for row in -1...(rows + 1) {
+                    let y = CGFloat(row) * dy + yOffset
+                    let hex = Self.hexPath(center: CGPoint(x: x, y: y), rx: rx - 1.8, ry: ry - 1.8)
                     ctx.addPath(hex)
                     ctx.setStrokeColor(CGColor(red: 0.28, green: 0.28, blue: 0.65, alpha: 1))
-                    ctx.setLineWidth(3.6)
+                    ctx.setLineWidth(3.2)
                     ctx.strokePath()
-                    y += dy
                 }
-                x += dx
-                col += 1
             }
         }
 
-        let rough = drawImage(width: 1024, height: 1024) { ctx, size in
+        let rough = drawGrayscaleImage(width: Int(tileW), height: Int(tileH)) { ctx, size in
             ctx.setFillColor(CGColor(gray: 0.72, alpha: 1))
             ctx.fill(CGRect(origin: .zero, size: size))
-            var col = 0
-            var x: CGFloat = -r
-            while x < size.width + r * 2 {
-                let yOffset: CGFloat = (col % 2 == 0) ? 0 : dy * 0.5
-                var row = 0
-                var y: CGFloat = -dy + yOffset
-                while y < size.height + dy {
-                    let hash = Double(((col * 97) ^ (row * 53)) & 31) / 31.0
+            for col in -1...(pairCols * 2 + 1) {
+                let x = CGFloat(col) * dx
+                let yOffset: CGFloat = ((col & 1) == 0) ? 0 : dy * 0.5
+                let wrapCol = ((col % (pairCols * 2)) + pairCols * 2) % (pairCols * 2)
+                for row in -1...(rows + 1) {
+                    let y = CGFloat(row) * dy + yOffset
+                    let wrapRow = ((row % rows) + rows) % rows
+                    let hash = Double(((wrapCol * 97) ^ (wrapRow * 53)) & 31) / 31.0
                     let rv = CGFloat(0.42 + hash * 0.22)
-                    ctx.addPath(Self.hexPath(center: CGPoint(x: x, y: y), radius: r - 2.6))
+                    ctx.addPath(Self.hexPath(center: CGPoint(x: x, y: y), rx: rx - 2.4, ry: ry - 2.4))
                     ctx.setFillColor(CGColor(gray: rv, alpha: 1))
                     ctx.fillPath()
-                    y += dy
-                    row += 1
                 }
-                x += dx
-                col += 1
             }
         }
         return (diff, normal, rough)
     }
 
-    private static func hexPath(center: CGPoint, radius: CGFloat) -> CGPath {
+    private static func hexPath(center: CGPoint, rx: CGFloat, ry: CGFloat) -> CGPath {
         let p = CGMutablePath()
         for k in 0..<6 {
             let a = CGFloat(k) * (.pi / 3.0)
-            let pt = CGPoint(x: center.x + radius * cos(a), y: center.y + radius * sin(a))
+            let pt = CGPoint(x: center.x + rx * cos(a), y: center.y + ry * sin(a))
             if k == 0 { p.move(to: pt) } else { p.addLine(to: pt) }
         }
         p.closeSubpath()
         return p
     }
 
-    /// 1024×2048 Falcon Al-Li satin white hull with optional aft reentry soot, panel seams, normal & roughness maps.
+    /// 512×1024 Falcon Al-Li satin white hull with optional aft reentry soot, panel seams, normal & grayscale roughness maps.
     private static func makeFalconHullTextures(withSoot: Bool, includeNormal: Bool = true) -> (NSImage, NSImage?, NSImage) {
-        let w = 1024
-        let h = 2048
+        let w = 512
+        let h = 1024
         let seamFracs: [CGFloat] = [0.16, 0.30, 0.45, 0.62, 0.78, 0.89]
 
         let diff = drawImage(width: w, height: h) { ctx, size in
@@ -481,7 +515,7 @@ final class SpaceXMaterialLibrary {
                 for i in 0..<24 {
                     let x = CGFloat((i * 71) % w)
                     ctx.setFillColor(CGColor(red: 0.20, green: 0.21, blue: 0.24, alpha: 0.08))
-                    ctx.fill(CGRect(x: x, y: 0, width: 14, height: size.height * 0.52))
+                    ctx.fill(CGRect(x: x, y: 0, width: 7, height: size.height * 0.52))
                 }
             } else {
                 let colors: [CGColor] = [
@@ -495,7 +529,7 @@ final class SpaceXMaterialLibrary {
             // Crisp panel seams
             ctx.setFillColor(CGColor(red: 0.42, green: 0.45, blue: 0.50, alpha: 0.46))
             for frac in seamFracs {
-                ctx.fill(CGRect(x: 0, y: size.height * frac, width: size.width, height: 3.5))
+                ctx.fill(CGRect(x: 0, y: size.height * frac, width: size.width, height: 2.0))
             }
             // Black vertical avionics raceway cable channel
             ctx.setFillColor(CGColor(red: 0.11, green: 0.13, blue: 0.17, alpha: 0.98))
@@ -513,18 +547,18 @@ final class SpaceXMaterialLibrary {
             for frac in seamFracs {
                 let y = size.height * frac
                 ctx.setFillColor(CGColor(red: 0.5, green: 0.32, blue: 0.88, alpha: 1))
-                ctx.fill(CGRect(x: 0, y: y, width: size.width, height: 3.0))
+                ctx.fill(CGRect(x: 0, y: y, width: size.width, height: 1.8))
                 ctx.setFillColor(CGColor(red: 0.5, green: 0.68, blue: 0.88, alpha: 1))
-                ctx.fill(CGRect(x: 0, y: y + 3.0, width: size.width, height: 3.0))
+                ctx.fill(CGRect(x: 0, y: y + 1.8, width: size.width, height: 1.8))
             }
             ctx.setFillColor(CGColor(red: 0.25, green: 0.5, blue: 0.90, alpha: 1))
-            ctx.fill(CGRect(x: size.width * 0.478, y: 0, width: 5, height: size.height))
+            ctx.fill(CGRect(x: size.width * 0.478, y: 0, width: 3, height: size.height))
             ctx.setFillColor(CGColor(red: 0.75, green: 0.5, blue: 0.90, alpha: 1))
-            ctx.fill(CGRect(x: size.width * 0.52, y: 0, width: 5, height: size.height))
+            ctx.fill(CGRect(x: size.width * 0.52, y: 0, width: 3, height: size.height))
         } : nil
 
-        // Compact 128×128 roughness map keeps the vertical cable raceway crisp at <1% of 1024×2048 cost.
-        let rough = drawImage(width: 128, height: 128) { ctx, size in
+        // Compact 128×128 1-channel grayscale roughness map (16 KB).
+        let rough = drawGrayscaleImage(width: 128, height: 128) { ctx, size in
             let cs = CGColorSpaceCreateDeviceGray()
             let colors: [CGColor] = withSoot
                 ? [CGColor(gray: 0.84, alpha: 1), CGColor(gray: 0.74, alpha: 1), CGColor(gray: 0.66, alpha: 1)]
@@ -920,7 +954,11 @@ final class RocketPartRig {
     ) {
         self.id = id
         self.label = label
-        self.rootNode = rootNode
+        // Flatten multi-child static parts (when subParts is empty) to collapse dozens of draw calls into 1-2 per part.
+        let effectiveRoot = (subParts.isEmpty && rootNode.childNodes.count > 1 && !SpaceXRocketSceneBuilder.isBuildingLineup)
+            ? rootNode.flattenedClone()
+            : rootNode
+        self.rootNode = effectiveRoot
         self.assembledPos = assembledPos
         self.assembledEuler = assembledEuler
         self.assembledQuat = eulerToQuat(assembledEuler)
@@ -949,7 +987,7 @@ final class RocketPartRig {
         var visitedGeometries: Set<ObjectIdentifier> = []
         var cloned: [SCNMaterial] = []
         Self.tagAndCloneMaterials(
-            node: rootNode,
+            node: effectiveRoot,
             partID: id,
             materialCache: &materialCache,
             visitedGeometries: &visitedGeometries,
@@ -1121,6 +1159,7 @@ enum SpaceXRocketSceneBuilder {
         let floorNode = SCNNode(geometry: floorPlane)
         floorNode.eulerAngles = SCNVector3(-Float.pi * 0.5, 0, 0)
         floorNode.position = SCNVector3(0, 0, 0)
+        floorNode.castsShadow = false
         scene.rootNode.addChildNode(floorNode)
 
         // Height normalization: 124 m Starship = 9.0 scene units
@@ -2699,7 +2738,7 @@ enum SpaceXRocketSceneBuilder {
                 node.addChildNode(seam)
             }
         }
-        return node
+        return node.flattenedClone()
     }
 
     /// Starship's signature vented stainless diagonal-truss hot-stage interstage ring.
@@ -2889,16 +2928,27 @@ enum SpaceXRocketSceneBuilder {
         return root
     }
 
-    /// Exact Super Heavy 33-Raptor cluster: 20 outer + 10 mid + 3 center concentric rings.
+    private static func rebindSingleMaterial(_ node: SCNNode, to material: SCNMaterial) {
+        if let geom = node.geometry {
+            geom.materials = [material]
+        }
+        for child in node.childNodes {
+            rebindSingleMaterial(child, to: material)
+        }
+    }
+
+    /// Exact Super Heavy 33-Raptor cluster: 20 outer + 10 mid + 3 center concentric rings (flattened to ~4 draw calls).
     static func makeRaptorCluster33Node(radius: Float, innerMat: SCNMaterial? = nil) -> SCNNode {
         let mats = SpaceXMaterialLibrary.shared
-        let root = SCNNode()
+        let resolvedInner = innerMat ?? mats.raptorInner
+        let outerHolder = SCNNode()
+        let innerHolder = SCNNode()
 
         // Aft thermal heat-shielded thrust puck baseplate
         let puck = SCNNode(geometry: SCNCylinder(radius: CGFloat(radius * 0.98), height: 0.055))
         puck.geometry?.materials = [mats.titaniumGrid]
         puck.position = SCNVector3(0, 0.09, 0)
-        root.addChildNode(puck)
+        outerHolder.addChildNode(puck)
 
         let rings: [(count: Int, radFrac: Float, phase: Float)] = [
             (20, 0.84, 0),
@@ -2906,41 +2956,66 @@ enum SpaceXRocketSceneBuilder {
             (3,  0.19, Float.pi / 6)
         ]
 
-        let bellGeoms = makeEngineBellGeometries(throatR: 0.017, exitR: 0.038, height: 0.145, outerMat: mats.raptorBell, innerMat: innerMat ?? mats.raptorInner)
+        let bellH: Float = 0.145
+        let bellGeoms = makeEngineBellGeometries(throatR: 0.017, exitR: 0.038, height: bellH, outerMat: mats.raptorBell, innerMat: resolvedInner)
         for ring in rings {
             let rr = radius * ring.radFrac
             for i in 0..<ring.count {
                 let a = Float(i) * (Float.pi * 2 / Float(ring.count)) + ring.phase
-                let bell = makeEngineBellNode(geometries: bellGeoms, height: 0.145)
-                bell.position = SCNVector3(cos(a) * rr, -0.02, sin(a) * rr)
-                root.addChildNode(bell)
+                let px = cos(a) * rr
+                let pz = sin(a) * rr
+                let outer = SCNNode(geometry: bellGeoms.outer)
+                outer.position = SCNVector3(px, -0.02, pz)
+                outerHolder.addChildNode(outer)
+                let collar = SCNNode(geometry: bellGeoms.collar)
+                collar.position = SCNVector3(px, -0.02 + bellH * 0.42, pz)
+                outerHolder.addChildNode(collar)
+                let inner = SCNNode(geometry: bellGeoms.inner)
+                inner.position = SCNVector3(px, -0.02, pz)
+                innerHolder.addChildNode(inner)
             }
         }
+        let root = SCNNode()
+        root.addChildNode(outerHolder.flattenedClone())
+        let flatInner = innerHolder.flattenedClone()
+        // Keep exact innerMat reference live so Flight 3D nozzle glow updates all 33 bells in 1 draw call.
+        rebindSingleMaterial(flatInner, to: resolvedInner)
+        root.addChildNode(flatInner)
         return root
     }
 
-    /// Exact Falcon 9 Octaweb: 8 perimeter + 1 center Merlin 1D engine bells.
+    /// Exact Falcon 9 Octaweb: 8 perimeter + 1 center Merlin 1D engine bells (flattened to ~4 draw calls).
     static func makeOctaweb9Node(radius: Float, innerMat: SCNMaterial? = nil) -> SCNNode {
         let mats = SpaceXMaterialLibrary.shared
-        let root = SCNNode()
+        let resolvedInner = innerMat ?? mats.raptorInner
+        let outerHolder = SCNNode()
+        let innerHolder = SCNNode()
 
         let shield = SCNNode(geometry: SCNCylinder(radius: CGFloat(radius * 0.98), height: 0.06))
         shield.geometry?.materials = [mats.carbonComposite]
         shield.position = SCNVector3(0, 0.09, 0)
-        root.addChildNode(shield)
+        outerHolder.addChildNode(shield)
 
-        let resolvedInner = innerMat ?? mats.raptorInner
-        let center = makeEngineBellNode(throatR: 0.022, exitR: 0.048, height: 0.17, outerMat: mats.raptorBell, innerMat: resolvedInner)
-        center.position = SCNVector3(0, -0.02, 0)
-        root.addChildNode(center)
+        let centerGeoms = makeEngineBellGeometries(throatR: 0.022, exitR: 0.048, height: 0.17, outerMat: mats.raptorBell, innerMat: resolvedInner)
+        let cOuter = SCNNode(geometry: centerGeoms.outer); cOuter.position = SCNVector3(0, -0.02, 0); outerHolder.addChildNode(cOuter)
+        let cCollar = SCNNode(geometry: centerGeoms.collar); cCollar.position = SCNVector3(0, -0.02 + 0.17 * 0.42, 0); outerHolder.addChildNode(cCollar)
+        let cInner = SCNNode(geometry: centerGeoms.inner); cInner.position = SCNVector3(0, -0.02, 0); innerHolder.addChildNode(cInner)
 
-        let perimeterGeoms = makeEngineBellGeometries(throatR: 0.021, exitR: 0.046, height: 0.165, outerMat: mats.raptorBell, innerMat: resolvedInner)
+        let perimH: Float = 0.165
+        let perimeterGeoms = makeEngineBellGeometries(throatR: 0.021, exitR: 0.046, height: perimH, outerMat: mats.raptorBell, innerMat: resolvedInner)
         for i in 0..<8 {
             let a = Float(i) * (Float.pi * 2 / 8)
-            let bell = makeEngineBellNode(geometries: perimeterGeoms, height: 0.165)
-            bell.position = SCNVector3(cos(a) * radius * 0.68, -0.02, sin(a) * radius * 0.68)
-            root.addChildNode(bell)
+            let px = cos(a) * radius * 0.68
+            let pz = sin(a) * radius * 0.68
+            let outer = SCNNode(geometry: perimeterGeoms.outer); outer.position = SCNVector3(px, -0.02, pz); outerHolder.addChildNode(outer)
+            let collar = SCNNode(geometry: perimeterGeoms.collar); collar.position = SCNVector3(px, -0.02 + perimH * 0.42, pz); outerHolder.addChildNode(collar)
+            let inner = SCNNode(geometry: perimeterGeoms.inner); inner.position = SCNVector3(px, -0.02, pz); innerHolder.addChildNode(inner)
         }
+        let root = SCNNode()
+        root.addChildNode(outerHolder.flattenedClone())
+        let flatInner = innerHolder.flattenedClone()
+        rebindSingleMaterial(flatInner, to: resolvedInner)
+        root.addChildNode(flatInner)
         return root
     }
 }

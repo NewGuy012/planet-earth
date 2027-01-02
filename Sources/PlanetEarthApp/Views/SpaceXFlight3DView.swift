@@ -30,11 +30,17 @@ final class FlightViewportController {
             activeView?.applyScrub(0.0)
         }
         isPlaying.toggle()
+        if !isPlaying {
+            activeView?.flushHUDState()
+        }
         activeView?.syncPlaybackState()
     }
 
     func setPlaying(_ playing: Bool) {
         isPlaying = playing
+        if !playing {
+            activeView?.flushHUDState()
+        }
         activeView?.syncPlaybackState()
     }
 
@@ -90,7 +96,21 @@ struct SpaceXFlight3DView: NSViewRepresentable {
     }
 
     static func dismantleNSView(_ nsView: LiveFlightSCNView, coordinator: ()) {
-        nsView.stopLoop()
+        nsView.teardown()
+    }
+}
+
+/// Weak-reference proxy breaking the CADisplayLink -> NSView retain cycle.
+@MainActor
+final class SpaceXDisplayLinkProxy: NSObject {
+    private let onTick: () -> Void
+
+    init(onTick: @escaping () -> Void) {
+        self.onTick = onTick
+    }
+
+    @objc func handleDisplayLink(_ link: CADisplayLink) {
+        onTick()
     }
 }
 
@@ -110,6 +130,8 @@ final class LiveFlightSCNView: SCNView {
 
     // Interactive orbit/zoom override around the live hero target
     private var isDragging = false
+    private var dragStartPoint: NSPoint = .zero
+    private var dragMovedEnough = false
     private var lastDragPoint: NSPoint = .zero
     private var manualYaw: Float = 0.0
     private var manualPitch: Float = 0.14
@@ -119,11 +141,14 @@ final class LiveFlightSCNView: SCNView {
     // Seamless touchdown hold timer before auto-looping
     private var holdTimer: Double = 0.0
 
-    // Display-synced driver loop (native 60/120 Hz ProMotion pacing)
+    // Display-synced driver loop (native 60/120 Hz SceneKit; 25 Hz SwiftUI HUD throttle)
     private var displayLink: CADisplayLink?
+    private var displayLinkProxy: SpaceXDisplayLinkProxy?
     private var lastTickTime: CFTimeInterval = 0
     private var elapsed: Double = 0
-    private var lastReportedProgress: Double = -1
+    private var simProgress: Double = 0.0
+    private var lastHUDPublishTime: CFTimeInterval = 0
+    private var lastHUDMilestoneIdx: Int = -1
     private nonisolated(unsafe) var windowObservers: [NSObjectProtocol] = []
 
     deinit {
@@ -165,6 +190,7 @@ final class LiveFlightSCNView: SCNView {
         if isWindowVisible {
             syncPlaybackState()
         } else {
+            isDragging = false
             stopLoop()
         }
     }
@@ -206,14 +232,39 @@ final class LiveFlightSCNView: SCNView {
             installWindowObservers(for: window)
             handleWindowVisibilityChange()
         } else {
+            isDragging = false
             removeWindowObservers()
             stopLoop()
         }
     }
 
+    func teardown() {
+        isDragging = false
+        stopLoop()
+        removeWindowObservers()
+        if controller?.activeView === self {
+            controller?.activeView = nil
+        }
+        cameraNode.removeFromParentNode()
+        scene = nil
+        builtScene = nil
+        loadedVehicle = nil
+    }
+
     func resetForVehicleSwitch() {
         holdTimer = 0
-        lastReportedProgress = -1
+        simProgress = 0
+        lastHUDPublishTime = 0
+        lastHUDMilestoneIdx = -1
+    }
+
+    func flushHUDState() {
+        guard let vehicle = loadedVehicle, let ctrl = controller else { return }
+        let state = SpaceXFlightSimulator.evaluate(vehicle: vehicle, progress: simProgress)
+        ctrl.progress = simProgress
+        ctrl.currentState = state
+        lastHUDPublishTime = CACurrentMediaTime()
+        lastHUDMilestoneIdx = state.activeMilestoneIndex
     }
 
     func configure(vehicle: SpaceXFlightVehicle, repository: AtlasRepository?) {
@@ -227,17 +278,19 @@ final class LiveFlightSCNView: SCNView {
             pointOfView = cameraNode
 
             let p = controller?.progress ?? 0.0
+            simProgress = p
             let state = SpaceXFlightSimulator.evaluate(vehicle: vehicle, progress: p)
             SCNTransaction.begin()
             SCNTransaction.disableActions = true
             snapCamera(to: state)
             built.apply(state: state, elapsed: elapsed)
             SCNTransaction.commit()
-            lastReportedProgress = p
+            lastHUDPublishTime = CACurrentMediaTime()
+            lastHUDMilestoneIdx = state.activeMilestoneIndex
 
             let capturedVehicle = vehicle
             DispatchQueue.main.async { [weak self] in
-                guard let self, self.loadedVehicle == capturedVehicle else { return }
+                guard let self, self.loadedVehicle == capturedVehicle, self.controller?.activeView === self else { return }
                 self.controller?.currentState = state
                 self.controller?.hasManualCameraOverride = false
             }
@@ -255,13 +308,15 @@ final class LiveFlightSCNView: SCNView {
 
     func applyScrub(_ progress: Double) {
         holdTimer = 0
+        simProgress = progress
         guard let vehicle = loadedVehicle, let built = builtScene else { return }
         let state = SpaceXFlightSimulator.evaluate(vehicle: vehicle, progress: progress)
         controller?.currentState = state
         SCNTransaction.begin()
         SCNTransaction.disableActions = true
         built.apply(state: state, elapsed: elapsed)
-        lastReportedProgress = progress
+        lastHUDPublishTime = CACurrentMediaTime()
+        lastHUDMilestoneIdx = state.activeMilestoneIndex
         if let ctrl = controller, !ctrl.hasManualCameraOverride {
             snapCamera(to: state)
         }
@@ -281,10 +336,11 @@ final class LiveFlightSCNView: SCNView {
     // MARK: - Pointer Orbit & Zoom Controls
 
     override func mouseDown(with event: NSEvent) {
+        let pt = convert(event.locationInWindow, from: nil)
         isDragging = true
-        lastDragPoint = convert(event.locationInWindow, from: nil)
-        captureCurrentCameraAsManualBase()
-        if window != nil { startLoop() }
+        dragStartPoint = pt
+        lastDragPoint = pt
+        dragMovedEnough = false
     }
 
     override func mouseDragged(with event: NSEvent) {
@@ -294,24 +350,33 @@ final class LiveFlightSCNView: SCNView {
         let dy = Float(pt.y - lastDragPoint.y)
         lastDragPoint = pt
 
+        if !dragMovedEnough {
+            guard hypot(pt.x - dragStartPoint.x, pt.y - dragStartPoint.y) > 4.0 else { return }
+            dragMovedEnough = true
+            captureCurrentCameraAsManualBase()
+        }
+
         manualYaw -= dx * 0.0085
-        manualPitch = max(-0.85, min(1.25, manualPitch - dy * 0.0075))
+        manualPitch = max(-1.25, min(1.35, manualPitch - dy * 0.0075))
         if window != nil { startLoop() }
     }
 
     override func mouseUp(with event: NSEvent) {
         isDragging = false
+        dragMovedEnough = false
     }
 
     override func scrollWheel(with event: NSEvent) {
-        captureCurrentCameraAsManualBase()
         let delta = Float(event.scrollingDeltaY)
+        guard abs(delta) > 0.001 else { return }
+        captureCurrentCameraAsManualBase()
         let scale: Float = event.hasPreciseScrollingDeltas ? 0.0055 : 0.06
         manualZoom = max(0.35, min(2.8, manualZoom * exp(-delta * scale)))
         if window != nil { startLoop() }
     }
 
     override func magnify(with event: NSEvent) {
+        guard abs(event.magnification) > 0.0005 else { return }
         captureCurrentCameraAsManualBase()
         let factor = Float(1.0 - event.magnification)
         manualZoom = max(0.35, min(2.8, manualZoom * max(0.6, min(1.5, factor))))
@@ -321,32 +386,33 @@ final class LiveFlightSCNView: SCNView {
     private func captureCurrentCameraAsManualBase() {
         guard let ctrl = controller, !ctrl.hasManualCameraOverride else { return }
         let rel = currentCamEye - currentCamTarget
-        baseOrbitDist = max(4.5, simd_length(rel))
+        baseOrbitDist = max(0.5, simd_length(rel))
         manualYaw = atan2(rel.x, rel.z)
-        manualPitch = asin(max(-0.98, min(0.98, rel.y / baseOrbitDist)))
+        manualPitch = max(-1.25, min(1.35, asin(max(-0.98, min(0.98, rel.y / baseOrbitDist)))))
         manualZoom = 1.0
         ctrl.hasManualCameraOverride = true
     }
 
-    // MARK: - 60fps Loop
+    // MARK: - Display-Synced Loop
 
     private func startLoop() {
         guard isWindowVisible else { return }
         guard displayLink == nil else { return }
         lastTickTime = CACurrentMediaTime()
-        let link = self.displayLink(target: self, selector: #selector(handleDisplayLink(_:)))
+        let proxy = SpaceXDisplayLinkProxy { [weak self] in
+            self?.tick()
+        }
+        let link = self.displayLink(target: proxy, selector: #selector(SpaceXDisplayLinkProxy.handleDisplayLink(_:)))
         link.add(to: .main, forMode: .common)
+        displayLinkProxy = proxy
         displayLink = link
     }
 
     func stopLoop() {
         displayLink?.invalidate()
         displayLink = nil
+        displayLinkProxy = nil
         rendersContinuously = false
-    }
-
-    @objc private func handleDisplayLink(_ link: CADisplayLink) {
-        tick()
     }
 
     private func tick() {
@@ -356,14 +422,16 @@ final class LiveFlightSCNView: SCNView {
         lastTickTime = now
         elapsed += dt
 
-        // Advance flight timeline when playing; stop cleanly on touchdown unless autoRepeat is enabled
+        // Advance flight timeline at native display cadence; stop cleanly on touchdown unless autoRepeat is enabled
+        var forceHUDPublish = false
         if ctrl.isPlaying {
-            if ctrl.progress >= 1.0 {
+            if simProgress >= 1.0 {
                 if ctrl.autoRepeat {
                     holdTimer += dt * ctrl.playbackSpeed
                     if holdTimer >= vehicle.touchdownHoldSeconds {
                         holdTimer = 0
-                        ctrl.progress = 0.0
+                        simProgress = 0.0
+                        forceHUDPublish = true
                         let freshState = SpaceXFlightSimulator.evaluate(vehicle: vehicle, progress: 0.0)
                         if !ctrl.hasManualCameraOverride {
                             snapCamera(to: freshState)
@@ -372,17 +440,25 @@ final class LiveFlightSCNView: SCNView {
                 } else {
                     holdTimer = 0
                     ctrl.isPlaying = false
+                    forceHUDPublish = true
                 }
             } else {
                 let deltaP = (dt * ctrl.playbackSpeed) / vehicle.loopCycleSeconds
-                ctrl.progress = min(1.0, ctrl.progress + deltaP)
+                simProgress = min(1.0, simProgress + deltaP)
+                if simProgress >= 1.0 { forceHUDPublish = true }
             }
         }
 
-        let state = SpaceXFlightSimulator.evaluate(vehicle: vehicle, progress: ctrl.progress)
-        if abs(ctrl.progress - lastReportedProgress) > 0.0002 {
+        let state = SpaceXFlightSimulator.evaluate(vehicle: vehicle, progress: simProgress)
+        let milestoneChanged = state.activeMilestoneIndex != lastHUDMilestoneIdx
+        // Throttle SwiftUI webcast HUD publishes to ~25 Hz while SceneKit renders at native 60/120 Hz.
+        if forceHUDPublish || milestoneChanged || (now - lastHUDPublishTime) >= 0.04 {
+            if abs(ctrl.progress - simProgress) > 0.0001 || forceHUDPublish {
+                ctrl.progress = simProgress
+            }
             ctrl.currentState = state
-            lastReportedProgress = ctrl.progress
+            lastHUDPublishTime = now
+            lastHUDMilestoneIdx = state.activeMilestoneIndex
         }
 
         SCNTransaction.begin()

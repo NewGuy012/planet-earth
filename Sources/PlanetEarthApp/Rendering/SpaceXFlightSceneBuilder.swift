@@ -1,5 +1,6 @@
 import Foundation
 import AppKit
+import ImageIO
 import SceneKit
 import simd
 import AtlasCore
@@ -66,13 +67,13 @@ final class BuiltFlightScene {
 
     // Environment
     let groundGroup: SCNNode
-    let groundFadeMaterials: [SCNMaterial]
     let planetDomeGroup: SCNNode
+    let planetSphereNode: SCNNode
     let planetLimbMat: SCNMaterial
     let sunLight: SCNLight
     let ambientLight: SCNLight
 
-    // Per-frame write caches preventing redundant NSColor allocations & KVC updates
+    // Per-frame write caches preventing redundant NSColor allocations, KVC & particle/hinge writes
     private var lastBoosterGlow: Float = -1
     private var lastUpperGlow: Float = -1
     private var lastSideGlow: Float = -1
@@ -81,6 +82,20 @@ final class BuiltFlightScene {
     private var lastMachIntensity: Float = -1
     private var lastGroundAlpha: Float = -1
     private var lastLimbReveal: Float = -1
+    private var lastWingSmooth: Float = -1
+    private var lastAttachedStruts: Bool? = nil
+    private var lastGridFinDeploy: Float = -1
+    private var lastLandingLegDeploy: Float = -1
+    private var lastFwdFlap: Float = -999
+    private var lastAftFlap: Float = -999
+    private var lastChopstick: Float = -1
+    private var lastPadBChopstick: Float = -1
+    private var lastPadSteamRate: CGFloat = -1
+    private var lastRcsRate: CGFloat = -1
+    private var lastUpperRcsRate: CGFloat = -1
+    private var lastDustRate: CGFloat = -1
+    private var lastPadBDustRate: CGFloat = -1
+    private var lastAtmo: Float = -1
 
     init(
         vehicle: SpaceXFlightVehicle,
@@ -131,8 +146,8 @@ final class BuiltFlightScene {
         upperBellGlowMat: SCNMaterial? = nil,
         sideNozzleGlowMats: [SCNMaterial] = [],
         groundGroup: SCNNode,
-        groundFadeMaterials: [SCNMaterial],
         planetDomeGroup: SCNNode,
+        planetSphereNode: SCNNode,
         planetLimbMat: SCNMaterial,
         sunLight: SCNLight,
         ambientLight: SCNLight
@@ -185,8 +200,8 @@ final class BuiltFlightScene {
         self.upperBellGlowMat = upperBellGlowMat
         self.sideNozzleGlowMats = sideNozzleGlowMats
         self.groundGroup = groundGroup
-        self.groundFadeMaterials = groundFadeMaterials
         self.planetDomeGroup = planetDomeGroup
+        self.planetSphereNode = planetSphereNode
         self.planetLimbMat = planetLimbMat
         self.sunLight = sunLight
         self.ambientLight = ambientLight
@@ -236,10 +251,13 @@ final class BuiltFlightScene {
             // Keep satellite solar wings folded inside the fairing until halves clear
             let wingT = max(0, min(1, (state.fairingSplit - 0.28) / 0.48))
             let wingSmooth = wingT * wingT * (3 - 2 * wingT)
-            for (wing, side) in solarWingNodes {
-                wing.position = SCNVector3(side * (0.125 + wingSmooth * 0.145), 0.04, 0)
-                wing.eulerAngles = SCNVector3(0, side * Float.pi * 0.5 * (1.0 - wingSmooth), 0)
-                wing.scale = SCNVector3(CGFloat(0.45 + 0.55 * wingSmooth), 1, 1)
+            if abs(wingSmooth - lastWingSmooth) > 0.0005 {
+                lastWingSmooth = wingSmooth
+                for (wing, side) in solarWingNodes {
+                    wing.position = SCNVector3(side * (0.125 + wingSmooth * 0.145), 0.04, 0)
+                    wing.eulerAngles = SCNVector3(0, side * Float.pi * 0.5 * (1.0 - wingSmooth), 0)
+                    wing.scale = SCNVector3(CGFloat(0.45 + 0.55 * wingSmooth), 1, 1)
+                }
             }
         }
 
@@ -247,46 +265,62 @@ final class BuiltFlightScene {
         if !attachStrutNodes.isEmpty {
             let attached = state.leftBooster.visible && state.booster.visible
                 && simd_distance(state.leftBooster.position, state.booster.position) < 0.65
-            for strut in attachStrutNodes { strut.isHidden = !attached }
+            if lastAttachedStruts != attached {
+                lastAttachedStruts = attached
+                for strut in attachStrutNodes { strut.isHidden = !attached }
+            }
         }
 
         // Articulations: Grid fins unfold from flush (+π/2 folded flat) to horizontal steering angle (0.0)
-        let finAngle = (1.0 - state.gridFinDeploy) * (Float.pi * 0.48)
-        for h in gridFinHinges {
-            h.eulerAngles.x = CGFloat(finAngle)
+        if !gridFinHinges.isEmpty && abs(state.gridFinDeploy - lastGridFinDeploy) > 0.0005 {
+            lastGridFinDeploy = state.gridFinDeploy
+            let finAngle = CGFloat((1.0 - state.gridFinDeploy) * (Float.pi * 0.48))
+            for h in gridFinHinges {
+                h.eulerAngles.x = finAngle
+            }
         }
 
-        // Falcon landing legs fold UP flush (0.04 rad) and swing DOWN & OUT to 2.02 rad (~116°)
-        let falconLegAngle = CGFloat(0.04 + state.landingLegDeploy * 1.98)
-        for h in landingLegHinges { h.eulerAngles.x = falconLegAngle }
-        for h in leftSideLegHinges { h.eulerAngles.x = falconLegAngle }
-        for h in rightSideLegHinges { h.eulerAngles.x = falconLegAngle }
+        // Falcon & Mars landing legs
+        if abs(state.landingLegDeploy - lastLandingLegDeploy) > 0.0005 {
+            lastLandingLegDeploy = state.landingLegDeploy
+            let falconLegAngle = CGFloat(0.04 + state.landingLegDeploy * 1.98)
+            for h in landingLegHinges { h.eulerAngles.x = falconLegAngle }
+            for h in leftSideLegHinges { h.eulerAngles.x = falconLegAngle }
+            for h in rightSideLegHinges { h.eulerAngles.x = falconLegAngle }
 
-        // Mars legs stow flush inside the aft skirt, then telescope down and pivot radially OUTWARD (-X)
-        let legT = max(0, min(1, state.landingLegDeploy))
-        for (hinge, leg) in marsLegRigs {
-            let extend = min(1.0, legT * 1.35)
-            let swingOut = max(0.0, (legT - 0.15) / 0.85)
-            leg.scale = SCNVector3(1.0, CGFloat(0.48 + extend * 0.52), 1.0)
-            leg.position = SCNVector3(0, CGFloat(-0.10 - extend * 0.60), 0)
-            hinge.eulerAngles.x = CGFloat(-swingOut * 0.52)
+            let legT = max(0, min(1, state.landingLegDeploy))
+            for (hinge, leg) in marsLegRigs {
+                let extend = min(1.0, legT * 1.35)
+                let swingOut = max(0.0, (legT - 0.15) / 0.85)
+                leg.scale = SCNVector3(1.0, CGFloat(0.48 + extend * 0.52), 1.0)
+                leg.position = SCNVector3(0, CGFloat(-0.10 - extend * 0.60), 0)
+                hinge.eulerAngles.x = CGFloat(-swingOut * 0.52)
+            }
         }
 
         // Starship Mars forward & aft belly-flop body flaps
-        for (hinge, side) in fwdFlapHinges {
-            hinge.eulerAngles.y = CGFloat(side * state.fwdFlapDeflect * 0.58)
+        if !fwdFlapHinges.isEmpty && abs(state.fwdFlapDeflect - lastFwdFlap) > 0.0005 {
+            lastFwdFlap = state.fwdFlapDeflect
+            for (hinge, side) in fwdFlapHinges {
+                hinge.eulerAngles.y = CGFloat(side * state.fwdFlapDeflect * 0.58)
+            }
         }
-        for (hinge, side) in aftFlapHinges {
-            hinge.eulerAngles.y = CGFloat(side * state.aftFlapDeflect * 0.52)
+        if !aftFlapHinges.isEmpty && abs(state.aftFlapDeflect - lastAftFlap) > 0.0005 {
+            lastAftFlap = state.aftFlapDeflect
+            for (hinge, side) in aftFlapHinges {
+                hinge.eulerAngles.y = CGFloat(side * state.aftFlapDeflect * 0.52)
+            }
         }
 
         // Mechazilla articulating chopsticks swing open (+0.52 rad) -> close snugly (-0.035 rad) beneath catch pins
-        if let cL = chopstickLeftArm, let cR = chopstickRightArm {
+        if let cL = chopstickLeftArm, let cR = chopstickRightArm, abs(state.chopstickClose - lastChopstick) > 0.0005 {
+            lastChopstick = state.chopstickClose
             let spread = CGFloat(0.555 * (1.0 - state.chopstickClose) - 0.035)
             cL.eulerAngles.y = spread
             cR.eulerAngles.y = -spread
         }
-        if let bL = padBChopstickLeftArm, let bR = padBChopstickRightArm {
+        if let bL = padBChopstickLeftArm, let bR = padBChopstickRightArm, abs(state.padBChopstickClose - lastPadBChopstick) > 0.0005 {
+            lastPadBChopstick = state.padBChopstickClose
             let spread = CGFloat(0.555 * (1.0 - state.padBChopstickClose) - 0.035)
             bL.eulerAngles.y = spread
             bR.eulerAngles.y = -spread
@@ -381,26 +415,38 @@ final class BuiltFlightScene {
             }
         }
 
-        // Particle systems (ground-hugging pad deluge steam, nitrogen RCS jets, landing dust)
-        padSteamSystem?.birthRate = state.padSteam > 0.03 ? CGFloat(state.padSteam * 72.0) : 0
-        for rcs in rcsSystems {
-            rcs.birthRate = state.rcsIntensity > 0.05 ? CGFloat(state.rcsIntensity * 65.0) : 0
+        // Particle systems (dirty-checked to avoid redundant SceneKit particle writes)
+        let nextPadSteam: CGFloat = state.padSteam > 0.03 ? CGFloat(state.padSteam * 72.0) : 0
+        if abs(nextPadSteam - lastPadSteamRate) > 0.25 {
+            lastPadSteamRate = nextPadSteam
+            padSteamSystem?.birthRate = nextPadSteam
         }
-        for rcs in upperRcsSystems {
-            rcs.birthRate = state.upperRcsIntensity > 0.05 ? CGFloat(state.upperRcsIntensity * 65.0) : 0
+        let nextRcs: CGFloat = state.rcsIntensity > 0.05 ? CGFloat(state.rcsIntensity * 65.0) : 0
+        if !rcsSystems.isEmpty && abs(nextRcs - lastRcsRate) > 0.25 {
+            lastRcsRate = nextRcs
+            for rcs in rcsSystems { rcs.birthRate = nextRcs }
         }
-        for ds in dustSystems {
-            ds.birthRate = state.landingDust > 0.04 ? CGFloat(state.landingDust * 62.0) : 0
+        let nextUpperRcs: CGFloat = state.upperRcsIntensity > 0.05 ? CGFloat(state.upperRcsIntensity * 65.0) : 0
+        if !upperRcsSystems.isEmpty && abs(nextUpperRcs - lastUpperRcsRate) > 0.25 {
+            lastUpperRcsRate = nextUpperRcs
+            for rcs in upperRcsSystems { rcs.birthRate = nextUpperRcs }
         }
-        padBDustSystem?.birthRate = state.padBLandingDust > 0.04 ? CGFloat(state.padBLandingDust * 62.0) : 0
+        let nextDust: CGFloat = state.landingDust > 0.04 ? CGFloat(state.landingDust * 62.0) : 0
+        if !dustSystems.isEmpty && abs(nextDust - lastDustRate) > 0.25 {
+            lastDustRate = nextDust
+            for ds in dustSystems { ds.birthRate = nextDust }
+        }
+        let nextPadBDust: CGFloat = state.padBLandingDust > 0.04 ? CGFloat(state.padBLandingDust * 62.0) : 0
+        if padBDustSystem != nil && abs(nextPadBDust - lastPadBDustRate) > 0.25 {
+            lastPadBDustRate = nextPadBDust
+            padBDustSystem?.birthRate = nextPadBDust
+        }
 
-        // Altitude-reactive full ground group fade (aprons + tower + OLM + strongback + boulders) & tracked orbital planet limb
+        // Altitude-reactive linear ground group fade (single opacity pass keeps aprons locked to towers/boulders)
         if abs(groundAlpha - lastGroundAlpha) > 0.002 {
             lastGroundAlpha = groundAlpha
             groundGroup.isHidden = groundAlpha < 0.015
             groundGroup.opacity = CGFloat(groundAlpha)
-            let num = NSNumber(value: groundAlpha)
-            for gm in groundFadeMaterials { gm.setValue(num, forKey: "u_opacity") }
         }
 
         let limbReveal = max(0, min(1, state.planetHorizonReveal))
@@ -410,14 +456,18 @@ final class BuiltFlightScene {
         planetDomeGroup.simdPosition = SIMD3(anchor.x * 0.55, max(0.0, anchor.y - 11.0), 0)
         if abs(limbReveal - lastLimbReveal) > 0.002 {
             lastLimbReveal = limbReveal
-            planetDomeGroup.opacity = CGFloat(limbReveal)
+            // Fade planet sphere opacity and additive limb intensity independently (avoids limbReveal^2 double-fade).
+            planetSphereNode.opacity = CGFloat(limbReveal)
             planetLimbMat.setValue(NSNumber(value: limbReveal), forKey: "u_intensity")
         }
 
         // Subtle shift in sunlight warmth/ambient fill from dense atmosphere to crisp vacuum contrast
-        let atmo = CGFloat(state.atmosphereFraction)
-        ambientLight.intensity = vehicle.isMarsEDL ? (160 + (1 - atmo) * 80) : (260 - atmo * 120)
-        sunLight.intensity = vehicle.isMarsEDL ? 1150 : (1120 + atmo * 340)
+        if abs(state.atmosphereFraction - lastAtmo) > 0.001 {
+            lastAtmo = state.atmosphereFraction
+            let atmo = CGFloat(state.atmosphereFraction)
+            ambientLight.intensity = vehicle.isMarsEDL ? (160 + (1 - atmo) * 80) : (260 - atmo * 120)
+            sunLight.intensity = vehicle.isMarsEDL ? 1150 : (1120 + atmo * 340)
+        }
     }
 
     private static func groundClipDistance(pos: SIMD3<Float>, eulerZ: Float, nozzleOffsetY: Float) -> Float {
@@ -452,14 +502,25 @@ enum SpaceXFlightSceneBuilder {
     private static let concreteTextureCache: NSCache<NSString, NSImage> = {
         let c = NSCache<NSString, NSImage>()
         c.countLimit = 8
+        c.totalCostLimit = 8 * 1024 * 1024
         return c
     }()
     private static var arcadiaTextureCache: NSImage?
     private static let planetTextureCache: NSCache<NSString, NSImage> = {
         let c = NSCache<NSString, NSImage>()
         c.countLimit = 4
+        c.totalCostLimit = 8 * 1024 * 1024
         return c
     }()
+    private static var planetLoadTasks: [String: Task<NSImage?, Never>] = [:]
+
+    static func purgeCaches() {
+        concreteTextureCache.removeAllObjects()
+        arcadiaTextureCache = nil
+        planetTextureCache.removeAllObjects()
+        for task in planetLoadTasks.values { task.cancel() }
+        planetLoadTasks.removeAll()
+    }
 
     static func buildScene(for vehicle: SpaceXFlightVehicle, repository: AtlasRepository?) -> BuiltFlightScene {
         let scene = SCNScene()
@@ -504,18 +565,18 @@ enum SpaceXFlightSceneBuilder {
         scene.rootNode.addChildNode(ambNode)
 
         // Distant curved orbital planet limb dome (Earth or Mars)
-        let (planetDomeGroup, planetLimbMat) = buildPlanetHorizonDome(isMars: vehicle.isMarsEDL, repository: repository)
+        let (planetDomeGroup, planetSphereNode, planetLimbMat) = buildPlanetHorizonDome(isMars: vehicle.isMarsEDL, repository: repository)
         scene.rootNode.addChildNode(planetDomeGroup)
 
         switch vehicle {
         case .starship:
-            return buildStarshipFlight(scene: scene, mats: mats, groundParent: planetDomeGroup, planetLimbMat: planetLimbMat, sun: sun, amb: amb)
+            return buildStarshipFlight(scene: scene, mats: mats, groundParent: planetDomeGroup, planetSphereNode: planetSphereNode, planetLimbMat: planetLimbMat, sun: sun, amb: amb)
         case .falcon9:
-            return buildFalcon9Flight(scene: scene, mats: mats, groundParent: planetDomeGroup, planetLimbMat: planetLimbMat, sun: sun, amb: amb)
+            return buildFalcon9Flight(scene: scene, mats: mats, groundParent: planetDomeGroup, planetSphereNode: planetSphereNode, planetLimbMat: planetLimbMat, sun: sun, amb: amb)
         case .falconHeavy:
-            return buildFalconHeavyFlight(scene: scene, mats: mats, groundParent: planetDomeGroup, planetLimbMat: planetLimbMat, sun: sun, amb: amb)
+            return buildFalconHeavyFlight(scene: scene, mats: mats, groundParent: planetDomeGroup, planetSphereNode: planetSphereNode, planetLimbMat: planetLimbMat, sun: sun, amb: amb)
         case .starshipMars:
-            return buildStarshipMarsFlight(scene: scene, mats: mats, groundParent: planetDomeGroup, planetLimbMat: planetLimbMat, sun: sun, amb: amb)
+            return buildStarshipMarsFlight(scene: scene, mats: mats, groundParent: planetDomeGroup, planetSphereNode: planetSphereNode, planetLimbMat: planetLimbMat, sun: sun, amb: amb)
         }
     }
 
@@ -525,6 +586,7 @@ enum SpaceXFlightSceneBuilder {
         scene: SCNScene,
         mats: SpaceXMaterialLibrary,
         groundParent: SCNNode,
+        planetSphereNode: SCNNode,
         planetLimbMat: SCNMaterial,
         sun: SCNLight,
         amb: SCNLight
@@ -533,14 +595,12 @@ enum SpaceXFlightSceneBuilder {
 
         // Twin Starbase catch complexes: Pad A (Booster) + Pad B (Ship, rotated π so chopsticks face oncoming -X approach)
         let groundGroup = SCNNode()
-        var groundFadeMats: [SCNMaterial] = []
         let padAX = SpaceXFlightSimulator.starshipPadAX
         let padBX = SpaceXFlightSimulator.starshipPadBX
 
-        let (padAGround, padAFade) = makeConcreteApron(width: 8.2, depth: 11.0, label: "PAD A", isLZ: false)
+        let padAGround = makeConcreteApron(width: 8.2, depth: 11.0, label: "PAD A", isLZ: false)
         padAGround.position = SCNVector3(padAX, 0, 0)
         groundGroup.addChildNode(padAGround)
-        groundFadeMats.append(padAFade)
 
         let olm = makeStarbaseOLMNode(mountY: SpaceXFlightSimulator.starshipMountBaseY, mats: mats)
         olm.position = SCNVector3(padAX, 0, 0)
@@ -550,10 +610,9 @@ enum SpaceXFlightSceneBuilder {
         towerNode.position = SCNVector3(padAX - 1.78, 0, 0)
         groundGroup.addChildNode(towerNode)
 
-        let (padBGround, padBFade) = makeConcreteApron(width: 8.2, depth: 11.0, label: "PAD B", isLZ: false)
+        let padBGround = makeConcreteApron(width: 8.2, depth: 11.0, label: "PAD B", isLZ: false)
         padBGround.position = SCNVector3(padBX, 0, 0)
         groundGroup.addChildNode(padBGround)
-        groundFadeMats.append(padBFade)
 
         let olmB = makeStarbaseOLMNode(mountY: SpaceXFlightSimulator.starshipMountBaseY, mats: mats)
         olmB.position = SCNVector3(padBX, 0, 0)
@@ -737,8 +796,8 @@ enum SpaceXFlightSceneBuilder {
             boosterNozzleGlowMats: [boosterNozzleInner],
             upperNozzleGlowMats: [shipNozzleInner],
             groundGroup: groundGroup,
-            groundFadeMaterials: groundFadeMats,
             planetDomeGroup: groundParent,
+            planetSphereNode: planetSphereNode,
             planetLimbMat: planetLimbMat,
             sunLight: sun,
             ambientLight: amb
@@ -751,6 +810,7 @@ enum SpaceXFlightSceneBuilder {
         scene: SCNScene,
         mats: SpaceXMaterialLibrary,
         groundParent: SCNNode,
+        planetSphereNode: SCNNode,
         planetLimbMat: SCNMaterial,
         sun: SCNLight,
         amb: SCNLight
@@ -759,20 +819,17 @@ enum SpaceXFlightSceneBuilder {
         let fairingR: Float = 0.35
 
         let groundGroup = SCNNode()
-        var groundFadeMats: [SCNMaterial] = []
 
-        let (padGround, padFade) = makeConcreteApron(width: 7.4, depth: 7.4, label: "LC-39A", isLZ: false)
+        let padGround = makeConcreteApron(width: 7.4, depth: 7.4, label: "LC-39A", isLZ: false)
         padGround.position = SCNVector3(SpaceXFlightSimulator.earthLaunchX, 0, 0)
         groundGroup.addChildNode(padGround)
-        groundFadeMats.append(padFade)
         let mount = makeFalconPadMountNode(mats: mats)
         mount.position = SCNVector3(SpaceXFlightSimulator.earthLaunchX, 0, 0)
         groundGroup.addChildNode(mount)
 
-        let (lz1Ground, lz1Fade) = makeConcreteApron(width: 7.4, depth: 7.4, label: "LZ-1", isLZ: true)
+        let lz1Ground = makeConcreteApron(width: 7.4, depth: 7.4, label: "LZ-1", isLZ: true)
         lz1Ground.position = SCNVector3(SpaceXFlightSimulator.earthCatchX, 0, 0)
         groundGroup.addChildNode(lz1Ground)
-        groundFadeMats.append(lz1Fade)
 
         let steamPS = SpaceXFlightFX.makePadSteamSystem(scale: 1.0)
         let steamNode = SCNNode()
@@ -833,8 +890,8 @@ enum SpaceXFlightSceneBuilder {
             upperNozzleGlowMats: [upper.mvacInner],
             upperBellGlowMat: upper.mvacOuter,
             groundGroup: groundGroup,
-            groundFadeMaterials: groundFadeMats,
             planetDomeGroup: groundParent,
+            planetSphereNode: planetSphereNode,
             planetLimbMat: planetLimbMat,
             sunLight: sun,
             ambientLight: amb
@@ -847,6 +904,7 @@ enum SpaceXFlightSceneBuilder {
         scene: SCNScene,
         mats: SpaceXMaterialLibrary,
         groundParent: SCNNode,
+        planetSphereNode: SCNNode,
         planetLimbMat: SCNMaterial,
         sun: SCNLight,
         amb: SCNLight
@@ -855,23 +913,20 @@ enum SpaceXFlightSceneBuilder {
         let fairingR: Float = 0.34
 
         let groundGroup = SCNNode()
-        var groundFadeMats: [SCNMaterial] = []
 
-        let (padGround, padFade) = makeConcreteApron(width: 7.4, depth: 7.4, label: "LC-39A", isLZ: false)
+        let padGround = makeConcreteApron(width: 7.4, depth: 7.4, label: "LC-39A", isLZ: false)
         padGround.position = SCNVector3(SpaceXFlightSimulator.earthLaunchX, 0, 0)
         groundGroup.addChildNode(padGround)
-        groundFadeMats.append(padFade)
         let mount = makeFalconPadMountNode(mats: mats, widthScale: 1.8)
         mount.position = SCNVector3(SpaceXFlightSimulator.earthLaunchX, 0, 0)
         groundGroup.addChildNode(mount)
 
-        let (lz1, f1) = makeConcreteApron(width: 5.4, depth: 5.4, label: "LZ-1", isLZ: true)
+        let lz1 = makeConcreteApron(width: 5.4, depth: 5.4, label: "LZ-1", isLZ: true)
         lz1.position = SCNVector3(SpaceXFlightSimulator.falconHeavyLZ1.x, 0, SpaceXFlightSimulator.falconHeavyLZ1.z)
-        let (lz2, f2) = makeConcreteApron(width: 5.4, depth: 5.4, label: "LZ-2", isLZ: true)
+        let lz2 = makeConcreteApron(width: 5.4, depth: 5.4, label: "LZ-2", isLZ: true)
         lz2.position = SCNVector3(SpaceXFlightSimulator.falconHeavyLZ2.x, 0, SpaceXFlightSimulator.falconHeavyLZ2.z)
         groundGroup.addChildNode(lz1)
         groundGroup.addChildNode(lz2)
-        groundFadeMats.append(contentsOf: [f1, f2])
 
         let steamPS = SpaceXFlightFX.makePadSteamSystem(scale: 1.45)
         let steamNode = SCNNode()
@@ -970,8 +1025,8 @@ enum SpaceXFlightSceneBuilder {
             upperBellGlowMat: upper.mvacOuter,
             sideNozzleGlowMats: [leftNozzleInner, rightNozzleInner],
             groundGroup: groundGroup,
-            groundFadeMaterials: groundFadeMats,
             planetDomeGroup: groundParent,
+            planetSphereNode: planetSphereNode,
             planetLimbMat: planetLimbMat,
             sunLight: sun,
             ambientLight: amb
@@ -984,6 +1039,7 @@ enum SpaceXFlightSceneBuilder {
         scene: SCNScene,
         mats: SpaceXMaterialLibrary,
         groundParent: SCNNode,
+        planetSphereNode: SCNNode,
         planetLimbMat: SCNMaterial,
         sun: SCNLight,
         amb: SCNLight
@@ -992,7 +1048,7 @@ enum SpaceXFlightSceneBuilder {
         let padX: Float = 8.5
 
         // Feathered Arcadia Planitia terrain island with craters, basalt boulders & beacon ring
-        let (terrainNode, terrainFadeMat) = makeArcadiaPlanitiaTerrain()
+        let terrainNode = makeArcadiaPlanitiaTerrain()
         terrainNode.position = SCNVector3(padX, 0, 0)
         let dustPS = SpaceXFlightFX.makeMarsDustSystem(isEarthConcrete: false)
         let dustNode = SCNNode()
@@ -1135,8 +1191,8 @@ enum SpaceXFlightSceneBuilder {
             tpsHeatShaderMaterials: [glowingTPS],
             boosterNozzleGlowMats: [marsNozzleInner],
             groundGroup: groundGroup,
-            groundFadeMaterials: [terrainFadeMat],
             planetDomeGroup: groundParent,
+            planetSphereNode: planetSphereNode,
             planetLimbMat: planetLimbMat,
             sunLight: sun,
             ambientLight: amb
@@ -1418,7 +1474,7 @@ enum SpaceXFlightSceneBuilder {
         return node
     }
 
-    private static func makeConcreteApron(width: CGFloat, depth: CGFloat, label: String, isLZ: Bool) -> (SCNNode, SCNMaterial) {
+    private static func makeConcreteApron(width: CGFloat, depth: CGFloat, label: String, isLZ: Bool) -> SCNNode {
         let cacheKey = "\(label)|\(isLZ)" as NSString
         let tex: NSImage
         if let cached = concreteTextureCache.object(forKey: cacheKey) {
@@ -1464,7 +1520,7 @@ enum SpaceXFlightSceneBuilder {
                 let sz = ns.size(withAttributes: attrs)
                 ns.draw(at: CGPoint(x: (size.width - sz.width) * 0.5, y: 42), withAttributes: attrs)
             }
-            concreteTextureCache.setObject(generated, forKey: cacheKey)
+            concreteTextureCache.setObject(generated, forKey: cacheKey, cost: 512 * 512 * 4)
             tex = generated
         }
         let mat = SpaceXFlightFX.makeFeatheredGroundMaterial(diffuse: tex, fadeInner: 0.44, fadeOuter: 0.95, roughness: 0.88)
@@ -1472,15 +1528,16 @@ enum SpaceXFlightSceneBuilder {
         plane.materials = [mat]
         let node = SCNNode(geometry: plane)
         node.eulerAngles = SCNVector3(-Float.pi * 0.5, 0, 0)
-        return (node, mat)
+        node.castsShadow = false
+        return node
     }
 
-    private static func makeArcadiaPlanitiaTerrain() -> (SCNNode, SCNMaterial) {
+    private static func makeArcadiaPlanitiaTerrain() -> SCNNode {
         let tex: NSImage
         if let cached = arcadiaTextureCache {
             tex = cached
         } else {
-            let generated = SpaceXMaterialLibrary.drawImage(width: 1024, height: 1024) { ctx, size in
+            let generated = SpaceXMaterialLibrary.drawImage(width: 512, height: 512) { ctx, size in
                 let cs = CGColorSpaceCreateDeviceRGB()
                 let colors: [CGColor] = [
                     CGColor(red: 0.62, green: 0.30, blue: 0.18, alpha: 1),
@@ -1489,15 +1546,15 @@ enum SpaceXFlightSceneBuilder {
                 ]
                 if let g = CGGradient(colorsSpace: cs, colors: colors as CFArray, locations: [0, 0.55, 1]) {
                     let c = CGPoint(x: size.width * 0.5, y: size.height * 0.5)
-                    ctx.drawRadialGradient(g, startCenter: c, startRadius: 20, endCenter: c, endRadius: size.width * 0.52, options: [])
+                    ctx.drawRadialGradient(g, startCenter: c, startRadius: 10, endCenter: c, endRadius: size.width * 0.52, options: [])
                 }
                 // Subtle craters and regolith streaks
                 for i in 0..<24 {
-                    let cx = CGFloat((i * 197 + 120) % 860) + 80
-                    let cy = CGFloat((i * 311 + 140) % 860) + 80
-                    let cr = CGFloat(14 + (i * 19) % 44)
+                    let cx = CGFloat((i * 197 + 120) % 860) * 0.5 + 40
+                    let cy = CGFloat((i * 311 + 140) % 860) * 0.5 + 40
+                    let cr = CGFloat(14 + (i * 19) % 44) * 0.5
                     ctx.setStrokeColor(CGColor(red: 0.72, green: 0.40, blue: 0.26, alpha: 0.32))
-                    ctx.setLineWidth(4)
+                    ctx.setLineWidth(2)
                     ctx.strokeEllipse(in: CGRect(x: cx - cr, y: cy - cr, width: cr * 2, height: cr * 2))
                     ctx.setFillColor(CGColor(red: 0.22, green: 0.10, blue: 0.08, alpha: 0.26))
                     ctx.fillEllipse(in: CGRect(x: cx - cr * 0.86, y: cy - cr * 0.86, width: cr * 1.72, height: cr * 1.72))
@@ -1505,9 +1562,9 @@ enum SpaceXFlightSceneBuilder {
                 // Landing beacon ring
                 let c = CGPoint(x: size.width * 0.5, y: size.height * 0.5)
                 ctx.setStrokeColor(CGColor(red: 0.96, green: 0.76, blue: 0.52, alpha: 0.65))
-                ctx.setLineWidth(6)
-                ctx.setLineDash(phase: 0, lengths: [22, 16])
-                ctx.strokeEllipse(in: CGRect(x: c.x - 135, y: c.y - 135, width: 270, height: 270))
+                ctx.setLineWidth(3)
+                ctx.setLineDash(phase: 0, lengths: [11, 8])
+                ctx.strokeEllipse(in: CGRect(x: c.x - 67.5, y: c.y - 67.5, width: 135, height: 135))
             }
             arcadiaTextureCache = generated
             tex = generated
@@ -1518,10 +1575,12 @@ enum SpaceXFlightSceneBuilder {
         let root = SCNNode()
         let ground = SCNNode(geometry: plane)
         ground.eulerAngles = SCNVector3(-Float.pi * 0.5, 0, 0)
+        ground.castsShadow = false
         root.addChildNode(ground)
 
-        // Scattered low-poly Martian basalt boulders outside the touchdown apron
+        // Scattered low-poly Martian basalt boulders flattened into 1 draw call
         let rockMat = SpaceXMaterialLibrary.pbrMaterial(diffuse: NSColor(calibratedRed: 0.32, green: 0.16, blue: 0.12, alpha: 1), metalness: 0.05, roughness: 0.92, doubleSided: false)
+        let bouldersHolder = SCNNode()
         for i in 0..<14 {
             let a = Float(i) * 0.45 + 0.2
             let dist: Float = 2.8 + Float((i * 17) % 10) * 0.38
@@ -1530,29 +1589,62 @@ enum SpaceXFlightSceneBuilder {
             rock.geometry?.materials = [rockMat]
             rock.position = SCNVector3(cos(a) * dist, s * 0.28, sin(a) * dist)
             rock.eulerAngles = SCNVector3(Float(i) * 0.2, Float(i) * 1.1, 0)
-            root.addChildNode(rock)
+            bouldersHolder.addChildNode(rock)
         }
+        root.addChildNode(bouldersHolder.flattenedClone())
 
-        return (root, mat)
+        return root
     }
 
     /// Distant textured Earth or Mars curved limb sphere with atmospheric Fresnel rim glow.
-    private static func buildPlanetHorizonDome(isMars: Bool, repository: AtlasRepository?) -> (SCNNode, SCNMaterial) {
+    private static func buildPlanetHorizonDome(isMars: Bool, repository: AtlasRepository?) -> (SCNNode, SCNNode, SCNMaterial) {
         let group = SCNNode()
         let radius: CGFloat = 58.0
         let sphere = SCNSphere(radius: radius)
         sphere.segmentCount = 64
         let texName = isMars ? "mars_day" : "earth_day"
         let cacheKey = texName as NSString
-        let cachedPlanet: NSImage? = {
-            if let img = planetTextureCache.object(forKey: cacheKey) { return img }
-            guard let url = repository?.textureURL(named: texName), let img = NSImage(contentsOf: url) else { return nil }
-            planetTextureCache.setObject(img, forKey: cacheKey)
-            return img
-        }()
-        let diffuse: Any = cachedPlanet
-            ?? (isMars ? NSColor(calibratedRed: 0.62, green: 0.28, blue: 0.16, alpha: 1) : NSColor(calibratedRed: 0.10, green: 0.28, blue: 0.56, alpha: 1))
-        let planetMat = SpaceXMaterialLibrary.pbrMaterial(diffuse: diffuse, metalness: 0.0, roughness: 0.9, doubleSided: false)
+        let fallbackColor = isMars
+            ? NSColor(calibratedRed: 0.62, green: 0.28, blue: 0.16, alpha: 1)
+            : NSColor(calibratedRed: 0.10, green: 0.28, blue: 0.56, alpha: 1)
+        let planetMat = SpaceXMaterialLibrary.pbrMaterial(
+            diffuse: planetTextureCache.object(forKey: cacheKey) ?? fallbackColor,
+            metalness: 0.0,
+            roughness: 0.9,
+            doubleSided: false
+        )
+        if planetTextureCache.object(forKey: cacheKey) == nil, let url = repository?.textureURL(named: texName) {
+            let task: Task<NSImage?, Never>
+            if let existing = planetLoadTasks[texName] {
+                task = existing
+            } else {
+                let created = Task<NSImage?, Never> {
+                    let decoded: (cg: CGImage, cost: Int)? = await Task.detached(priority: .utility) {
+                        guard let src = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil }
+                        let opts: [CFString: Any] = [
+                            kCGImageSourceCreateThumbnailFromImageAlways: true,
+                            kCGImageSourceCreateThumbnailWithTransform: true,
+                            kCGImageSourceThumbnailMaxPixelSize: 1024,
+                            kCGImageSourceShouldCacheImmediately: true
+                        ]
+                        guard let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary) else { return nil }
+                        return (cg, cg.bytesPerRow * cg.height)
+                    }.value
+                    planetLoadTasks[texName] = nil
+                    guard !Task.isCancelled, let decoded else { return nil }
+                    let img = NSImage(cgImage: decoded.cg, size: NSSize(width: decoded.cg.width, height: decoded.cg.height))
+                    planetTextureCache.setObject(img, forKey: cacheKey, cost: decoded.cost)
+                    return img
+                }
+                planetLoadTasks[texName] = created
+                task = created
+            }
+            Task { @MainActor [weak planetMat] in
+                if let img = await task.value {
+                    planetMat?.diffuse.contents = img
+                }
+            }
+        }
         sphere.materials = [planetMat]
         let planetNode = SCNNode(geometry: sphere)
         planetNode.position = SCNVector3(0, -64.0, -34.0)
@@ -1578,7 +1670,7 @@ enum SpaceXFlightSceneBuilder {
         group.addChildNode(haloNode)
 
         group.isHidden = true
-        return (group, limbMat)
+        return (group, planetNode, limbMat)
     }
 
     private static func makeMachVaporCone(radius: Float, height: Float) -> (SCNNode, SCNMaterial) {

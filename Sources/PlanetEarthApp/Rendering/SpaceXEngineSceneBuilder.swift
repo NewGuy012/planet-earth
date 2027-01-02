@@ -17,7 +17,17 @@ struct StudioLineupItem {
 
 @MainActor
 final class SpaceXEngineMaterials {
-    static let shared = SpaceXEngineMaterials()
+    private static var _shared: SpaceXEngineMaterials?
+    static var shared: SpaceXEngineMaterials {
+        if let existing = _shared { return existing }
+        let lib = SpaceXEngineMaterials()
+        _shared = lib
+        return lib
+    }
+
+    static func purge() {
+        _shared = nil
+    }
 
     private var ribNormal: Any? { SpaceXMaterialLibrary.shared.raptorBell.normal.contents }
 
@@ -209,6 +219,7 @@ enum SpaceXEngineSceneBuilder {
         let floorNode = SCNNode(geometry: floorPlane)
         floorNode.eulerAngles = SCNVector3(-Float.pi * 0.5, 0, 0)
         floorNode.position = SCNVector3(0, 0, 0)
+        floorNode.castsShadow = false
         scene.rootNode.addChildNode(floorNode)
 
         switch mode {
