@@ -6,7 +6,7 @@ struct ContentView: View {
     private static let hudCoordinateSpace = "atlasHUDCanvas"
 
     @Environment(\.uiFontScale) private var fontScale
-    @Bindable var vm: AtlasViewModel
+    let vm: AtlasViewModel
     @State private var containerSize: CGSize = .zero
     @State private var bottomDockSize: CGSize = .zero
     @State private var stackedHUDSize: CGSize = .zero
@@ -54,17 +54,9 @@ struct ContentView: View {
 
     var body: some View {
         ZStack {
-            // Full-bleed edge-to-edge Metal space & globe canvas
-            GlobeCanvasView(
-                renderer: vm.renderer,
-                isPaused: vm.showSpaceX,
-                toolTip: vm.canvasToolTip,
-                onHover: { pt, size in vm.handleHover(at: pt, viewSize: size) },
-                onClick: { pt, size, clicks in vm.handleClick(at: pt, viewSize: size, clickCount: clicks) }
-            )
-            .ignoresSafeArea()
+            GlobeCanvasContainer(vm: vm)
+                .ignoresSafeArea()
 
-            // Projected interactive pins (microstates, Wonders, orbiting moons, Solar System bodies, constellations, SpaceX pads)
             ProjectedMarkersOverlay(vm: vm)
                 .ignoresSafeArea()
 
@@ -171,6 +163,7 @@ struct ContentView: View {
                     onBringToFront: { bringToFront(.top) }
                 ) {
                     TopFloatingCapsule(vm: vm)
+                        .excludeFromTitlebarDoubleClick()
                 }
                 .zIndex(zIndex(for: .top))
 
@@ -203,12 +196,14 @@ struct ContentView: View {
                 }
             }
 
-            // Quick Search Overlay (⌘K)
+            // Quick Search Overlay (⌘K) — zIndex(60) keeps it above Lightbox (40) & SpaceX (50)
             if vm.showSearch {
                 Color.black.opacity(0.32)
                     .ignoresSafeArea()
                     .onTapGesture { vm.showSearch = false }
+                    .zIndex(59)
                 SearchSheetView(vm: vm)
+                    .zIndex(60)
                     .transition(.scale(scale: 0.96).combined(with: .opacity))
             }
 
@@ -237,6 +232,8 @@ struct ContentView: View {
         .animation(.spring(response: 0.28, dampingFraction: 0.86), value: vm.overlays.marsLaunchWindow)
         .animation(.spring(response: 0.28, dampingFraction: 0.86), value: vm.isSolarEventActive)
         .animation(.spring(response: 0.28, dampingFraction: 0.86), value: vm.isSizeLineupActive)
+        .animation(.spring(response: 0.28, dampingFraction: 0.86), value: vm.mode)
+        .animation(.spring(response: 0.28, dampingFraction: 0.86), value: vm.isSolarSystemView)
         .onChange(of: fontScale, initial: true) { _, newScale in
             vm.renderer.uiFontScale = Float(newScale)
         }
@@ -249,5 +246,21 @@ struct ContentView: View {
             vm.dismissOverlays()
             return .handled
         }
+    }
+}
+
+/// Isolates `canvasToolTip` observation so pin/microstate hovers don't invalidate root `ContentView`.
+private struct GlobeCanvasContainer: View {
+    let vm: AtlasViewModel
+
+    var body: some View {
+        GlobeCanvasView(
+            renderer: vm.renderer,
+            isPaused: vm.showSpaceX,
+            toolTip: vm.canvasToolTip,
+            onCancel: { vm.dismissOverlays() },
+            onHover: { pt, size in vm.handleHover(at: pt, viewSize: size) },
+            onClick: { pt, size, clicks in vm.handleClick(at: pt, viewSize: size, clickCount: clicks) }
+        )
     }
 }

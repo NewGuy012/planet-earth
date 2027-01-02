@@ -2,11 +2,9 @@ import SwiftUI
 import AtlasCore
 
 struct MeasureOverlayView: View {
-    @Environment(\.uiFontScale) private var fontScale
-    @Bindable var vm: AtlasViewModel
+    @Environment(\.uiUpScale) private var upScale
+    let vm: AtlasViewModel
     let tool: MeasurementTool
-
-    private var upScale: CGFloat { max(1.0, fontScale) }
 
     private var availableTools: [MeasurementTool] {
         vm.activeBody.isEarth ? MeasurementTool.allCases : [.distanceFlight, .area]
@@ -24,6 +22,8 @@ struct MeasureOverlayView: View {
                     }
                 }
                 .pickerStyle(.segmented)
+                .labelsHidden()
+                .accessibilityLabel("Measurement tool")
                 .frame(width: min(440, (vm.activeBody.isEarth ? 340 : 240) * upScale))
 
                 Spacer()
@@ -130,7 +130,7 @@ struct MeasureOverlayView: View {
                 StatTile(label: "Geodesic Area", value: "\(Int(vm.areaKm2.rounded()).formatted()) km²")
                 StatTile(label: "Square Miles", value: "\(Int(mi2.rounded()).formatted()) mi²")
                 StatTile(label: "Perimeter", value: "\(Int(vm.areaPerimeterKm.rounded()).formatted()) km")
-                if vm.activeBody.isEarth, let comp = vm.repository.nearestCountryByArea(vm.areaKm2) {
+                if vm.activeBody.isEarth, let comp = vm.areaComparison {
                     StatTile(label: "Comparison", value: String(format: "≈ %.1f× %@", comp.ratio, comp.country.name))
                 }
             }
@@ -169,8 +169,11 @@ struct ElevationSparkline: View {
     let samples: [Double]
 
     var body: some View {
-        let minE = samples.min() ?? 0
-        let maxE = samples.max() ?? 100
+        let bounds = samples.reduce((min: samples.first ?? 0, max: samples.first ?? 100)) {
+            (min($0.min, $1), max($0.max, $1))
+        }
+        let minE = bounds.min
+        let maxE = bounds.max
         let span = max(50.0, maxE - minE)
 
         ZStack(alignment: .topTrailing) {
@@ -205,5 +208,7 @@ struct ElevationSparkline: View {
         }
         .padding(6)
         .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Elevation profile, peak \(Int(maxE.rounded())) meters, minimum \(Int(minE.rounded())) meters")
     }
 }

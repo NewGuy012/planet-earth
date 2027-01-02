@@ -11,7 +11,7 @@ struct InspectorCardView: View {
     private static let maxWidthCap: CGFloat = 620
     private static let minHeight: CGFloat = 180
 
-    @Environment(\.uiFontScale) private var fontScale
+    @Environment(\.uiUpScale) private var upScale
     @Bindable var vm: AtlasViewModel
     let target: SelectionTarget
     let containerSize: CGSize
@@ -36,7 +36,7 @@ struct InspectorCardView: View {
     private var isDragging: Bool { liveTranslation != nil }
 
     private var effectiveDefaultWidth: CGFloat {
-        Self.defaultWidth * (1.0 + (max(1.0, fontScale) - 1.0) * 0.6)
+        Self.defaultWidth * (1.0 + (upScale - 1.0) * 0.6)
     }
 
     private var maxWidthLimit: CGFloat {
@@ -46,8 +46,7 @@ struct InspectorCardView: View {
 
     private var maxHeightLimit: CGFloat {
         guard containerSize.height > 0 else { return 900 }
-        let topEdge = Self.topInset + storedOffset.height
-        return max(Self.minHeight, containerSize.height - topEdge - bottomInset)
+        return max(Self.minHeight, containerSize.height - Self.topInset - bottomInset)
     }
 
     private var effectiveWidth: CGFloat {
@@ -109,9 +108,12 @@ struct InspectorCardView: View {
             hoveredInteriorLayerIndex = nil
             isSurfaceExpanded = true
             isInteriorExpanded = false
+            syncInteriorHighlight()
         }
         .onDisappear {
+            resizeStart = nil
             hoveredInteriorLayerIndex = nil
+            syncInteriorHighlight()
         }
     }
 
@@ -292,9 +294,7 @@ struct InspectorCardView: View {
                 }
 
                 if heightMoved {
-                    let topEdge = Self.topInset + start.offset.height
-                    let maxH = max(Self.minHeight, containerSize.height - topEdge - bottomInset)
-                    customHeight = min(max(start.size.height + value.translation.height, Self.minHeight), maxH)
+                    customHeight = min(max(start.size.height + value.translation.height, Self.minHeight), maxHeightLimit)
                 }
 
                 // Bottom-trailing shifts X with width so the left edge stays anchored; bottom-leading keeps the right edge anchored (clamped to window margins).
@@ -368,7 +368,7 @@ struct InspectorCardView: View {
         .padding(.vertical, 6)
         .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
 
-        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+        LazyVGrid(columns: AtlasLayout.twoColumns, spacing: 8) {
             StatTile(label: "Capital", value: c.capital)
             StatTile(label: "Population", value: c.formattedPopulation)
             StatTile(label: "Area", value: c.formattedArea)
@@ -453,7 +453,7 @@ struct InspectorCardView: View {
             }
         }
 
-        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+        LazyVGrid(columns: AtlasLayout.twoColumns, spacing: 8) {
             StatTile(label: "Diameter", value: "\(Int(b.diameterKm.rounded()).formatted()) km")
             StatTile(label: "Gravity", value: String(format: "%.2f m/s²", b.gravityMS2))
             StatTile(label: "Mean Temp", value: "\(Int(b.meanTempC.rounded())) °C")
@@ -516,6 +516,7 @@ struct InspectorCardView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(isSurfaceExpanded ? "Collapse surface details" : "Expand surface details")
 
             if isSurfaceExpanded {
                 HStack(spacing: 5) {
@@ -548,7 +549,7 @@ struct InspectorCardView: View {
                     .scaledFont(size: 9, weight: .semibold, design: .rounded)
                     .tracking(0.6)
                     .foregroundStyle(.secondary)
-                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 5) {
+                LazyVGrid(columns: AtlasLayout.twoColumns, spacing: 5) {
                     ForEach(moons) { moon in
                         Button {
                             vm.switchBody(moon)
@@ -582,7 +583,7 @@ struct InspectorCardView: View {
                     .scaledFont(size: 9, weight: .semibold, design: .rounded)
                     .tracking(0.6)
                     .foregroundStyle(.secondary)
-                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 5) {
+                LazyVGrid(columns: AtlasLayout.twoColumns, spacing: 5) {
                     ForEach(bodyMissions) { m in
                         Button {
                             vm.selectMission(m)
@@ -632,7 +633,7 @@ struct InspectorCardView: View {
             pill(lm.yearBuilt, color: .white.opacity(0.75))
         }
 
-        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+        LazyVGrid(columns: AtlasLayout.twoColumns, spacing: 8) {
             StatTile(label: "Scale", value: lm.dimensions)
             StatTile(label: "Elevation", value: "\(Int(lm.elevationMeters.rounded()).formatted()) m")
         }
@@ -647,18 +648,12 @@ struct InspectorCardView: View {
             .italic()
             .foregroundStyle(.yellow.opacity(0.9))
 
-        HStack {
-            Button { vm.stepLandmark(delta: -1) } label: {
-                Label("Prev", systemImage: "chevron.left")
-            }
-            Spacer()
-            Button { vm.stepLandmark(delta: 1) } label: {
-                HStack(spacing: 4) { Text("Next"); Image(systemName: "chevron.right") }
-            }
+        if LandmarkCatalog.landmarks(for: lm.bodyID).count > 1 {
+            StepNavigationButtons(
+                onPrev: { vm.stepLandmark(delta: -1) },
+                onNext: { vm.stepLandmark(delta: 1) }
+            )
         }
-        .scaledFont(size: 11)
-        .buttonStyle(.bordered)
-        .controlSize(.small)
     }
 
     // MARK: - Planetary Interior Interactive Layers
@@ -686,37 +681,27 @@ struct InspectorCardView: View {
                             .tracking(0.7)
                             .foregroundStyle(.orange.opacity(0.92))
                         Spacer()
+                        Image(systemName: "chevron.right")
+                            .scaledFont(size: 9, weight: .semibold)
+                            .foregroundStyle(.orange.opacity(0.7))
+                            .rotationEffect(.degrees(isInteriorExpanded ? 90 : 0))
                     }
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(isInteriorExpanded ? "Collapse planetary interior" : "Expand planetary interior")
 
                 if isInteriorExpanded && vm.highlightedInteriorLayerIndex != nil {
                     Button("Clear") {
                         hoveredInteriorLayerIndex = nil
                         vm.highlightedInteriorLayerIndex = nil
+                        syncInteriorHighlight()
                     }
                     .buttonStyle(.plain)
                     .scaledFont(size: 9, weight: .semibold)
                     .foregroundStyle(.cyan)
+                    .accessibilityLabel("Clear highlighted interior layer")
                 }
-
-                Button {
-                    withAnimation(.spring(response: 0.26, dampingFraction: 0.86)) {
-                        isInteriorExpanded.toggle()
-                        if !isInteriorExpanded {
-                            hoveredInteriorLayerIndex = nil
-                            syncInteriorHighlight()
-                        }
-                    }
-                } label: {
-                    Image(systemName: "chevron.right")
-                        .scaledFont(size: 9, weight: .semibold)
-                        .foregroundStyle(.orange.opacity(0.7))
-                        .rotationEffect(.degrees(isInteriorExpanded ? 90 : 0))
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
             }
 
             if isInteriorExpanded {
@@ -823,7 +808,7 @@ struct InspectorCardView: View {
             .controlSize(.small)
         }
 
-        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+        LazyVGrid(columns: AtlasLayout.twoColumns, spacing: 8) {
             StatTile(label: "Launched", value: m.launched)
             StatTile(label: "One-Way Signal", value: m.lightTimeLabel)
             StatTile(label: "Altitude", value: m.altitudeLabel)
@@ -845,17 +830,15 @@ struct InspectorCardView: View {
                 HStack(spacing: 5) {
                     ForEach(m.instruments) { inst in
                         let isSel = (vm.selectedInstrumentID ?? m.instruments.first?.id) == inst.id
-                        Button {
+                        AtlasChipButton(
+                            title: inst.name,
+                            isActive: isSel,
+                            tint: .yellow,
+                            inactiveFill: .white.opacity(0.08),
+                            verticalPadding: 4
+                        ) {
                             vm.selectedInstrumentID = inst.id
-                        } label: {
-                            Text(inst.name)
-                                .scaledFont(size: 10.5, weight: isSel ? .semibold : .medium)
-                                .padding(.horizontal, 9)
-                                .padding(.vertical, 4)
-                                .background(isSel ? Color.yellow.opacity(0.24) : Color.white.opacity(0.08), in: Capsule())
-                                .foregroundStyle(isSel ? .yellow : .white.opacity(0.84))
                         }
-                        .buttonStyle(.plain)
                     }
                 }
             }
@@ -886,18 +869,10 @@ struct InspectorCardView: View {
             }
         }
 
-        HStack {
-            Button { vm.stepMission(delta: -1) } label: {
-                Label("Prev", systemImage: "chevron.left")
-            }
-            Spacer()
-            Button { vm.stepMission(delta: 1) } label: {
-                HStack(spacing: 4) { Text("Next"); Image(systemName: "chevron.right") }
-            }
-        }
-        .scaledFont(size: 11)
-        .buttonStyle(.bordered)
-        .controlSize(.small)
+        StepNavigationButtons(
+            onPrev: { vm.stepMission(delta: -1) },
+            onNext: { vm.stepMission(delta: 1) }
+        )
     }
 
     // MARK: - Solar System Zone Inspector
@@ -960,7 +935,7 @@ struct InspectorCardView: View {
         .tint(.cyan)
         .controlSize(.small)
 
-        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+        LazyVGrid(columns: AtlasLayout.twoColumns, spacing: 8) {
             StatTile(label: "Period", value: "\(HalleyCometInfo.orbitalPeriodYears) yr")
             StatTile(label: "Inclination", value: String(format: "%.1f° (Retro)", HalleyCometInfo.inclinationDeg))
             StatTile(label: "Last Visit", value: HalleyCometInfo.lastPerihelion)
@@ -1017,7 +992,7 @@ struct InspectorCardView: View {
     @ViewBuilder
     private func constellationContent(_ con: Constellation) -> some View {
         ConstellationDiagramView(constellation: con)
-        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+        LazyVGrid(columns: AtlasLayout.twoColumns, spacing: 8) {
             StatTile(label: "Brightest Star", value: con.brightestStar)
             StatTile(label: "Best Season", value: con.season)
         }
@@ -1028,13 +1003,54 @@ struct InspectorCardView: View {
     }
 
     private struct ConstellationDiagramView: View {
+        private struct PrecomputedDiagram {
+            let hasArtwork: Bool
+            let strokes: [(points: [ConstellationArtwork.Point2], closed: Bool)]
+            let starSegments: [(ConstellationArtwork.Point2, ConstellationArtwork.Point2)]
+            let uniqueStars: [ConstellationArtwork.Point2]
+        }
+
         let constellation: Constellation
+        private let diagram: PrecomputedDiagram
+
+        init(constellation: Constellation) {
+            self.constellation = constellation
+            let frame = ConstellationArtwork.tangentFrame(for: constellation)
+            let artwork = ConstellationArtwork.strokes(for: constellation.id)
+            let strokes: [(points: [ConstellationArtwork.Point2], closed: Bool)] = artwork?.compactMap { stroke in
+                let sampled = ConstellationArtwork.sampledPoints(for: stroke)
+                return sampled.count >= 2 ? (sampled, stroke.closed) : nil
+            } ?? []
+
+            let segs = constellation.segments
+            var starSegments: [(ConstellationArtwork.Point2, ConstellationArtwork.Point2)] = []
+            starSegments.reserveCapacity(segs.count / 4)
+            var uniqueStars: [ConstellationArtwork.Point2] = []
+            var seenKeys = Set<Int64>()
+            var i = 0
+            while i + 3 < segs.count {
+                let p1 = frame.normalized(fromUnitXYZ: SphereMath.raDecToUnitXYZ(raDeg: Double(segs[i]), decDeg: Double(segs[i + 1])))
+                let p2 = frame.normalized(fromUnitXYZ: SphereMath.raDecToUnitXYZ(raDeg: Double(segs[i + 2]), decDeg: Double(segs[i + 3])))
+                starSegments.append((p1, p2))
+                for p in [p1, p2] {
+                    let key = (Int64((p.x * 1000).rounded()) << 32) ^ (Int64((p.y * 1000).rounded()) & 0xFFFF_FFFF)
+                    if seenKeys.insert(key).inserted {
+                        uniqueStars.append(p)
+                    }
+                }
+                i += 4
+            }
+            self.diagram = PrecomputedDiagram(
+                hasArtwork: artwork != nil,
+                strokes: strokes,
+                starSegments: starSegments,
+                uniqueStars: uniqueStars
+            )
+        }
 
         var body: some View {
-            let hasArtwork = ConstellationArtwork.strokes(for: constellation.id) != nil
             ZStack(alignment: .bottomTrailing) {
                 Canvas { context, size in
-                    let frame = ConstellationArtwork.tangentFrame(for: constellation)
                     let center = CGPoint(x: size.width * 0.5, y: size.height * 0.5)
                     let scale = min(size.width, size.height) * 0.36
                     func toPt(_ np: ConstellationArtwork.Point2) -> CGPoint {
@@ -1042,45 +1058,34 @@ struct InspectorCardView: View {
                     }
 
                     // Illustrated figure outline & subtle translucent fill
-                    if let strokes = ConstellationArtwork.strokes(for: constellation.id) {
-                        for stroke in strokes {
-                            let sampled = ConstellationArtwork.sampledPoints(for: stroke)
-                            guard sampled.count >= 2 else { continue }
-                            var path = Path()
-                            path.move(to: toPt(sampled[0]))
-                            for pt in sampled.dropFirst() { path.addLine(to: toPt(pt)) }
-                            if stroke.closed {
-                                path.closeSubpath()
-                                context.fill(path, with: .color(Color(red: 0.34, green: 0.68, blue: 1.0, opacity: 0.14)))
-                            }
-                            context.stroke(
-                                path,
-                                with: .color(Color(red: 0.48, green: 0.82, blue: 1.0, opacity: 0.72)),
-                                style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round)
-                            )
+                    for stroke in diagram.strokes {
+                        var path = Path()
+                        path.move(to: toPt(stroke.points[0]))
+                        for pt in stroke.points.dropFirst() { path.addLine(to: toPt(pt)) }
+                        if stroke.closed {
+                            path.closeSubpath()
+                            context.fill(path, with: .color(Color(red: 0.34, green: 0.68, blue: 1.0, opacity: 0.14)))
                         }
+                        context.stroke(
+                            path,
+                            with: .color(Color(red: 0.48, green: 0.82, blue: 1.0, opacity: 0.72)),
+                            style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round)
+                        )
                     }
 
                     // Real star-pattern segments overlaid in warm gold
-                    let segs = constellation.segments
                     var starLines = Path()
-                    var starPoints: [CGPoint] = []
-                    var i = 0
-                    while i + 3 < segs.count {
-                        let p1 = toPt(frame.normalized(fromUnitXYZ: SphereMath.raDecToUnitXYZ(raDeg: Double(segs[i]), decDeg: Double(segs[i + 1]))))
-                        let p2 = toPt(frame.normalized(fromUnitXYZ: SphereMath.raDecToUnitXYZ(raDeg: Double(segs[i + 2]), decDeg: Double(segs[i + 3]))))
-                        starLines.move(to: p1)
-                        starLines.addLine(to: p2)
-                        starPoints.append(p1)
-                        starPoints.append(p2)
-                        i += 4
+                    for (a, b) in diagram.starSegments {
+                        starLines.move(to: toPt(a))
+                        starLines.addLine(to: toPt(b))
                     }
                     context.stroke(
                         starLines,
                         with: .color(Color(red: 1.0, green: 0.87, blue: 0.50, opacity: 0.85)),
                         style: StrokeStyle(lineWidth: 1.1, lineCap: .round)
                     )
-                    for sp in starPoints {
+                    for np in diagram.uniqueStars {
+                        let sp = toPt(np)
                         let halo = CGRect(x: sp.x - 4.0, y: sp.y - 4.0, width: 8.0, height: 8.0)
                         context.fill(Path(ellipseIn: halo), with: .color(Color(red: 1.0, green: 0.92, blue: 0.68, opacity: 0.25)))
                         let dot = CGRect(x: sp.x - 1.9, y: sp.y - 1.9, width: 3.8, height: 3.8)
@@ -1102,7 +1107,7 @@ struct InspectorCardView: View {
                         .strokeBorder(.white.opacity(0.12), lineWidth: 0.6)
                 )
 
-                Text(hasArtwork ? "OUTLINE + STARS" : "STAR PATTERN")
+                Text(diagram.hasArtwork ? "OUTLINE + STARS" : "STAR PATTERN")
                     .scaledFont(size: 8.5, weight: .bold, design: .rounded)
                     .tracking(0.7)
                     .foregroundStyle(.cyan.opacity(0.80))

@@ -2,28 +2,28 @@ import SwiftUI
 import AtlasCore
 
 struct QuizOverlayView: View {
-    @Environment(\.uiFontScale) private var fontScale
+    @Environment(\.uiUpScale) private var upScale
     @Bindable var vm: AtlasViewModel
-
-    private var upScale: CGFloat { max(1.0, fontScale) }
+    @FocusState private var answerFieldFocused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             // Mode & Region header
-            HStack(spacing: 8) {
+            HStack(spacing: 6) {
                 ForEach(QuizMode.allCases) { qm in
-                    Button {
+                    let label = (qm == .nameHighlighted && vm.quizRegion == .wonders) ? "Name Wonder" : qm.title
+                    AtlasChipButton(
+                        title: label,
+                        icon: qm.systemImage,
+                        isActive: vm.quizMode == qm,
+                        fontSize: 10,
+                        horizontalPadding: 8,
+                        verticalPadding: 4.5
+                    ) {
                         vm.startQuiz(mode: qm)
-                    } label: {
-                        Label(qm.title, systemImage: qm.systemImage)
-                            .scaledFont(size: 10.5, weight: .semibold)
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 5)
-                            .background(vm.quizMode == qm ? Color.cyan.opacity(0.28) : Color.white.opacity(0.07), in: Capsule())
                     }
-                    .buttonStyle(.plain)
                 }
-                Spacer()
+                Spacer(minLength: 4)
                 Menu(vm.quizRegion.rawValue) {
                     ForEach(QuizRegion.allCases) { reg in
                         Button(reg.rawValue) { vm.startQuiz(region: reg) }
@@ -82,6 +82,8 @@ struct QuizOverlayView: View {
                         ForEach(QuizAnswerStyle.allCases) { s in Text(s.rawValue).tag(s) }
                     }
                     .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .accessibilityLabel("Answer style")
                     .frame(width: 130 * upScale)
                 }
                 answerControls(eng)
@@ -134,6 +136,7 @@ struct QuizOverlayView: View {
                         .buttonStyle(.borderedProminent)
                         .tint(.cyan)
                         .controlSize(.small)
+                        .keyboardShortcut(.defaultAction)
                 }
             }
             .scaledFont(size: 12, weight: .semibold)
@@ -144,7 +147,7 @@ struct QuizOverlayView: View {
     private func answerControls(_ eng: QuizEngine) -> some View {
         if !eng.isQuestionResolved {
             if vm.quizAnswerStyle == .multipleChoice && eng.mode == .nameHighlighted {
-                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+                LazyVGrid(columns: AtlasLayout.twoColumns, spacing: 8) {
                     ForEach(eng.choices, id: \.self) { choice in
                         Button {
                             vm.submitQuizChoice(choice)
@@ -162,7 +165,9 @@ struct QuizOverlayView: View {
                 HStack(spacing: 8) {
                     TextField("Type \(eng.region == .wonders ? "wonder" : "country") name…", text: $vm.quizTypedAnswer)
                         .textFieldStyle(.roundedBorder)
+                        .focused($answerFieldFocused)
                         .onSubmit { vm.submitQuizTyped() }
+                        .onAppear { answerFieldFocused = true }
                     Button("Submit") { vm.submitQuizTyped() }
                         .buttonStyle(.borderedProminent)
                         .tint(.cyan)

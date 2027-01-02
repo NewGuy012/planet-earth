@@ -162,7 +162,7 @@ struct DraggableFloatingToolbar<Content: View>: View {
 }
 
 struct TopFloatingCapsule: View {
-    @Bindable var vm: AtlasViewModel
+    let vm: AtlasViewModel
     @State private var showBodyPicker: Bool = false
     @State private var isHoveringSearch: Bool = false
 
@@ -300,7 +300,6 @@ struct TopFloatingCapsule: View {
             .help("Search countries, planets, wonders, NASA missions & constellations (⌘K)")
             .accessibilityLabel("Quick Search")
 
-            // Compact Discovery Progress Chip
             if !vm.isSolarSystemView && vm.activeBody.isEarth && !isQuiz {
                 Text("\(vm.progress.discoveredCountryISOs.count)/195")
                     .scaledFont(size: 10.5, weight: .semibold, design: .monospaced)
@@ -308,6 +307,8 @@ struct TopFloatingCapsule: View {
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
                     .padding(.horizontal, 6)
+                    .accessibilityLabel("\(vm.progress.discoveredCountryISOs.count) of 195 countries discovered")
+                    .help("Countries discovered")
             }
         }
     }
@@ -339,11 +340,9 @@ struct TopFloatingCapsule: View {
 struct BottomLayerDock: View {
     private enum DockGroup: Equatable { case map, space, orrery }
 
-    @Environment(\.uiFontScale) private var fontScale
+    @Environment(\.uiUpScale) private var upScale
     @Bindable var vm: AtlasViewModel
     @State private var openGroup: DockGroup?
-
-    private var upScale: CGFloat { max(1.0, fontScale) }
 
     private var hasMapControls: Bool {
         let caps = vm.activeBody.capabilities
@@ -488,6 +487,7 @@ struct BottomLayerDock: View {
             }
             .buttonStyle(.plain)
             .help("Reset camera view (⌘R)")
+            .accessibilityLabel("Reset camera view")
         }
         .onChange(of: vm.isSolarSystemView) { _, _ in
             openGroup = nil
@@ -659,12 +659,7 @@ struct BottomLayerDock: View {
     }
 
     private func popoverHeader(_ title: String) -> some View {
-        Text(title)
-            .scaledFont(size: 9, weight: .bold, design: .rounded)
-            .tracking(0.9)
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 8)
-            .padding(.bottom, 3)
+        PopoverSectionHeader(title: title)
     }
 
     private func popoverToggleRow(
@@ -674,50 +669,11 @@ struct BottomLayerDock: View {
         isOn: Bool,
         action: @escaping () -> Void
     ) -> some View {
-        Button(action: action) {
-            HStack(spacing: 8) {
-                Image(systemName: icon)
-                    .scaledFont(size: 11.5)
-                    .foregroundStyle(isOn ? .cyan : .secondary)
-                    .frame(width: 16 * upScale)
-                Text(title)
-                    .scaledFont(size: 12.5, weight: isOn ? .semibold : .medium)
-                    .foregroundStyle(isOn ? .white : .white.opacity(0.84))
-                Spacer()
-                if let shortcut {
-                    Text(shortcut)
-                        .scaledFont(size: 9.5, weight: .semibold, design: .rounded)
-                        .foregroundStyle(.secondary)
-                }
-                Image(systemName: isOn ? "checkmark.circle.fill" : "circle")
-                    .scaledFont(size: 12)
-                    .foregroundStyle(isOn ? .cyan : .white.opacity(0.28))
-            }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 6)
-            .background(isOn ? Color.cyan.opacity(0.14) : Color.white.opacity(0.03), in: RoundedRectangle(cornerRadius: 8))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
+        PopoverToggleRow(title: title, icon: icon, shortcut: shortcut, isOn: isOn, action: action)
     }
 
     private func layerPill(_ title: String, icon: String, isOn: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 4) {
-                Image(systemName: icon)
-                    .scaledFont(size: 10.5)
-                Text(title)
-                    .scaledFont(size: 11, weight: isOn ? .semibold : .regular)
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
-            }
-            .fixedSize()
-            .padding(.horizontal, 8)
-            .padding(.vertical, 5)
-            .background(isOn ? Color.cyan.opacity(0.24) : Color.clear, in: Capsule())
-            .foregroundStyle(isOn ? .cyan : .white.opacity(0.72))
-        }
-        .buttonStyle(.plain)
+        AtlasChipButton(title: title, icon: icon, isActive: isOn, inactiveFill: .clear, fontSize: 11, horizontalPadding: 8, verticalPadding: 5, action: action)
     }
 
     private func zoomIconButton(_ systemImage: String, label: String, action: @escaping () -> Void) -> some View {
@@ -919,16 +875,15 @@ struct SolarSystemPickerPopover: View {
 }
 
 struct SolarScrubberPopover: View {
-    @Environment(\.uiFontScale) private var fontScale
-    @Bindable var vm: AtlasViewModel
+    @Environment(\.uiUpScale) private var upScale
+    let vm: AtlasViewModel
     @State private var offsetHours: Double = 0
-
-    private var upScale: CGFloat { max(1.0, fontScale) }
 
     private var sliderBinding: Binding<Double> {
         Binding(
             get: { offsetHours },
             set: { newValue in
+                if vm.isSolarPlaying { vm.stopSolarPlayback() }
                 offsetHours = newValue
                 vm.setSolarOffsetHours(newValue)
             }
@@ -937,36 +892,15 @@ struct SolarScrubberPopover: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("LIGHTING")
-                .scaledFont(size: 9, weight: .bold, design: .rounded)
-                .tracking(0.9)
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 2)
-            Button {
+            PopoverSectionHeader(title: "LIGHTING", horizontalPadding: 2)
+            PopoverToggleRow(
+                title: "Day / Night",
+                icon: "circle.lefthalf.filled",
+                shortcut: "⌘7",
+                isOn: vm.overlays.dayNight
+            ) {
                 vm.toggleDayNight()
-            } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "circle.lefthalf.filled")
-                        .scaledFont(size: 11.5)
-                        .foregroundStyle(vm.overlays.dayNight ? .cyan : .secondary)
-                        .frame(width: 16 * upScale)
-                    Text("Day / Night")
-                        .scaledFont(size: 12.5, weight: vm.overlays.dayNight ? .semibold : .medium)
-                        .foregroundStyle(vm.overlays.dayNight ? .white : .white.opacity(0.84))
-                    Spacer()
-                    Text("⌘7")
-                        .scaledFont(size: 9.5, weight: .semibold, design: .rounded)
-                        .foregroundStyle(.secondary)
-                    Image(systemName: vm.overlays.dayNight ? "checkmark.circle.fill" : "circle")
-                        .scaledFont(size: 12)
-                        .foregroundStyle(vm.overlays.dayNight ? .cyan : .white.opacity(0.28))
-                }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 6)
-                .background(vm.overlays.dayNight ? Color.cyan.opacity(0.14) : Color.white.opacity(0.03), in: RoundedRectangle(cornerRadius: 8))
-                .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
 
             Divider().background(.white.opacity(0.12))
 
@@ -976,10 +910,18 @@ struct SolarScrubberPopover: View {
                     .tracking(0.8)
                     .foregroundStyle(.secondary)
                 Spacer()
-                Text((vm.solarTimeOverride ?? .now).formatted(date: .abbreviated, time: .shortened))
-                    .scaledFont(size: 10.5, weight: .semibold, design: .monospaced)
+                if let override = vm.solarTimeOverride {
+                    Text(override.formatted(date: .abbreviated, time: .shortened))
+                        .scaledFont(size: 10.5, weight: .semibold, design: .monospaced)
+                } else {
+                    TimelineView(.everyMinute) { ctx in
+                        Text(ctx.date.formatted(date: .abbreviated, time: .shortened))
+                            .scaledFont(size: 10.5, weight: .semibold, design: .monospaced)
+                    }
+                }
             }
             Slider(value: sliderBinding, in: -12...12, step: 0.25)
+                .accessibilityLabel("Solar time offset in hours")
             HStack(spacing: 8) {
                 Button(vm.isSolarPlaying ? "Pause" : "Play 24h") {
                     vm.toggleSolarPlayback()
@@ -1005,8 +947,10 @@ struct SolarScrubberPopover: View {
 
     private func syncOffsetFromOverride(_ override: Date?) {
         if let override {
-            let hours = override.timeIntervalSinceNow / 3600.0
-            let snapped = min(12, max(-12, (hours * 4).rounded() / 4))
+            let raw = override.timeIntervalSinceNow / 3600.0
+            let wrapped = (raw + 12.0).truncatingRemainder(dividingBy: 24.0)
+            let centered = (wrapped < 0 ? wrapped + 24.0 : wrapped) - 12.0
+            let snapped = min(12, max(-12, (centered * 4).rounded() / 4))
             if abs(snapped - offsetHours) >= 0.25 {
                 offsetHours = snapped
             }
@@ -1017,7 +961,7 @@ struct SolarScrubberPopover: View {
 }
 
 struct HoverStatusPill: View {
-    @Bindable var vm: AtlasViewModel
+    let vm: AtlasViewModel
     var maxWidth: CGFloat? = nil
 
     var body: some View {
@@ -1076,20 +1020,24 @@ struct HoverStatusPill: View {
 }
 
 struct ProjectedMarkersOverlay: View {
-    @Environment(\.uiFontScale) private var fontScale
-    @Bindable var vm: AtlasViewModel
-
-    private var upScale: CGFloat { max(1.0, fontScale) }
+    @Environment(\.uiUpScale) private var upScale
+    let vm: AtlasViewModel
 
     var body: some View {
         ZStack {
             ForEach(vm.markers) { marker in
+                let yOffset: CGFloat = {
+                    switch marker.kind {
+                    case .moon: marker.labelOffsetY != 0 ? marker.labelOffsetY : -24 * upScale
+                    case .solarBody: marker.labelOffsetY
+                    default: 0
+                    }
+                }()
                 markerView(marker)
                     .opacity(marker.opacity)
-                    .position(marker.screenPoint)
+                    .position(x: marker.screenPoint.x, y: marker.screenPoint.y + yOffset)
             }
         }
-        .allowsHitTesting(true)
     }
 
     @ViewBuilder
@@ -1105,11 +1053,7 @@ struct ProjectedMarkersOverlay: View {
                     .scaledFont(size: 10, weight: .semibold)
                     .foregroundStyle(.white.opacity(0.9))
             }
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2.5)
-            .background(.black.opacity(0.62), in: Capsule())
-            .overlay(Capsule().strokeBorder(.white.opacity(0.18), lineWidth: 0.5))
-            .offset(y: m.labelOffsetY != 0 ? m.labelOffsetY : -24 * upScale)
+            .markerCapsule()
             .allowsHitTesting(false)
 
         case .solarBody(let body):
@@ -1126,11 +1070,13 @@ struct ProjectedMarkersOverlay: View {
                     .scaledFont(size: 9.5, weight: isHot ? .semibold : .medium, design: .rounded)
                     .foregroundStyle(.white.opacity(isHot ? 0.98 : 0.78))
             }
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .background(.black.opacity(isHot ? 0.72 : 0.45), in: Capsule())
-            .overlay(Capsule().strokeBorder(isHot ? Color.cyan.opacity(0.75) : .white.opacity(0.14), lineWidth: 0.6))
-            .offset(y: m.labelOffsetY)
+            .markerCapsule(
+                fillOpacity: isHot ? 0.72 : 0.45,
+                stroke: isHot ? Color.cyan.opacity(0.75) : .white.opacity(0.14),
+                lineWidth: 0.6,
+                verticalPadding: 2
+            )
+            .contentShape(Capsule())
             .onHover { hovering in
                 if hovering {
                     vm.setHoveredSolarBody(body)
@@ -1138,8 +1084,14 @@ struct ProjectedMarkersOverlay: View {
                     vm.setHoveredSolarBody(nil)
                 }
             }
+            .onDisappear {
+                if vm.hoveredSolarBodyID == body.id { vm.setHoveredSolarBody(nil) }
+            }
             .onTapGesture(count: 2) { vm.switchBody(body) }
             .onTapGesture(count: 1) { vm.inspectSolarSystemBody(body) }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(body.name)
+            .accessibilityAddTraits(.isButton)
 
         case .constellation:
             Button { vm.selectMarker(m) } label: {
@@ -1159,10 +1111,7 @@ struct ProjectedMarkersOverlay: View {
                         .scaledFont(size: 8.5, weight: .bold, design: .monospaced)
                 }
                 .foregroundStyle(.white.opacity(0.92))
-                .padding(.horizontal, 5)
-                .padding(.vertical, 2)
-                .background(.black.opacity(0.75), in: Capsule())
-                .overlay(Capsule().strokeBorder(.white.opacity(0.45), lineWidth: 0.6))
+                .markerCapsule(fillOpacity: 0.75, stroke: .white.opacity(0.45), lineWidth: 0.6, horizontalPadding: 5, verticalPadding: 2)
             }
             .buttonStyle(.plain)
 
@@ -1189,10 +1138,7 @@ struct ProjectedMarkersOverlay: View {
                         .foregroundStyle(.white.opacity(isHot ? 1.0 : 0.88))
                         .lineLimit(1)
                 }
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2.5)
-                .background(.black.opacity(isHot ? 0.82 : 0.62), in: Capsule())
-                .overlay(Capsule().strokeBorder(isHot ? Color.yellow.opacity(0.85) : Color.cyan.opacity(0.45), lineWidth: 0.7))
+                .markerCapsule(fillOpacity: isHot ? 0.82 : 0.62, stroke: isHot ? Color.yellow.opacity(0.85) : Color.cyan.opacity(0.45), lineWidth: 0.7)
             }
             .buttonStyle(.plain)
             .help(mission.name)
@@ -1207,10 +1153,7 @@ struct ProjectedMarkersOverlay: View {
                         .scaledFont(size: 8.5, weight: .semibold, design: .rounded)
                         .foregroundStyle(Color(rgb: zone.accentColor).opacity(0.95))
                 }
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2)
-                .background(.black.opacity(0.50), in: Capsule())
-                .overlay(Capsule().strokeBorder(Color(rgb: zone.accentColor).opacity(0.35), lineWidth: 0.5))
+                .markerCapsule(fillOpacity: 0.50, stroke: Color(rgb: zone.accentColor).opacity(0.35), verticalPadding: 2)
             }
             .buttonStyle(.plain)
 
@@ -1228,10 +1171,7 @@ struct ProjectedMarkersOverlay: View {
                         .scaledFont(size: 9, weight: .semibold, design: .rounded)
                         .foregroundStyle(.white)
                 }
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2.5)
-                .background(.black.opacity(isHot ? 0.82 : 0.60), in: Capsule())
-                .overlay(Capsule().strokeBorder(isHot ? Color.cyan : Color.cyan.opacity(0.5), lineWidth: 0.7))
+                .markerCapsule(fillOpacity: isHot ? 0.82 : 0.60, stroke: isHot ? Color.cyan : Color.cyan.opacity(0.5), lineWidth: 0.7)
             }
             .buttonStyle(.plain)
 
@@ -1244,10 +1184,7 @@ struct ProjectedMarkersOverlay: View {
                     .scaledFont(size: 8.5, weight: .bold, design: .monospaced)
                     .foregroundStyle(.white)
             }
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .background(.black.opacity(0.76), in: Capsule())
-            .overlay(Capsule().strokeBorder(Color.mint.opacity(0.7), lineWidth: 0.7))
+            .markerCapsule(fillOpacity: 0.76, stroke: Color.mint.opacity(0.7), lineWidth: 0.7, verticalPadding: 2)
             .allowsHitTesting(false)
 
         case .hiddenSignal:
@@ -1258,19 +1195,17 @@ struct ProjectedMarkersOverlay: View {
                         .scaledFont(size: 9, weight: .bold, design: .monospaced)
                         .foregroundStyle(.white.opacity(0.88))
                 }
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2)
-                .background(.black.opacity(0.65), in: Capsule())
-                .overlay(Capsule().strokeBorder(Color.purple.opacity(0.65), lineWidth: 0.7))
+                .markerCapsule(fillOpacity: 0.65, stroke: Color.purple.opacity(0.65), lineWidth: 0.7, verticalPadding: 2)
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("Faint deep-space signal")
             .help("Faint deep-space signal — click to investigate")
         }
     }
 }
 
 struct MarsLaunchWindowHUD: View {
-    @Bindable var vm: AtlasViewModel
+    let vm: AtlasViewModel
 
     var body: some View {
         let s = vm.marsTransferState
@@ -1339,10 +1274,8 @@ struct MarsLaunchWindowHUD: View {
 }
 
 struct SolarEventHUD: View {
-    @Environment(\.uiFontScale) private var fontScale
-    @Bindable var vm: AtlasViewModel
-
-    private var upScale: CGFloat { max(1.0, fontScale) }
+    @Environment(\.uiUpScale) private var upScale
+    let vm: AtlasViewModel
 
     private var availablePresets: [SolarSystemEventPreset] {
         vm.isSolarSystemView ? SolarSystemEventPreset.allCases : [.solarEclipse, .lunarEclipse]
@@ -1425,6 +1358,7 @@ struct SolarEventHUD: View {
                 }
                 .buttonStyle(.plain)
                 .help(vm.isSolarSystemView ? "Exit Eclipses & Alignments" : "Exit Eclipse Mode")
+                .accessibilityLabel(vm.isSolarSystemView ? "Exit eclipses and alignments" : "Exit eclipse mode")
             }
 
             HStack(spacing: 12) {
@@ -1435,6 +1369,7 @@ struct SolarEventHUD: View {
                     Slider(value: phaseBinding, in: -1.0...1.0)
                         .frame(width: 156)
                         .tint(accentColor)
+                        .accessibilityLabel("Eclipse or alignment phase")
                     Text("+")
                         .scaledFont(size: 10, weight: .bold, design: .monospaced)
                         .foregroundStyle(.secondary)
@@ -1481,10 +1416,8 @@ struct SolarEventHUD: View {
 }
 
 struct SizeLineupHUD: View {
-    @Environment(\.uiFontScale) private var fontScale
-    @Bindable var vm: AtlasViewModel
-
-    private var upScale: CGFloat { max(1.0, fontScale) }
+    @Environment(\.uiUpScale) private var upScale
+    let vm: AtlasViewModel
 
     private var activeComparedBody: PlanetaryBody? {
         if let hoveredID = vm.hoveredSolarBodyID {
@@ -1563,6 +1496,7 @@ struct SizeLineupHUD: View {
             }
             .buttonStyle(.plain)
             .help("Exit Size Lineup")
+            .accessibilityLabel("Exit size lineup")
         }
         .fixedSize(horizontal: true, vertical: false)
         .padding(.horizontal, 14)

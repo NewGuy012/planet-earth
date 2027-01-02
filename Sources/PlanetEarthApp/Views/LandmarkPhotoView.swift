@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import ImageIO
 import AtlasCore
 
 @MainActor
@@ -7,19 +8,32 @@ enum LandmarkImageCache {
     private static let cache: NSCache<NSString, NSImage> = {
         let c = NSCache<NSString, NSImage>()
         c.countLimit = 24
+        c.totalCostLimit = 48 * 1024 * 1024
         return c
     }()
+    private static var missingIDs: Set<String> = []
 
-    static func image(for landmarkID: String, repository: AtlasRepository) -> NSImage? {
-        let key = landmarkID as NSString
-        if let cached = cache.object(forKey: key) {
-            return cached
-        }
-        guard let url = repository.landmarkImageURL(id: landmarkID),
-              let img = NSImage(contentsOf: url) else {
+    static func cachedImage(for landmarkID: String) -> NSImage? {
+        cache.object(forKey: landmarkID as NSString)
+    }
+
+    static func loadImage(for landmarkID: String, repository: AtlasRepository) async -> NSImage? {
+        if let hit = cachedImage(for: landmarkID) { return hit }
+        if missingIDs.contains(landmarkID) { return nil }
+        let decoded: (cgImage: CGImage, cost: Int)? = await Task.detached(priority: .userInitiated) {
+            guard let url = repository.landmarkImageURL(id: landmarkID),
+                  let src = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
+                  let cg = CGImageSourceCreateImageAtIndex(src, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary) else {
+                return nil
+            }
+            return (cg, cg.bytesPerRow * cg.height)
+        }.value
+        guard let decoded else {
+            missingIDs.insert(landmarkID)
             return nil
         }
-        cache.setObject(img, forKey: key)
+        let img = NSImage(cgImage: decoded.cgImage, size: NSSize(width: decoded.cgImage.width, height: decoded.cgImage.height))
+        cache.setObject(img, forKey: landmarkID as NSString, cost: decoded.cost)
         return img
     }
 }
@@ -30,9 +44,10 @@ struct LandmarkHeroPhotoView: View {
     let onExpand: () -> Void
 
     @State private var isHovering = false
+    @State private var loadedImage: NSImage?
 
     private var image: NSImage? {
-        LandmarkImageCache.image(for: landmark.id, repository: repository)
+        LandmarkImageCache.cachedImage(for: landmark.id) ?? loadedImage
     }
 
     var body: some View {
@@ -108,33 +123,41 @@ struct LandmarkHeroPhotoView: View {
         }
         .help("Click to enlarge photo")
         .accessibilityLabel("Enlarge photo of \(landmark.name)")
+        .task(id: landmark.id) {
+            loadedImage = await LandmarkImageCache.loadImage(for: landmark.id, repository: repository)
+        }
     }
 }
 
 struct LandmarkLightboxView: View {
-    @Bindable var vm: AtlasViewModel
+    let vm: AtlasViewModel
     let landmark: PlanetaryLandmark
+    @State private var loadedImage: NSImage?
 
     private var image: NSImage? {
-        LandmarkImageCache.image(for: landmark.id, repository: vm.repository)
+        LandmarkImageCache.cachedImage(for: landmark.id) ?? loadedImage
     }
 
     private var validatedSourceURL: URL? {
         guard let url = URL(string: landmark.imageSourceURL),
               url.scheme?.lowercased() == "https",
               let host = url.host?.lowercased(),
-              host == "commons.wikimedia.org" || host.hasSuffix(".nasa.gov") else {
+              host == "commons.wikimedia.org" || host == "nasa.gov" || host.hasSuffix(".nasa.gov") else {
             return nil
         }
         return url
     }
 
+    private var canStep: Bool {
+        LandmarkCatalog.landmarks(for: landmark.bodyID).count > 1
+    }
+
     private func step(_ delta: Int) {
-        let list = LandmarkCatalog.landmarks(for: landmark.bodyID)
-        guard let idx = list.firstIndex(of: landmark) else { return }
-        let next = list[(idx + delta + list.count) % list.count]
-        vm.selectLandmark(next)
-        vm.lightboxLandmark = next
+        guard canStep else { return }
+        vm.stepLandmark(delta: delta)
+        if case .landmark(let next) = vm.selection {
+            vm.lightboxLandmark = next
+        }
     }
 
     var body: some View {
@@ -170,6 +193,7 @@ struct LandmarkLightboxView: View {
                             .foregroundStyle(.white.opacity(0.65))
                     }
                     .buttonStyle(.plain)
+                    .keyboardShortcut(.cancelAction)
                     .accessibilityLabel("Close photo preview")
                 }
 
@@ -219,17 +243,14 @@ struct LandmarkLightboxView: View {
 
                     Spacer()
 
-                    HStack(spacing: 8) {
-                        Button { step(-1) } label: {
-                            Label("Prev", systemImage: "chevron.left")
-                        }
-                        Button { step(1) } label: {
-                            HStack(spacing: 4) { Text("Next"); Image(systemName: "chevron.right") }
-                        }
+                    if canStep {
+                        StepNavigationButtons(
+                            onPrev: { step(-1) },
+                            onNext: { step(1) },
+                            spacerBetween: false,
+                            enableArrows: true
+                        )
                     }
-                    .scaledFont(size: 11)
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
                 }
             }
             .padding(18)
@@ -238,6 +259,9 @@ struct LandmarkLightboxView: View {
             .foregroundStyle(.white)
             .padding(.horizontal, 28)
             .padding(.vertical, 20)
+        }
+        .task(id: landmark.id) {
+            loadedImage = await LandmarkImageCache.loadImage(for: landmark.id, repository: vm.repository)
         }
     }
 }

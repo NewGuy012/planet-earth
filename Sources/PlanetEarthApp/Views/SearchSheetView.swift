@@ -2,11 +2,13 @@ import SwiftUI
 import AtlasCore
 
 struct SearchSheetView: View {
-    @Environment(\.uiFontScale) private var fontScale
-    @Bindable var vm: AtlasViewModel
+    @Environment(\.uiUpScale) private var upScale
+    let vm: AtlasViewModel
     @State private var query: String = ""
     @State private var filter: SearchFilter = .all
     @State private var wonderEraFilter: WonderEra? = nil
+    @State private var cachedResults: [SearchResult] = []
+    @State private var selectedIndex: Int = 0
     @FocusState private var focused: Bool
 
     private enum SearchFilter: String, CaseIterable, Identifiable {
@@ -53,8 +55,9 @@ struct SearchSheetView: View {
         }
     }
 
-    private var results: [SearchResult] {
-        let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    private func computeResults() -> [SearchResult] {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        func has(_ text: String) -> Bool { text.localizedCaseInsensitiveContains(q) }
         let visibleMissions = SpaceMissionCatalog.visibleMissions(
             plutoUnlocked: vm.progress.plutoUnlocked,
             halleyUnlocked: vm.progress.halleyUnlocked
@@ -90,109 +93,84 @@ struct SearchSheetView: View {
             return filter == .wonders ? items : Array(items.prefix(18))
         }
 
-        // Hidden Easter Egg triggers in Search (respecting active filter & deduplicating unlocked entries)
         if filter == .all,
-           q.contains("spacex") || q.contains("starship") || q.contains("falcon") || q.contains("dragon") || q.contains("boca") || q.contains("mechazilla") || q.contains("mars landing") {
+           has("spacex") || has("starship") || has("falcon") || has("dragon") || has("boca") || has("mechazilla") || has("mars landing") {
             SpaceXCatalog.missions.forEach { appendUnique(.spaceX($0)) }
             SpaceXCatalog.rockets.forEach { appendUnique(.rocket($0)) }
         }
         if filter == .all {
-            let genericEngineQuery = q.contains("spacex") || q.contains("rocket engine") || q == "engine" || q == "engines"
-            for eng in SpaceXEngineCatalog.engines {
-                if genericEngineQuery
-                    || eng.name.lowercased().contains(q)
-                    || eng.shortName.lowercased().contains(q)
-                    || eng.family.lowercased().contains(q)
-                    || eng.propellants.lowercased().contains(q) {
-                    appendUnique(.engine(eng))
-                }
+            let genericEngineQuery = has("spacex") || has("rocket engine") || q.caseInsensitiveCompare("engine") == .orderedSame || q.caseInsensitiveCompare("engines") == .orderedSame
+            for eng in SpaceXEngineCatalog.engines where genericEngineQuery || has(eng.name) || has(eng.shortName) || has(eng.family) || has(eng.propellants) {
+                appendUnique(.engine(eng))
             }
         }
-        let matchesPlutoEgg = q.contains("pluto") || q.contains("9th planet") || q.contains("ninth planet") || q.contains("dwarf planet") || q.contains("charon") || q.contains("tombaugh") || q.contains("new horizons")
+        let matchesPlutoEgg = ["pluto", "9th planet", "ninth planet", "dwarf planet", "charon", "tombaugh", "new horizons"].contains { q.localizedCaseInsensitiveContains($0) }
         if matchesPlutoEgg {
             if filter == .all || filter == .worlds {
-                if vm.progress.plutoUnlocked {
-                    appendUnique(.body(SolarSystemCatalog.pluto))
-                } else {
-                    appendUnique(.plutoEasterEgg)
-                }
+                appendUnique(vm.progress.plutoUnlocked ? .body(SolarSystemCatalog.pluto) : .plutoEasterEgg)
             }
             if (filter == .all || filter == .missions), let nh = SpaceMissionCatalog.mission(id: "new-horizons") {
                 appendUnique(.mission(nh))
             }
         }
-        let matchesHalleyEgg = q.contains("halley") || q.contains("comet") || q.contains("1p/halley") || q.contains("2061") || q.contains("1986") || q.contains("giotto") || q.contains("orionids") || q.contains("aquariids")
+        let matchesHalleyEgg = ["halley", "comet", "1p/halley", "2061", "1986", "giotto", "orionids", "aquariids"].contains { q.localizedCaseInsensitiveContains($0) }
         if matchesHalleyEgg {
-            if filter == .all || filter == .worlds {
-                appendUnique(.halleyEasterEgg)
-            }
+            if filter == .all || filter == .worlds { appendUnique(.halleyEasterEgg) }
             if (filter == .all || filter == .missions), let giotto = SpaceMissionCatalog.mission(id: "giotto") {
                 appendUnique(.mission(giotto))
             }
         }
         if filter == .all {
-            if q.contains("hohmann") || q.contains("mars window") || q.contains("launch window") {
-                appendUnique(.marsWindow)
-            }
-            if q.contains("eclipse") || q.contains("solar eclipse") || q.contains("totality") {
-                appendUnique(.solarEvent(.solarEclipse))
-            }
-            if q.contains("eclipse") || q.contains("lunar") || q.contains("blood moon") {
-                appendUnique(.solarEvent(.lunarEclipse))
-            }
-            if q.contains("parade") || q.contains("align") || q.contains("syzygy") || q.contains("line up") || q.contains("eclipse") {
-                appendUnique(.solarEvent(.planetParade))
-            }
-            if q.contains("size") || q.contains("scale") || q.contains("lineup") || q.contains("compare") {
-                appendUnique(.sizeLineup)
-            }
+            if ["hohmann", "mars window", "launch window"].contains(where: { q.localizedCaseInsensitiveContains($0) }) { appendUnique(.marsWindow) }
+            if ["eclipse", "solar eclipse", "totality"].contains(where: { q.localizedCaseInsensitiveContains($0) }) { appendUnique(.solarEvent(.solarEclipse)) }
+            if ["eclipse", "lunar", "blood moon"].contains(where: { q.localizedCaseInsensitiveContains($0) }) { appendUnique(.solarEvent(.lunarEclipse)) }
+            if ["parade", "align", "syzygy", "line up", "eclipse"].contains(where: { q.localizedCaseInsensitiveContains($0) }) { appendUnique(.solarEvent(.planetParade)) }
+            if ["size", "scale", "lineup", "compare"].contains(where: { q.localizedCaseInsensitiveContains($0) }) { appendUnique(.sizeLineup) }
             SolarSystemPhenomenaCatalog.zones.filter {
-                $0.name.lowercased().contains(q) || $0.subtitle.lowercased().contains(q) || (q.contains("goldilocks") && $0.id == "habitable-zone")
+                has($0.name) || has($0.subtitle) || (q.localizedCaseInsensitiveContains("goldilocks") && $0.id == "habitable-zone")
             }.forEach { appendUnique(.solarZone($0)) }
         }
 
         if filter == .all || filter == .worlds {
             SolarSystemCatalog.allBodies.filter { b in
                 if !vm.progress.plutoUnlocked && (b.id == "pluto" || b.id == "charon") { return false }
-                return b.name.lowercased().contains(q)
+                return has(b.name)
             }.forEach { appendUnique(.body($0)) }
         }
         if filter == .all {
             vm.repository.countries.filter {
-                $0.name.lowercased().contains(q) || $0.capital.lowercased().contains(q) || $0.acceptedAliases.contains { $0.lowercased() == q }
+                has($0.name) || has($0.capital) || $0.acceptedAliases.contains { $0.caseInsensitiveCompare(q) == .orderedSame }
             }.prefix(8).forEach { appendUnique(.country($0)) }
         }
         if filter == .all || filter == .wonders {
             let matching = LandmarkCatalog.allLandmarks.filter { lm in
                 if !vm.progress.plutoUnlocked && lm.bodyID == "pluto" { return false }
                 if filter == .wonders, let era = wonderEraFilter, lm.era != era { return false }
-                return lm.name.lowercased().contains(q) || lm.locationName.lowercased().contains(q) || lm.era.rawValue.lowercased().contains(q)
+                return has(lm.name) || has(lm.locationName) || has(lm.era.rawValue)
             }
             (filter == .wonders ? matching : Array(matching.prefix(6))).forEach { appendUnique(.landmark($0)) }
         }
         if filter == .all || filter == .missions {
             visibleMissions.filter { m in
-                m.name.lowercased().contains(q) ||
-                m.shortLabel.lowercased().contains(q) ||
-                m.agency.lowercased().contains(q) ||
-                m.instruments.contains {
-                    $0.name.lowercased().contains(q) ||
-                    $0.category.lowercased().contains(q) ||
-                    $0.role.lowercased().contains(q)
+                has(m.name) || has(m.shortLabel) || has(m.agency) || m.instruments.contains {
+                    has($0.name) || has($0.category) || has($0.role)
                 }
             }.prefix(10).forEach { appendUnique(.mission($0)) }
         }
         if filter == .all {
             vm.repository.constellations.filter {
-                $0.name.lowercased().contains(q) || $0.englishName.lowercased().contains(q)
+                has($0.name) || has($0.englishName)
             }.prefix(5).forEach { appendUnique(.constellation($0)) }
         }
         return filter == .wonders ? items : Array(items.prefix(16))
     }
 
+    private func refreshResults() {
+        cachedResults = computeResults()
+        selectedIndex = 0
+    }
+
     var body: some View {
-        let currentResults = results
-        let upScale = max(1.0, fontScale)
         VStack(spacing: 0) {
             HStack(spacing: 10) {
                 Image(systemName: "magnifyingglass")
@@ -203,7 +181,17 @@ struct SearchSheetView: View {
                     .scaledFont(size: 15)
                     .focused($focused)
                     .onSubmit {
-                        if let first = currentResults.first { activate(first) }
+                        if cachedResults.indices.contains(selectedIndex) {
+                            activate(cachedResults[selectedIndex])
+                        }
+                    }
+                    .onKeyPress(.downArrow) {
+                        if !cachedResults.isEmpty { selectedIndex = min(cachedResults.count - 1, selectedIndex + 1) }
+                        return .handled
+                    }
+                    .onKeyPress(.upArrow) {
+                        if !cachedResults.isEmpty { selectedIndex = max(0, selectedIndex - 1) }
+                        return .handled
                     }
                 Button {
                     vm.showSearch = false
@@ -215,23 +203,16 @@ struct SearchSheetView: View {
                         .background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 5))
                 }
                 .buttonStyle(.plain)
+                .keyboardShortcut(.cancelAction)
+                .accessibilityLabel("Close search")
             }
             .padding(14)
 
             HStack(spacing: 6) {
                 ForEach(SearchFilter.allCases) { f in
-                    let active = filter == f
-                    Button {
+                    AtlasChipButton(title: f.rawValue, isActive: filter == f, horizontalPadding: 10, verticalPadding: 4) {
                         filter = f
-                    } label: {
-                        Text(f.rawValue)
-                            .scaledFont(size: 10.5, weight: active ? .semibold : .medium)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 4)
-                            .background(active ? Color.cyan.opacity(0.24) : Color.white.opacity(0.07), in: Capsule())
-                            .foregroundStyle(active ? .cyan : .white.opacity(0.75))
                     }
-                    .buttonStyle(.plain)
                 }
                 Spacer()
             }
@@ -241,9 +222,22 @@ struct SearchSheetView: View {
             if filter == .wonders {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 5) {
-                        wonderChip(title: "All", era: nil)
+                        AtlasChipButton(title: "All", isActive: wonderEraFilter == nil, fontSize: 10, horizontalPadding: 8, verticalPadding: 3.5) {
+                            wonderEraFilter = nil
+                        }
                         ForEach(WonderEra.allCases, id: \.self) { era in
-                            wonderChip(title: era.shortLabel, era: era)
+                            AtlasChipButton(
+                                title: era.shortLabel,
+                                icon: era.markerIcon,
+                                isActive: wonderEraFilter == era,
+                                tint: era.markerColor,
+                                inactiveFill: .white.opacity(0.06),
+                                fontSize: 10,
+                                horizontalPadding: 8,
+                                verticalPadding: 3.5
+                            ) {
+                                wonderEraFilter = era
+                            }
                         }
                     }
                     .padding(.horizontal, 14)
@@ -253,130 +247,103 @@ struct SearchSheetView: View {
 
             Divider().background(.white.opacity(0.14))
 
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 2) {
-                    ForEach(currentResults) { res in
-                        Button { activate(res) } label: {
-                            resultRow(res)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 8)
-                                .contentShape(Rectangle())
+            ScrollViewReader { proxy in
+                ScrollView {
+                    if cachedResults.isEmpty {
+                        Text("No matches for “\(query)”")
+                            .scaledFont(size: 12.5)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 28)
+                    } else {
+                        LazyVStack(alignment: .leading, spacing: 2) {
+                            ForEach(Array(cachedResults.enumerated()), id: \.element.id) { idx, res in
+                                Button { activate(res) } label: {
+                                    resultRow(res)
+                                        .padding(.horizontal, 12)
+                                        .padding(.vertical, 8)
+                                        .background(idx == selectedIndex ? Color.cyan.opacity(0.16) : Color.clear, in: RoundedRectangle(cornerRadius: 8))
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .id(res.id)
+                            }
                         }
-                        .buttonStyle(.plain)
+                        .padding(.horizontal, 4)
+                        .padding(.vertical, 6)
                     }
                 }
-                .padding(.vertical, 6)
+                .frame(maxHeight: min(440, 340 * upScale))
+                .onChange(of: selectedIndex) { _, idx in
+                    if cachedResults.indices.contains(idx) {
+                        proxy.scrollTo(cachedResults[idx].id, anchor: .center)
+                    }
+                }
             }
-            .frame(maxHeight: min(440, 340 * upScale))
         }
         .frame(width: min(660, 520 * upScale))
         .atlasGlassCard(cornerRadius: 22)
         .foregroundStyle(.white)
-        .onAppear { focused = true }
+        .onAppear {
+            refreshResults()
+            focused = true
+        }
+        .onChange(of: query) { _, _ in refreshResults() }
+        .onChange(of: filter) { _, _ in refreshResults() }
+        .onChange(of: wonderEraFilter) { _, _ in refreshResults() }
     }
 
-    private func wonderChip(title: String, era: WonderEra?) -> some View {
-        let active = wonderEraFilter == era
-        let tint: Color = era?.markerColor ?? .cyan
-        return Button {
-            wonderEraFilter = era
-        } label: {
-            HStack(spacing: 4) {
-                if let era {
-                    Image(systemName: era.markerIcon)
-                        .scaledFont(size: 8.5)
-                }
-                Text(title)
-                    .scaledFont(size: 10, weight: active ? .semibold : .medium)
-            }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3.5)
-            .background(active ? tint.opacity(0.24) : Color.white.opacity(0.06), in: Capsule())
-            .foregroundStyle(active ? tint : .white.opacity(0.75))
+    private func row(_ title: String, badge: String, badgeColor: Color = .secondary, badgeMono: Bool = false, @ViewBuilder icon: () -> some View) -> some View {
+        HStack(spacing: 10) {
+            icon()
+            Text(title).fontWeight(.semibold)
+            Spacer()
+            Text(badge)
+                .scaledFont(size: badgeMono || badge == badge.uppercased() ? 9 : 10, weight: badgeMono || badge == badge.uppercased() ? .bold : .regular, design: badgeMono ? .monospaced : nil)
+                .foregroundStyle(badgeColor)
         }
-        .buttonStyle(.plain)
+        .scaledFont(size: 13)
     }
 
     @ViewBuilder
     private func resultRow(_ res: SearchResult) -> some View {
-        HStack(spacing: 10) {
-            switch res {
-            case .body(let b):
-                Circle()
-                    .fill(Color(rgb: b.accentTint))
-                    .frame(width: 10, height: 10)
-                Text(b.name).fontWeight(.semibold)
-                Spacer()
-                Text(b.kind.rawValue.uppercased()).scaledFont(size: 9, weight: .bold).foregroundStyle(.secondary)
-            case .country(let c):
+        switch res {
+        case .body(let b):
+            row(b.name, badge: b.kind.rawValue.uppercased()) { Circle().fill(Color(rgb: b.accentTint)).frame(width: 10, height: 10) }
+        case .country(let c):
+            HStack(spacing: 10) {
                 Text(c.flagEmoji)
                 Text(c.name).fontWeight(.semibold)
                 Text(c.capital).scaledFont(size: 11).foregroundStyle(.secondary)
                 Spacer()
                 Text(c.region).scaledFont(size: 10).foregroundStyle(.secondary)
-            case .landmark(let l):
-                Image(systemName: l.era.markerIcon).foregroundStyle(l.era.markerColor)
-                Text(l.name).fontWeight(.semibold)
-                Spacer()
-                Text(l.era.rawValue).scaledFont(size: 10).foregroundStyle(.secondary)
-            case .mission(let m):
-                Image(systemName: "antenna.radiowaves.left.and.right").foregroundStyle(.cyan)
-                Text(m.name).fontWeight(.semibold)
-                Spacer()
-                Text(m.agency).scaledFont(size: 10).foregroundStyle(.secondary)
-            case .constellation(let k):
-                Image(systemName: "star.fill").foregroundStyle(.indigo)
-                Text(k.name).fontWeight(.semibold)
-                Spacer()
-                Text("CONSTELLATION").scaledFont(size: 9, weight: .bold).foregroundStyle(.secondary)
-            case .solarZone(let z):
-                Circle().fill(Color(rgb: z.accentColor)).frame(width: 9, height: 9)
-                Text(z.name).fontWeight(.semibold)
-                Spacer()
-                Text("ORRERY ZONE").scaledFont(size: 9, weight: .bold).foregroundStyle(Color(rgb: z.accentColor))
-            case .marsWindow:
-                Image(systemName: "arrow.triangle.swap").foregroundStyle(.green)
-                Text("Earth → Mars Hohmann Window").fontWeight(.semibold)
-                Spacer()
-                Text("SIMULATOR").scaledFont(size: 9, weight: .bold).foregroundStyle(.green)
-            case .solarEvent(let preset):
-                Image(systemName: preset.icon).foregroundStyle(.yellow)
-                Text(preset.title).fontWeight(.semibold)
-                Spacer()
-                Text(preset.badgeLabel).scaledFont(size: 9, weight: .bold).foregroundStyle(.yellow)
-            case .sizeLineup:
-                Image(systemName: "circle.grid.2x2.fill").foregroundStyle(.cyan)
-                Text("True 1:1 Size Comparison Lineup").fontWeight(.semibold)
-                Spacer()
-                Text("SCALE").scaledFont(size: 9, weight: .bold).foregroundStyle(.cyan)
-            case .plutoEasterEgg:
-                Image(systemName: "sparkles").foregroundStyle(.orange)
-                Text("Pluto & Charon").fontWeight(.semibold)
-                Spacer()
-                Text(vm.progress.plutoUnlocked ? "DWARF PLANET" : "DISCOVER").scaledFont(size: 9, weight: .bold, design: .monospaced).foregroundStyle(.orange)
-            case .halleyEasterEgg:
-                Image(systemName: "sparkle").foregroundStyle(.cyan)
-                Text("Halley's Comet (1P/Halley)").fontWeight(.semibold)
-                Spacer()
-                Text(vm.progress.halleyUnlocked ? "COMET" : "DISCOVER").scaledFont(size: 9, weight: .bold, design: .monospaced).foregroundStyle(.cyan)
-            case .spaceX(let sx):
-                Image(systemName: "arrow.up.forward.circle.fill").foregroundStyle(.white)
-                Text(sx.title).fontWeight(.semibold)
-                Spacer()
-                Text("SPACEX PROFILE").scaledFont(size: 9, weight: .bold, design: .monospaced).foregroundStyle(.orange)
-            case .rocket(let r):
-                Image(systemName: "paperplane.circle.fill").foregroundStyle(.white)
-                Text(r.name).fontWeight(.semibold)
-                Spacer()
-                Text("ROCKET FLEET").scaledFont(size: 9, weight: .bold, design: .monospaced).foregroundStyle(.cyan)
-            case .engine(let e):
-                Image(systemName: "flame.circle.fill").foregroundStyle(.orange)
-                Text(e.name).fontWeight(.semibold)
-                Spacer()
-                Text("SPACEX ENGINE").scaledFont(size: 9, weight: .bold, design: .monospaced).foregroundStyle(.orange)
             }
+            .scaledFont(size: 13)
+        case .landmark(let l):
+            row(l.name, badge: l.era.rawValue) { Image(systemName: l.era.markerIcon).foregroundStyle(l.era.markerColor) }
+        case .mission(let m):
+            row(m.name, badge: m.agency) { Image(systemName: "antenna.radiowaves.left.and.right").foregroundStyle(.cyan) }
+        case .constellation(let k):
+            row(k.name, badge: "CONSTELLATION") { Image(systemName: "star.fill").foregroundStyle(.indigo) }
+        case .solarZone(let z):
+            row(z.name, badge: "ORRERY ZONE", badgeColor: Color(rgb: z.accentColor)) { Circle().fill(Color(rgb: z.accentColor)).frame(width: 9, height: 9) }
+        case .marsWindow:
+            row("Earth → Mars Hohmann Window", badge: "SIMULATOR", badgeColor: .green) { Image(systemName: "arrow.triangle.swap").foregroundStyle(.green) }
+        case .solarEvent(let preset):
+            row(preset.title, badge: preset.badgeLabel, badgeColor: .yellow) { Image(systemName: preset.icon).foregroundStyle(.yellow) }
+        case .sizeLineup:
+            row("True 1:1 Size Comparison Lineup", badge: "SCALE", badgeColor: .cyan) { Image(systemName: "circle.grid.2x2.fill").foregroundStyle(.cyan) }
+        case .plutoEasterEgg:
+            row("Pluto & Charon", badge: "DISCOVER", badgeColor: .orange, badgeMono: true) { Image(systemName: "sparkles").foregroundStyle(.orange) }
+        case .halleyEasterEgg:
+            row("Halley's Comet (1P/Halley)", badge: vm.progress.halleyUnlocked ? "COMET" : "DISCOVER", badgeColor: .cyan, badgeMono: true) { Image(systemName: "sparkle").foregroundStyle(.cyan) }
+        case .spaceX(let sx):
+            row(sx.title, badge: "SPACEX PROFILE", badgeColor: .orange, badgeMono: true) { Image(systemName: "arrow.up.forward.circle.fill").foregroundStyle(.white) }
+        case .rocket(let r):
+            row(r.name, badge: "ROCKET FLEET", badgeColor: .cyan, badgeMono: true) { Image(systemName: "paperplane.circle.fill").foregroundStyle(.white) }
+        case .engine(let e):
+            row(e.name, badge: "SPACEX ENGINE", badgeColor: .orange, badgeMono: true) { Image(systemName: "flame.circle.fill").foregroundStyle(.orange) }
         }
-        .scaledFont(size: 13)
     }
 
     private func activate(_ res: SearchResult) {
