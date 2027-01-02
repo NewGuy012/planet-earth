@@ -54,6 +54,8 @@ struct QuizEngineTests {
             Issue.record("Expected wonder target")
             return
         }
+        let clues = try #require(quiz.currentTarget?.progressiveClues)
+        #expect(clues.count == 5 && clues[2] == w.highlightFact && !clues[2].isEmpty)
         let wrong = quiz.submitGlobeClick(country: nil, wonder: nil)
         if case .retry = wrong {} else { Issue.record("Expected retry feedback") }
         let ok = quiz.submitGlobeClick(country: nil, wonder: w)

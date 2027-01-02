@@ -46,6 +46,11 @@ struct RepositoryAndStoreTests {
             #expect(!lm.imageCredit.isEmpty && !lm.imageLicense.isEmpty)
             let srcURL = try #require(URL(string: lm.imageSourceURL))
             #expect(srcURL.scheme == "https")
+            #expect(!lm.signatureRecord.isEmpty, "Missing signatureRecord for \(lm.id)")
+            #expect((3...4).contains(lm.funFacts.count), "Expected 3-4 funFacts for \(lm.id)")
+            #expect(lm.funFacts.allSatisfy { !$0.isEmpty }, "Empty funFact for \(lm.id)")
+            #expect(Set(lm.funFacts).count == lm.funFacts.count, "Duplicate funFacts for \(lm.id)")
+            #expect(lm.highlightFact == lm.funFacts.first, "highlightFact mismatch for \(lm.id)")
         }
 
         // Solar System (Sun + 8 planets + Pluto dwarf planet + 15 moons incl. Charon)
@@ -58,7 +63,11 @@ struct RepositoryAndStoreTests {
         #expect(SolarSystemCatalog.allBodies.allSatisfy {
             !$0.surfaceExperience.survivalTime.isEmpty &&
             !$0.surfaceExperience.feelTag.isEmpty &&
-            !$0.surfaceExperience.summary.isEmpty
+            !$0.surfaceExperience.summary.isEmpty &&
+            !$0.signatureRecord.isEmpty &&
+            (3...4).contains($0.funFacts.count) &&
+            $0.funFacts.allSatisfy { !$0.isEmpty } &&
+            Set($0.funFacts).count == $0.funFacts.count
         })
 
         // Every one of the 25 bodies must expose contiguous interior shells from 0.0 to 1.0
