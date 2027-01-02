@@ -125,6 +125,12 @@ static float lerpRobinsonPDFE(float absLatDeg) {
     return mix(ROBINSON_PDFE[i0], ROBINSON_PDFE[i0 + 1], t);
 }
 
+static float3 rotateYVec(float3 v, float rad) {
+    float c = cos(rad);
+    float s = sin(rad);
+    return float3(v.x * c + v.z * s, v.y, -v.x * s + v.z * c);
+}
+
 static float3 latLonToSphere(float latDeg, float lonDeg) {
     float lat = latDeg * DEG_TO_RAD;
     float lon = lonDeg * DEG_TO_RAD;
@@ -176,10 +182,14 @@ static float3 projectSingle(float latDeg, float lonDeg, int projID, float2 azOri
     float cosC = clamp(sin(phi0) * sin(phi) + cos(phi0) * cos(phi) * cos(dLam), -1.0, 1.0);
     float c = acos(cosC);
     if (c < 1e-4) return float3(0.0, 0.0, zLift);
-    float k = (c / sin(c)) / PI;
-    float x = k * cos(phi) * sin(dLam) * 1.28;
-    float y = k * (cos(phi0) * sin(phi) - sin(phi0) * cos(phi) * cos(dLam)) * 1.28;
-    return float3(x, y, zLift);
+    float tx = cos(phi) * sin(dLam);
+    float ty = cos(phi0) * sin(phi) - sin(phi0) * cos(phi) * cos(dLam);
+    float len = length(float2(tx, ty));
+    if (len < 1e-5) {
+        return float3(0.0, c > PI * 0.5 ? -1.28 : 0.0, zLift);
+    }
+    float r = (c / PI) * 1.28;
+    return float3(tx / len * r, ty / len * r, zLift);
 }
 
 static float3 projectMorphed(float latDeg, float lonDeg, constant GlobeUniforms& u, float radius) {
@@ -295,6 +305,30 @@ static float4 timeZoneTintPremul(uint tzByte, int hoveredTZByte) {
 
 vertex BodyVertexOut bodyVertex(BodyVertexIn in [[stage_in]], constant GlobeUniforms& u [[buffer(1)]]) {
     BodyVertexOut out;
+    if (u.shaderStyle.w == 3) {
+        // Polar Azimuthal Equidistant mesh: latLon.x = rho [0..1], uv = (sin(az), cos(az)), cut at exact antipode
+        float rho = in.latLon.x;
+        float sa = in.uv.x;
+        float ca = in.uv.y;
+        float phi0 = u.azimuthalOrigin.x * DEG_TO_RAD;
+        float lam0 = u.azimuthalOrigin.y * DEG_TO_RAD;
+        float cp0 = cos(phi0), sp0 = sin(phi0);
+        float cl0 = cos(lam0), sl0 = sin(lam0);
+        float3 O = float3(cp0 * sl0, sp0, cp0 * cl0);
+        float3 E = float3(cl0, 0.0, -sl0);
+        float3 N = float3(-sp0 * sl0, cp0, -sp0 * cl0);
+        float c = rho * PI;
+        float3 localDir = cos(c) * O + sin(c) * (sa * E + ca * N);
+        float3 sphereDir = rotateYVec(localDir, u.modelOffset.w * DEG_TO_RAD * (1.0 - u.projectionParams.w));
+        float3 azPos = float3(rho * sa * 1.28, rho * ca * 1.28, 0.0);
+        float3 pos = mix(sphereDir, azPos, u.projectionParams.w);
+        out.position = u.viewProj * float4(pos, 1.0);
+        out.worldPos = pos;
+        out.sphereNormal = sphereDir;
+        out.localDir = localDir;
+        out.uv = float2(0.0);
+        return out;
+    }
     float spinAmt = (u.shaderStyle.w == 1) ? u.modelOffset.w : u.modelOffset.w * (1.0 - u.projectionParams.w);
     float3 sphereDir = latLonToSphere(in.latLon.x, in.latLon.y + spinAmt);
     float3 pos = projectMorphed(in.latLon.x, in.latLon.y, u, 1.0);
@@ -317,7 +351,7 @@ fragment float4 bodyFragment(
     texture2d<float> weatherPrecipTex [[texture(5)]],
     texture2d<float> weatherGridTex [[texture(6)]]
 ) {
-    constexpr sampler linearWrap(coord::normalized, address::repeat, filter::linear, mip_filter::linear, max_anisotropy(8));
+    constexpr sampler linearWrap(coord::normalized, s_address::repeat, t_address::clamp_to_edge, filter::linear, mip_filter::linear, max_anisotropy(8));
     constexpr sampler linearClamp(coord::normalized, address::clamp_to_edge, filter::linear, mip_filter::linear);
     constexpr sampler maskWrapXClampY(coord::normalized, s_address::repeat, t_address::clamp_to_edge, filter::nearest);
     bool countryMapOn = (u.shaderStyle.z == 1 && u.shaderStyle.x == 0 && u.shadowStyle.w > 0.5);
@@ -328,6 +362,21 @@ fragment float4 bodyFragment(
     float3 L = normalize(u.solarDir.xyz);
     float flatFade = u.projectionParams.w;
     int style = u.shaderStyle.x;
+
+    // Compute per-fragment UV and wrapped mipmap derivatives in uniform control flow for seamless ±180° sampling
+    float2 uv = in.uv;
+    if (u.shaderStyle.w == 3) {
+        float3 d = normalize(in.localDir);
+        float latRad = asin(clamp(d.y, -1.0, 1.0));
+        float lonRad = (d.x * d.x + d.z * d.z > 1e-10) ? atan2(d.x, d.z) : 0.0;
+        uv = float2(lonRad / (2.0 * PI) + 0.5, 0.5 - latRad / PI);
+    }
+    float2 duvdx = dfdx(uv);
+    float2 duvdy = dfdy(uv);
+    if (u.shaderStyle.w == 3) {
+        duvdx.x = fract(duvdx.x + 0.5) - 0.5;
+        duvdy.x = fract(duvdy.x + 0.5) - 0.5;
+    }
 
     // Animated octant cutaway discard on primary 3D body
     if (u.cutawayParams.x > 0.005 && flatFade < 0.05 && u.shaderStyle.w == 0) {
@@ -355,7 +404,7 @@ fragment float4 bodyFragment(
     float3 albedo;
     if (countryMapOn) {
         float2 texSize = float2(countryMaskTex.get_width(), countryMaskTex.get_height());
-        float2 p = in.uv * texSize - 0.5;
+        float2 p = uv * texSize - 0.5;
         float2 i = floor(p);
         float2 f = p - i;
         uint id00 = uint(round(countryMaskTex.sample(maskWrapXClampY, (i + float2(0.5, 0.5)) / texSize).r * 255.0));
@@ -380,7 +429,7 @@ fragment float4 bodyFragment(
             albedo = acc;
         }
     } else if (style == 0) {
-        albedo = dayTex.sample(linearWrap, in.uv).rgb;
+        albedo = dayTex.sample(linearWrap, uv, gradient2d(duvdx, duvdy)).rgb;
     } else if (style == 2) { // Io
         float n1 = fbm(in.localDir * 6.5);
         float n2 = fbm(in.localDir * 14.0 + 3.0);
@@ -442,9 +491,9 @@ fragment float4 bodyFragment(
     float terrainBlend = u.azimuthalOrigin.z;
     float reliefShade = 1.0;
     if (!countryMapOn && terrainBlend > 0.01 && u.overlayFlags.w > 0.5) {
-        float3 terrCol = terrainTex.sample(linearWrap, in.uv).rgb;
-        float tx = terrainTex.sample(linearWrap, in.uv + float2(0.0008, 0.0)).g;
-        float ty = terrainTex.sample(linearWrap, in.uv + float2(0.0, 0.0014)).g;
+        float3 terrCol = terrainTex.sample(linearWrap, uv, gradient2d(duvdx, duvdy)).rgb;
+        float tx = terrainTex.sample(linearWrap, uv + float2(0.0008, 0.0), gradient2d(duvdx, duvdy)).g;
+        float ty = terrainTex.sample(linearWrap, uv + float2(0.0, 0.0014), gradient2d(duvdx, duvdy)).g;
         float t0 = terrCol.g;
         float bump = ((t0 - tx) + (t0 - ty)) * 4.2;
         reliefShade = clamp(1.0 + bump * terrainBlend, 0.72, 1.32);
@@ -468,7 +517,7 @@ fragment float4 bodyFragment(
     // Earth night city lights (VIIRS Black Marble)
     if (!countryMapOn && u.overlayFlags.z > 0.5 && dayNightOn > 0.5) {
         float nightMask = smoothstep(0.14, -0.22, ndl);
-        float3 cityLights = nightTex.sample(linearWrap, in.uv).rgb;
+        float3 cityLights = nightTex.sample(linearWrap, uv, gradient2d(duvdx, duvdy)).rgb;
         lit += cityLights * float3(1.08, 0.90, 0.68) * nightMask * 1.15;
     }
 
@@ -481,7 +530,7 @@ fragment float4 bodyFragment(
             float spec = pow(max(dot(N, H), 0.0), 42.0) * lightFactor * (1.0 - flatFade);
             if (spec > 0.001) {
                 float2 mSize = float2(countryMaskTex.get_width(), countryMaskTex.get_height());
-                float2 mp = in.uv * mSize - 0.5;
+                float2 mp = uv * mSize - 0.5;
                 float2 mi = floor(mp);
                 float2 mf = mp - mi;
                 float o00 = countryMaskTex.sample(maskWrapXClampY, (mi + float2(0.5, 0.5)) / mSize).r < 0.001 ? 1.0 : 0.0;
@@ -511,7 +560,7 @@ fragment float4 bodyFragment(
                 float3 bloodCol = albedo * float3(1.22, 0.25, 0.07) * 0.58;
                 lit = mix(lit, bloodCol, core * u.shadowStyle.z * sunFacing);
             } else if (!countryMapOn && u.overlayFlags.z > 0.5 && dayNightOn > 0.5) {
-                float3 cityLights = nightTex.sample(linearWrap, in.uv).rgb;
+                float3 cityLights = nightTex.sample(linearWrap, uv, gradient2d(duvdx, duvdy)).rgb;
                 lit += cityLights * float3(1.08, 0.90, 0.68) * core * sunFacing * 0.65;
             }
         }
@@ -520,7 +569,7 @@ fragment float4 bodyFragment(
     // Earth Weather Overlay (Open-Meteo temp/cloud grid + NASA IMERG precipitation PNG)
     float weatherBlend = u.azimuthalOrigin.w;
     if (weatherBlend > 0.01 && u.shaderStyle.z == 1) {
-        float4 gridSample = weatherGridTex.sample(linearClamp, in.uv);
+        float4 gridSample = weatherGridTex.sample(linearClamp, uv);
         float tempNorm = gridSample.r;
         float cloudNorm = gridSample.g;
         float3 coldCol = float3(0.20, 0.55, 1.0);
@@ -536,14 +585,14 @@ fragment float4 bodyFragment(
         float cloudAlpha = smoothstep(0.22, 0.90, cloudNorm * 0.85 + wisp * 0.35) * weatherBlend * 0.45;
         lit = mix(lit, float3(0.95, 0.97, 1.0) * mix(0.35, 1.0, lightFactor), cloudAlpha);
         // NASA IMERG precipitation rate bands
-        float4 precip = weatherPrecipTex.sample(linearWrap, in.uv);
+        float4 precip = weatherPrecipTex.sample(linearWrap, uv, gradient2d(duvdx, duvdy));
         lit = mix(lit, precip.rgb * 1.15, precip.a * weatherBlend * 0.82);
     }
 
     // Political Time Zones Overlay (Earth — smooth 4×4 Gaussian mask blending across zone boundaries)
     if (u.overlayFlags.x > 0.5 && u.shaderStyle.z == 1) {
         float2 tzSize = float2(tzMaskTex.get_width(), tzMaskTex.get_height());
-        float2 tp = in.uv * tzSize - 0.5;
+        float2 tp = uv * tzSize - 0.5;
         float2 ti = floor(tp);
         float2 tf = tp - ti;
         uint b00 = uint(round(tzMaskTex.sample(maskWrapXClampY, (ti + float2(0.5, 0.5)) / tzSize).r * 255.0));
@@ -574,7 +623,7 @@ fragment float4 bodyFragment(
     // Country Selection / Hover / Quiz Highlighting (smooth anti-aliased mask contour)
     if (u.shaderStyle.z == 1 && (u.highlightIDs.x | u.highlightIDs.y | u.highlightIDs.z | u.highlightIDs.w) != 0) {
         float2 texSize = float2(countryMaskTex.get_width(), countryMaskTex.get_height());
-        float2 p = in.uv * texSize - 0.5;
+        float2 p = uv * texSize - 0.5;
         float2 i = floor(p);
         float2 f = p - i;
         uint id00 = uint(round(countryMaskTex.sample(maskWrapXClampY, (i + float2(0.5, 0.5)) / texSize).r * 255.0));
@@ -825,9 +874,21 @@ vertex LineOut projectedLineVertex(
 ) {
     float2 ll0 = latLons[iid * 2];
     float2 ll1 = latLons[iid * 2 + 1];
+    int fromP = int(u.projectionParams.x + 0.5);
+    int toP = int(u.projectionParams.y + 0.5);
+    if ((fromP >= 1 && fromP <= 4) || (toP >= 1 && toP <= 4)) {
+        if (abs(ll1.y - ll0.y) > 180.0) {
+            return degenerateLineOut();
+        }
+    }
     float r = 1.0 + lp.colorAndAlt.w;
     float3 pos0 = projectMorphed(ll0.x, ll0.y, u, r);
     float3 pos1 = projectMorphed(ll1.x, ll1.y, u, r);
+    if ((fromP == 5 || toP == 5) && u.projectionParams.w > 0.05) {
+        if (length(pos1.xy - pos0.xy) > 0.35) {
+            return degenerateLineOut();
+        }
+    }
 
     // Early far-hemisphere reject in pure 3D globe mode (halves GPU work for 92k borders & 60k timezones).
     if (u.projectionParams.w < 0.05 && u.cutawayParams.x < 0.005) {
@@ -916,12 +977,6 @@ struct CutawayOut {
     float3 worldPos;
     float3 worldNormal;
 };
-
-static float3 rotateYVec(float3 v, float rad) {
-    float c = cos(rad);
-    float s = sin(rad);
-    return float3(v.x * c + v.z * s, v.y, -v.x * s + v.z * c);
-}
 
 vertex CutawayOut cutawayFaceVertex(CutawayIn in [[stage_in]], constant GlobeUniforms& u [[buffer(1)]]) {
     CutawayOut out;

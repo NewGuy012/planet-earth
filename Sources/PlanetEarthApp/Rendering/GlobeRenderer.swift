@@ -102,6 +102,9 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
     private let bodyVertexBuffer: MTLBuffer
     private let bodyIndexBuffer: MTLBuffer
     private let bodyIndexCount: Int
+    private let azimuthalVertexBuffer: MTLBuffer
+    private let azimuthalIndexBuffer: MTLBuffer
+    private let azimuthalIndexCount: Int
     private let ringVertexBuffer: MTLBuffer
     private let ringIndexBuffer: MTLBuffer
     private let ringIndexCount: Int
@@ -446,11 +449,15 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
         dsAlways.isDepthWriteEnabled = false
         self.depthAlwaysState = dev.makeDepthStencilState(descriptor: dsAlways)!
 
-        // Build morphable 192×96 lat/lon grid mesh
+        // Build morphable 192×96 lat/lon grid mesh & 64×128 polar Azimuthal mesh
         let (bVB, bIB, bCount) = Self.makeBodyGrid(device: dev, lonSegs: 192, latSegs: 96)
         self.bodyVertexBuffer = bVB
         self.bodyIndexBuffer = bIB
         self.bodyIndexCount = bCount
+        let (azVB, azIB, azCount) = Self.makeAzimuthalGrid(device: dev, radialSegs: 64, azSegs: 128)
+        self.azimuthalVertexBuffer = azVB
+        self.azimuthalIndexBuffer = azIB
+        self.azimuthalIndexCount = azCount
 
         // Build planetary ring annulus
         let (rVB, rIB, rCount) = Self.makeRingMesh(device: dev, segs: 256)
@@ -1164,9 +1171,15 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
             }
         }
 
-        // Smooth morph animation
+        // Smooth morph animation (two-stage sphere bridge between ±180°-cut flat maps and antipode-cut Azimuthal)
+        let useAzimuthalBridge = !isSolarSystemView
+            && fromProjection != projection
+            && fromProjection != .globe3D
+            && projection != .globe3D
+            && (fromProjection == .azimuthalEquidistant || projection == .azimuthalEquidistant)
+        let morphDuration: Float = useAzimuthalBridge ? 0.62 : 0.45
         if morphT < 1.0 {
-            morphT = min(1.0, morphT + dt / 0.45)
+            morphT = min(1.0, morphT + dt / morphDuration)
         }
         let easedMorph = morphT * morphT * (3.0 - 2.0 * morphT)
 
@@ -1207,11 +1220,49 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
             near: isSolarSystemView ? (distance < 5.0 ? 0.12 : 0.25) : 0.1,
             far: isSolarSystemView ? 160.0 : 100.0
         )
-        let flatFade: Float = isSolarSystemView ? 0.0 : {
+        let effFrom: MapProjection
+        let effTo: MapProjection
+        let effT: Float
+        let surfaceFlatFade: Float
+        let cameraFlatFade: Float
+        let usePolarMesh: Bool
+        if isSolarSystemView {
+            effFrom = fromProjection
+            effTo = projection
+            effT = easedMorph
+            surfaceFlatFade = 0.0
+            cameraFlatFade = 0.0
+            usePolarMesh = false
+        } else if useAzimuthalBridge && morphT < 1.0 {
+            if morphT < 0.5 {
+                let s = morphT * 2.0
+                let e = s * s * (3.0 - 2.0 * s)
+                effFrom = fromProjection
+                effTo = .globe3D
+                effT = e
+                surfaceFlatFade = 1.0 - e
+                usePolarMesh = (fromProjection == .azimuthalEquidistant)
+            } else {
+                let s = (morphT - 0.5) * 2.0
+                let e = s * s * (3.0 - 2.0 * s)
+                effFrom = .globe3D
+                effTo = projection
+                effT = e
+                surfaceFlatFade = e
+                usePolarMesh = (projection == .azimuthalEquidistant)
+            }
+            cameraFlatFade = 1.0
+        } else {
+            effFrom = fromProjection
+            effTo = projection
+            effT = easedMorph
             let fromFlat: Float = (fromProjection == .globe3D) ? 0.0 : 1.0
             let toFlat: Float = (projection == .globe3D) ? 0.0 : 1.0
-            return fromFlat + (toFlat - fromFlat) * easedMorph
-        }()
+            surfaceFlatFade = fromFlat + (toFlat - fromFlat) * easedMorph
+            cameraFlatFade = surfaceFlatFade
+            usePolarMesh = (projection == .azimuthalEquidistant)
+                || (fromProjection == .azimuthalEquidistant && morphT < 1.0)
+        }
 
         let orbitOrigin = isSolarSystemView ? cameraTarget : SIMD3<Float>.zero
         let globeEye = orbitOrigin + SIMD3<Float>(
@@ -1220,8 +1271,8 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
             distance * cos(pitch) * cos(yaw)
         )
         let flatEye = SIMD3<Float>(panX, panY, max(1.3, distance * 1.05))
-        let eye = simd_mix(globeEye, flatEye, SIMD3(repeating: flatFade))
-        let target = simd_mix(orbitOrigin, SIMD3<Float>(panX, panY, 0), SIMD3(repeating: flatFade))
+        let eye = simd_mix(globeEye, flatEye, SIMD3(repeating: cameraFlatFade))
+        let target = simd_mix(orbitOrigin, SIMD3<Float>(panX, panY, 0), SIMD3(repeating: cameraFlatFade))
         let viewM = SphereMath.lookAt(eye: eye, target: target)
         let viewProj = projM * viewM
         lastViewProj = viewProj
@@ -1241,7 +1292,7 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
         u.solarDir = SIMD4(solarDir.x, solarDir.y, solarDir.z, dayNightEnabled ? 1.0 : 0.0)
         u.atmosphereColor = SIMD4(activeBody.atmosphereColor.x, activeBody.atmosphereColor.y, activeBody.atmosphereColor.z, activeBody.atmosphereIntensity)
         u.ringParams = SIMD4(activeBody.ringInnerRadius, activeBody.ringOuterRadius, activeBody.hasRings ? 1.0 : 0.0, Float(activeBody.axialTiltDeg * SphereMath.degToRad))
-        u.projectionParams = SIMD4(Float(fromProjection.shaderIndex), Float(projection.shaderIndex), easedMorph, flatFade)
+        u.projectionParams = SIMD4(Float(effFrom.shaderIndex), Float(effTo.shaderIndex), effT, surfaceFlatFade)
         u.azimuthalOrigin = SIMD4(
             Float(azimuthalOrigin.lat), Float(azimuthalOrigin.lon),
             overlays.terrain && activeBody.capabilities.contains(.terrain) ? 1.0 : 0.0,
@@ -1263,7 +1314,7 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
             u.shadowStyle = SIMD4(0, 0, 0, countryMapOn ? 1.0 : 0.0)
         }
         u.accentTint = SIMD4(activeBody.accentTint.x, activeBody.accentTint.y, activeBody.accentTint.z, 1.0)
-        u.modelOffset = SIMD4(0, 0, 0, bodySpinDeg)
+        u.modelOffset = SIMD4(0, 0, 0, (useAzimuthalBridge && morphT < 1.0) ? 0.0 : bodySpinDeg)
         let bodyLayers = activeBody.interiorLayers
         let innerCoreR = bodyLayers.first?.outerRadiusFraction ?? 0.25
         u.cutawayParams = SIMD4(easedCutaway, Float(highlightedInteriorLayerIndex), Float(bodyLayers.count), innerCoreR)
@@ -1272,7 +1323,7 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
         rebuildDynamicBuffers()
 
         // 1. Starfield & Constellations (3D Space view only)
-        if flatFade < 0.9 {
+        if cameraFlatFade < 0.9 {
             enc.setDepthStencilState(depthAlwaysState)
             enc.setRenderPipelineState(starPipeline)
             enc.setVertexBuffer(starBuffer, offset: 0, index: 0)
@@ -1299,11 +1350,17 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
             let nightTex = activeBody.nightTextureName.flatMap { textureCache[$0] } ?? whiteFallbackTex
             let terrainTex = activeBody.terrainTextureName.flatMap { textureCache[$0] } ?? dayTex
 
+            var bodyU = u
+            bodyU.shaderStyle.w = usePolarMesh ? 3 : 0
             enc.setDepthStencilState(depthWriteState)
             enc.setRenderPipelineState(bodyPipeline)
-            enc.setVertexBuffer(bodyVertexBuffer, offset: 0, index: 0)
-            enc.setVertexBytes(&u, length: MemoryLayout<GlobeUniforms>.stride, index: 1)
-            enc.setFragmentBytes(&u, length: MemoryLayout<GlobeUniforms>.stride, index: 1)
+            if easedCutaway <= 0.005 {
+                enc.setFrontFacing(.counterClockwise)
+                enc.setCullMode(.back)
+            }
+            enc.setVertexBuffer(usePolarMesh ? azimuthalVertexBuffer : bodyVertexBuffer, offset: 0, index: 0)
+            enc.setVertexBytes(&bodyU, length: MemoryLayout<GlobeUniforms>.stride, index: 1)
+            enc.setFragmentBytes(&bodyU, length: MemoryLayout<GlobeUniforms>.stride, index: 1)
             enc.setFragmentTexture(dayTex, index: 0)
             enc.setFragmentTexture(nightTex, index: 1)
             enc.setFragmentTexture(terrainTex, index: 2)
@@ -1311,10 +1368,19 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
             enc.setFragmentTexture(timezoneMaskTex, index: 4)
             enc.setFragmentTexture(weatherPrecipTex, index: 5)
             enc.setFragmentTexture(weatherGridTex, index: 6)
-            enc.drawIndexedPrimitives(type: .triangle, indexCount: bodyIndexCount, indexType: .uint32, indexBuffer: bodyIndexBuffer, indexBufferOffset: 0)
+            enc.drawIndexedPrimitives(
+                type: .triangle,
+                indexCount: usePolarMesh ? azimuthalIndexCount : bodyIndexCount,
+                indexType: .uint32,
+                indexBuffer: usePolarMesh ? azimuthalIndexBuffer : bodyIndexBuffer,
+                indexBufferOffset: 0
+            )
+            if easedCutaway <= 0.005 {
+                enc.setCullMode(.none)
+            }
 
             // 2b. Animated 3D Planetary Interior Cutaway Faces & Protruding Inner Core
-            if easedCutaway > 0.005 && flatFade < 0.05 {
+            if easedCutaway > 0.005 && cameraFlatFade < 0.05 {
                 var iu = buildInteriorUniforms(for: bodyLayers, isStar: activeBody.isStar, highlightedIndex: highlightedInteriorLayerIndex)
                 enc.setRenderPipelineState(cutawayFacePipeline)
                 enc.setVertexBuffer(cutawayFaceBuffer, offset: 0, index: 0)
@@ -1349,7 +1415,7 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
             }
 
             // 3. Orbiting Moons / Natural Satellites (also shown during Earth Solar/Lunar Eclipse modes)
-            if (overlays.moons || earthEclipseOn) && flatFade < 0.7 && activeBody.capabilities.contains(.moons) {
+            if (overlays.moons || earthEclipseOn) && cameraFlatFade < 0.7 && activeBody.capabilities.contains(.moons) {
                 let moons = SolarSystemCatalog.moons(of: activeBody.id)
                 for moon in moons {
                     let pos = activeMoonPosition(moon, timeSec: elapsed, solarDir: solarDir)
@@ -1376,7 +1442,7 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
 
             // 3b. Parent Planet visible in the sky of a tidally locked moon (e.g. Earth from the Moon)
             let parentCtx: (body: PlanetaryBody, pos: SIMD3<Float>, layout: SphereMath.ParentWorldLayout)? = {
-                guard overlays.parentBody && flatFade < 0.7, let parent = activeParentBody else { return nil }
+                guard overlays.parentBody && cameraFlatFade < 0.7, let parent = activeParentBody else { return nil }
                 let layout = SphereMath.parentWorldLayout(for: activeBody, parent: parent)
                 let pos = SphereMath.parentWorldPosition(distance: layout.distance, bodySpinRad: bodySpinRad)
                 return (parent, pos, layout)
@@ -1454,7 +1520,7 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
             }
 
             // 5. 3D Orbits (Moon Ellipses, SpaceX Elevated Launch Arcs, Earth Eclipse Shadow Cones)
-            if flatFade < 0.85 {
+            if cameraFlatFade < 0.85 {
                 enc.setRenderPipelineState(worldLinePipeline)
                 enc.setVertexBytes(&u, length: MemoryLayout<GlobeUniforms>.stride, index: 1)
                 if !earthEclipseOn, let oBuf = orbitRingsBuffer, orbitRingsVertexCount > 1 {
@@ -1488,8 +1554,8 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
             }
 
             // 6. Planetary Rings (active body or parent ringed planet visible from a moon)
-            let drawActiveRings = activeBody.hasRings && flatFade < 0.9
-            let drawParentRings = (parentCtx?.body.hasRings == true) && flatFade < 0.7
+            let drawActiveRings = activeBody.hasRings && cameraFlatFade < 0.9
+            let drawParentRings = (parentCtx?.body.hasRings == true) && cameraFlatFade < 0.7
             if drawActiveRings || drawParentRings {
                 enc.setRenderPipelineState(ringPipeline)
                 enc.setVertexBuffer(ringVertexBuffer, offset: 0, index: 0)
@@ -1516,8 +1582,8 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
             }
 
             // 7. Atmosphere Fresnel Halo / Solar Corona (back-face only additive glow)
-            let drawActiveAtmo = flatFade < 0.95 && activeBody.atmosphereIntensity > 0.01
-            let drawParentAtmo = (parentCtx?.body.atmosphereIntensity ?? 0) > 0.01 && flatFade < 0.7
+            let drawActiveAtmo = cameraFlatFade < 0.95 && activeBody.atmosphereIntensity > 0.01
+            let drawParentAtmo = (parentCtx?.body.atmosphereIntensity ?? 0) > 0.01 && cameraFlatFade < 0.7
             if drawActiveAtmo || drawParentAtmo {
                 enc.setFrontFacing(.counterClockwise)
                 enc.setCullMode(.front)
@@ -1558,7 +1624,7 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
             let markers = computeProjectedMarkers(
                 viewSize: currentViewSize,
                 timeSec: elapsed,
-                flatFade: flatFade,
+                flatFade: cameraFlatFade,
                 solarDir: solarDir,
                 orrerySnapshot: orrerySnapshot
             )
@@ -2872,10 +2938,11 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
             routeRhumbBuffer = nil; routeRhumbCount = 0
             return
         }
+        let skipAntimeridian = projection != .globe3D && projection != .azimuthalEquidistant
         var gCoords: [Float] = []
         for i in 0..<(route.geodesicPoints.count - 1) {
             let a = route.geodesicPoints[i], b = route.geodesicPoints[i + 1]
-            if projection != .globe3D && abs(b.lon - a.lon) > 180 { continue }
+            if skipAntimeridian && abs(b.lon - a.lon) > 180 { continue }
             gCoords.append(Float(a.lat)); gCoords.append(Float(a.lon))
             gCoords.append(Float(b.lat)); gCoords.append(Float(b.lon))
         }
@@ -2885,7 +2952,7 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
         var rCoords: [Float] = []
         for i in stride(from: 0, to: route.rhumbPoints.count - 1, by: 2) {
             let a = route.rhumbPoints[i], b = route.rhumbPoints[i + 1]
-            if abs(b.lon - a.lon) > 180 { continue }
+            if skipAntimeridian && abs(b.lon - a.lon) > 180 { continue }
             rCoords.append(Float(a.lat)); rCoords.append(Float(a.lon))
             rCoords.append(Float(b.lat)); rCoords.append(Float(b.lon))
         }
@@ -2910,7 +2977,7 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
             let arc = SphereMath.greatCirclePath(from: a, to: b, steps: segSteps)
             for j in 0..<(arc.count - 1) {
                 let p0 = arc[j], p1 = arc[j + 1]
-                if projection != .globe3D && abs(p1.lon - p0.lon) > 180 { continue }
+                if projection != .globe3D && projection != .azimuthalEquidistant && abs(p1.lon - p0.lon) > 180 { continue }
                 coords.append(Float(p0.lat)); coords.append(Float(p0.lon))
                 coords.append(Float(p1.lat)); coords.append(Float(p1.lon))
             }
@@ -3442,6 +3509,35 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
                 let d = c + 1
                 indices.append(a); indices.append(c); indices.append(b)
                 indices.append(b); indices.append(c); indices.append(d)
+            }
+        }
+        let vb = device.makeBuffer(bytes: verts, length: verts.count * 4, options: .storageModeShared)!
+        let ib = device.makeBuffer(bytes: indices, length: indices.count * 4, options: .storageModeShared)!
+        return (vb, ib, indices.count)
+    }
+
+    private static func makeAzimuthalGrid(device: MTLDevice, radialSegs: Int, azSegs: Int) -> (MTLBuffer, MTLBuffer, Int) {
+        var verts: [Float] = []
+        verts.reserveCapacity((radialSegs + 1) * (azSegs + 1) * 4)
+        for ir in 0...radialSegs {
+            let rho = Float(ir) / Float(radialSegs)
+            for ia in 0...azSegs {
+                let az = Float(ia) / Float(azSegs) * (Float.pi * 2.0)
+                verts.append(rho); verts.append(az)
+                verts.append(sin(az)); verts.append(cos(az))
+            }
+        }
+        var indices: [UInt32] = []
+        indices.reserveCapacity(radialSegs * azSegs * 6)
+        let rowStride = azSegs + 1
+        for ir in 0..<radialSegs {
+            for ia in 0..<azSegs {
+                let a = UInt32(ir * rowStride + ia)
+                let b = a + 1
+                let c = UInt32((ir + 1) * rowStride + ia)
+                let d = c + 1
+                indices.append(a); indices.append(b); indices.append(c)
+                indices.append(b); indices.append(d); indices.append(c)
             }
         }
         let vb = device.makeBuffer(bytes: verts, length: verts.count * 4, options: .storageModeShared)!
