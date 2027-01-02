@@ -976,7 +976,7 @@ struct SolarScrubberPopover: View {
                     .tracking(0.8)
                     .foregroundStyle(.secondary)
                 Spacer()
-                Text((vm.overlays.solarTimeOverride ?? .now).formatted(date: .abbreviated, time: .shortened))
+                Text((vm.solarTimeOverride ?? .now).formatted(date: .abbreviated, time: .shortened))
                     .scaledFont(size: 10.5, weight: .semibold, design: .monospaced)
             }
             Slider(value: sliderBinding, in: -12...12, step: 0.25)
@@ -996,9 +996,9 @@ struct SolarScrubberPopover: View {
         .padding(14)
         .frame(width: 264 * upScale)
         .onAppear {
-            syncOffsetFromOverride(vm.overlays.solarTimeOverride)
+            syncOffsetFromOverride(vm.solarTimeOverride)
         }
-        .onChange(of: vm.overlays.solarTimeOverride) { _, newOverride in
+        .onChange(of: vm.solarTimeOverride) { _, newOverride in
             syncOffsetFromOverride(newOverride)
         }
     }
@@ -1358,7 +1358,7 @@ struct SolarEventHUD: View {
 
     private var phaseBinding: Binding<Double> {
         Binding(
-            get: { vm.solarEventState.phase },
+            get: { vm.solarEventPhase },
             set: { newVal in
                 if vm.solarEventState.isSweeping { vm.toggleSolarEventSweep() }
                 vm.setSolarEventPhase(newVal)
@@ -1368,6 +1368,7 @@ struct SolarEventHUD: View {
 
     var body: some View {
         let state = vm.solarEventState
+        let displayPhase = vm.solarEventPhase
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
                 HStack(spacing: 6) {
@@ -1380,7 +1381,7 @@ struct SolarEventHUD: View {
                         .foregroundStyle(accentColor)
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
-                    Text("· \(state.phaseStatusLabel)")
+                    Text("· \(SolarEventState(preset: state.preset, phase: displayPhase, isSweeping: state.isSweeping).phaseStatusLabel)")
                         .scaledFont(size: 10, weight: .semibold, design: .rounded)
                         .foregroundStyle(.white.opacity(0.88))
                         .lineLimit(1)

@@ -34,39 +34,37 @@ struct PlanetEarthApp: App {
 
     var body: some Scene {
         WindowGroup("Planet Earth") {
-            ZStack {
-                Group {
-                    if let vm = viewModel {
-                        ContentView(vm: vm)
-                    } else if let err = startupError {
-                        VStack(spacing: 12) {
-                            Image(systemName: "exclamationmark.triangle.fill")
-                                .scaledFont(size: 36)
-                                .foregroundStyle(.orange)
-                            Text("Unable to initialize Planet Earth")
-                                .scaledFont(size: 13, weight: .bold)
-                            Text(err)
-                                .scaledFont(size: 10)
-                                .foregroundStyle(.secondary)
-                        }
-                        .frame(width: 480, height: 320)
-                    } else {
-                        ZStack {
-                            Color(red: 0.014, green: 0.019, blue: 0.038).ignoresSafeArea()
-                            ProgressView("Loading Solar System…")
-                                .foregroundStyle(.white)
-                        }
-                        .frame(minWidth: 1024, minHeight: 680)
-                        .task {
-                            do {
-                                let repo = try await Task.detached(priority: .userInitiated) {
-                                    try AtlasRepository.loadBundled()
-                                }.value
-                                let renderer = try GlobeRenderer(repository: repo)
-                                viewModel = AtlasViewModel(repository: repo, renderer: renderer)
-                            } catch {
-                                startupError = error.localizedDescription
-                            }
+            Group {
+                if let vm = viewModel {
+                    ContentView(vm: vm)
+                } else if let err = startupError {
+                    VStack(spacing: 12) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .scaledFont(size: 36)
+                            .foregroundStyle(.orange)
+                        Text("Unable to initialize Planet Earth")
+                            .scaledFont(size: 13, weight: .bold)
+                        Text(err)
+                            .scaledFont(size: 10)
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(width: 480, height: 320)
+                } else {
+                    ZStack {
+                        Color(red: 0.014, green: 0.019, blue: 0.038).ignoresSafeArea()
+                        ProgressView("Loading Solar System…")
+                            .foregroundStyle(.white)
+                    }
+                    .frame(minWidth: 1024, minHeight: 680)
+                    .task {
+                        do {
+                            let repo = try await Task.detached(priority: .userInitiated) {
+                                try AtlasRepository.loadBundled()
+                            }.value
+                            let renderer = try GlobeRenderer(repository: repo)
+                            viewModel = AtlasViewModel(repository: repo, renderer: renderer)
+                        } catch {
+                            startupError = error.localizedDescription
                         }
                     }
                 }
@@ -101,9 +99,17 @@ struct PlanetEarthApp: App {
                     .keyboardShortcut("0", modifiers: [.option, .command])
             }
             CommandMenu("Atlas") {
-                Button("Quick Search…") { viewModel?.showSearch = true }
+                Button("Quick Search…") {
+                    guard let vm = viewModel, !vm.showSpaceX else { return }
+                    vm.lightboxLandmark = nil
+                    vm.showSearch = true
+                }
                     .keyboardShortcut("k", modifiers: .command)
-                Button("Find…") { viewModel?.showSearch = true }
+                Button("Find…") {
+                    guard let vm = viewModel, !vm.showSpaceX else { return }
+                    vm.lightboxLandmark = nil
+                    vm.showSearch = true
+                }
                     .keyboardShortcut("f", modifiers: .command)
                 Button("Solar System Overview") { viewModel?.enterSolarSystemView() }
                     .keyboardShortcut("0", modifiers: .command)

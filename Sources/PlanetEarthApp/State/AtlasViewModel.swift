@@ -8,8 +8,8 @@ import AtlasCore
 public final class AtlasViewModel {
     public let repository: AtlasRepository
     public let renderer: GlobeRenderer
-    public let weatherService: WeatherService
-    public let progressStore: ProgressStore
+    let weatherService: WeatherService
+    let progressStore: ProgressStore
 
     // Core UI State
     public var progress: AtlasProgress
@@ -18,6 +18,10 @@ public final class AtlasViewModel {
     public var isSolarSystemPaused: Bool = false
     public var isSolarEventActive: Bool = false
     public var solarEventState: SolarEventState = SolarEventState()
+    /// Isolated phase property so 12.5 Hz eclipse sweeps only invalidate the phase readout/slider.
+    public var solarEventPhase: Double = 0.0
+    /// Isolated solar timestamp so 20 Hz playback only invalidates the scrubber popover.
+    public var solarTimeOverride: Date? = nil
     public var isSizeLineupActive: Bool = false
     public var sizeLineupFocus: SizeLineupFocus = .allWithSun
     public var hoveredSolarBodyID: String?
@@ -39,11 +43,12 @@ public final class AtlasViewModel {
     public var lastClickedElevation: (point: GeoPoint, meters: Double)?
 
     // Measure State
-    public static let maxAreaWaypoints = 64
+    static let maxAreaWaypoints = 64
     public var measureWaypoints: [GeoPoint] = []
     public var activeRoute: RouteComparison?
     public var areaKm2: Double = 0
     public var areaPerimeterKm: Double = 0
+    public var areaComparison: (country: Country, ratio: Double)?
 
     // Quiz State
     public var quizMode: QuizMode = .locateOnGlobe
@@ -64,12 +69,11 @@ public final class AtlasViewModel {
     public var showSolarScrubber: Bool = false
     public var showSpaceX: Bool = false
     public var spaceXTab: SpaceXPanelTab = .flight2D
-    public var activeSpaceXMission: SpaceXMission = SpaceXCatalog.missions[0]
     public var activeSpaceXRocket: SpaceXRocket = SpaceXCatalog.rocket(id: .starship)
     public var activeSpaceXEngine: SpaceXEngine = SpaceXEngineCatalog.engine(id: .raptor3)
     public var activeSpaceXFlightVehicle: SpaceXFlightVehicle = .starship
     public var highlightedInteriorLayerIndex: Int? {
-        didSet { renderer.highlightedInteriorLayerIndex = Int32(highlightedInteriorLayerIndex ?? -1) }
+        didSet { renderer.highlightedInteriorLayerIndex = Int32(highlightedInteriorLayerIndex ?? -1); renderer.requestRender() }
     }
     public var selectedInstrumentID: String?
     public var marsTransferState: MarsTransferState = MarsTransferState()
@@ -82,8 +86,18 @@ public final class AtlasViewModel {
     private var elevationTask: Task<Void, Never>?
     private var routeElevationTask: Task<Void, Never>?
     private static let saveQueue = DispatchQueue(label: "com.planetearth.progress-save", qos: .utility)
+    private static let allCycleableBodies: [PlanetaryBody] = SolarSystemCatalog.primaryBodies + SolarSystemCatalog.dwarfPlanets
 
-    public var shouldHideWonderLabels: Bool {
+    isolated deinit {
+        solarPlayTask?.cancel()
+        toastTask?.cancel()
+        weatherTask?.cancel()
+        capitalWeatherTask?.cancel()
+        elevationTask?.cancel()
+        routeElevationTask?.cancel()
+    }
+
+    var shouldHideWonderLabels: Bool {
         guard case .quiz(let qm) = mode, qm != .locateOnGlobe, quizRegion == .wonders else { return false }
         return quizEngine?.isQuestionResolved != true
     }
@@ -112,10 +126,17 @@ public final class AtlasViewModel {
             self?.markers = newMarkers
         }
         self.renderer.onMarsTransferUpdated = { [weak self] state in
-            self?.marsTransferState = state
+            guard let self, self.marsTransferState != state else { return }
+            self.marsTransferState = state
         }
         self.renderer.onSolarEventUpdated = { [weak self] state in
-            self?.solarEventState = state
+            guard let self else { return }
+            if self.solarEventState.preset != state.preset || self.solarEventState.isSweeping != state.isSweeping {
+                self.solarEventState = state
+            }
+            if abs(self.solarEventPhase - state.phase) > 0.0005 {
+                self.solarEventPhase = state.phase
+            }
         }
         syncAutoRotate()
         syncPinState()
@@ -140,17 +161,16 @@ public final class AtlasViewModel {
         renderer.solarEventState = solarEventState
         mode = .explore
         quizEngine = nil
+        clearQuizHighlights()
         clearMeasurements()
         selection = nil
         selectedCapitalWeather = nil
         hoveredSolarBodyID = nil
-        hoverLabel = nil
-        hoverSublabel = nil
+        setHover(label: nil, sublabel: nil)
         projection = .globe3D
         renderer.selectedCountryID = 0
-        renderer.hoveredCountryID = 0
+        clearHoverState()
         renderer.selectedConstellationID = nil
-        renderer.hoveredConstellationID = nil
         renderer.selectedMissionID = nil
         highlightedInteriorLayerIndex = nil
         renderer.enterSolarSystemView()
@@ -194,6 +214,7 @@ public final class AtlasViewModel {
         } else {
             mode = .explore
             quizEngine = nil
+            clearQuizHighlights()
             clearMeasurements()
         }
         if projection != .globe3D {
@@ -206,6 +227,7 @@ public final class AtlasViewModel {
         }
         isSolarEventActive = true
         solarEventState = SolarEventState(preset: preset, phase: 0.0, isSweeping: false)
+        solarEventPhase = 0.0
         renderer.isSolarEventActive = true
         renderer.solarEventState = solarEventState
         syncAutoRotate()
@@ -257,6 +279,7 @@ public final class AtlasViewModel {
         renderer.beginSolarModeTransition()
         isSolarEventActive = true
         solarEventState = SolarEventState(preset: preset, phase: 0.0, isSweeping: false)
+        solarEventPhase = 0.0
         renderer.isSolarEventActive = true
         renderer.solarEventState = solarEventState
         renderer.frameSolarEvent(preset)
@@ -275,24 +298,30 @@ public final class AtlasViewModel {
             renderer.beginSolarModeTransition()
         }
         solarEventState = SolarEventState(preset: preset, phase: 0.0, isSweeping: false)
+        solarEventPhase = 0.0
         renderer.solarEventState = solarEventState
         renderer.frameSolarEvent(preset)
+        renderer.requestRender()
     }
 
     public func setSolarEventPhase(_ phase: Double) {
         let clamped = phase.isFinite ? max(-1.0, min(1.0, phase)) : 0.0
-        solarEventState.phase = clamped
-        renderer.solarEventState = solarEventState
+        solarEventPhase = clamped
+        renderer.solarEventState.phase = clamped
+        renderer.requestRender()
     }
 
     public func toggleSolarEventSweep() {
         guard isSolarEventActive else { return }
         solarEventState.isSweeping.toggle()
-        if solarEventState.isSweeping && abs(solarEventState.phase) < 0.06 {
+        if solarEventState.isSweeping && abs(solarEventPhase) < 0.06 {
             // Start slightly ahead of peak so the user immediately sees the shadow/alignment sweep through totality
-            solarEventState.phase = -0.82
+            solarEventPhase = -0.82
         }
-        renderer.solarEventState = solarEventState
+        var next = solarEventState
+        next.phase = solarEventPhase
+        renderer.solarEventState = next
+        renderer.requestRender()
     }
 
     public func toggleSizeLineup() {
@@ -375,10 +404,8 @@ public final class AtlasViewModel {
         if canvasToolTip != toolTip { canvasToolTip = toolTip }
     }
 
-    public var cycleableBodies: [PlanetaryBody] {
-        progress.plutoUnlocked
-            ? SolarSystemCatalog.primaryBodies + SolarSystemCatalog.dwarfPlanets
-            : SolarSystemCatalog.primaryBodies
+    var cycleableBodies: [PlanetaryBody] {
+        progress.plutoUnlocked ? Self.allCycleableBodies : SolarSystemCatalog.primaryBodies
     }
 
     public func adjacentBody(delta: Int) -> PlanetaryBody {
@@ -402,23 +429,27 @@ public final class AtlasViewModel {
         hoveredSolarBodyID = nil
         activeBody = body
         renderer.setActiveBody(body)
-        progress.visitedBodyIDs.insert(body.id)
-        saveProgress()
+        if progress.visitedBodyIDs.insert(body.id).inserted {
+            saveProgress()
+        }
 
-        // If switching to the Sun, ensure 3D globe projection
+        // If switching to the Sun, ensure 3D globe projection & stop solar playback
+        if !body.capabilities.contains(.dayNight) {
+            stopSolarPlayback()
+        }
         if !body.supportsFlatProjections && projection != .globe3D {
             setProjection(.globe3D)
         }
         // Clear Earth-only measure/quiz state when leaving Earth
         if !body.isEarth {
             if case .quiz = mode { mode = .explore; quizEngine = nil }
+            clearQuizHighlights()
             if case .measure(.elevation) = mode { mode = .measure(.distanceFlight) }
             clearMeasurements()
-            capitalWeatherTask?.cancel()
-            capitalWeatherTask = nil
-            selectedCapitalWeather = nil
+            cancelCapitalWeather()
             renderer.selectedCountryID = 0
             renderer.hoveredCountryID = 0
+            renderer.hoveredTZByte = -1
         }
         selection = .body(body)
         highlightedInteriorLayerIndex = nil
@@ -451,9 +482,9 @@ public final class AtlasViewModel {
     public func setMode(_ newMode: AppMode) {
         mode = newMode
         selection = nil
+        cancelCapitalWeather()
         renderer.selectedCountryID = 0
-        renderer.quizCorrectCountryID = 0
-        renderer.quizWrongCountryID = 0
+        clearQuizHighlights()
         switch newMode {
         case .explore:
             quizEngine = nil
@@ -467,6 +498,7 @@ public final class AtlasViewModel {
             quizMode = qm
             startQuiz()
         }
+        renderer.requestRender()
     }
 
     public func resetView() {
@@ -483,20 +515,44 @@ public final class AtlasViewModel {
 
     public func clearSelection() {
         lightboxLandmark = nil
+        cancelCapitalWeather()
         selection = nil
         renderer.selectedCountryID = 0
         renderer.selectedConstellationID = nil
         renderer.selectedSolarBodyID = nil
         renderer.selectedMissionID = nil
         highlightedInteriorLayerIndex = nil
+        renderer.requestRender()
     }
 
     public func dismissOverlays() {
+        if showSpaceX { showSpaceX = false; return }
         if lightboxLandmark != nil { lightboxLandmark = nil; return }
         if showSearch { showSearch = false; return }
-        if showSpaceX { showSpaceX = false; return }
         if showSolarScrubber { showSolarScrubber = false; return }
         clearSelection()
+    }
+
+    private func clearQuizHighlights() {
+        renderer.quizCorrectCountryID = 0
+        renderer.quizWrongCountryID = 0
+    }
+
+    private func cancelCapitalWeather() {
+        capitalWeatherTask?.cancel()
+        capitalWeatherTask = nil
+        selectedCapitalWeather = nil
+    }
+
+    private func clearHoverState() {
+        renderer.hoveredCountryID = 0
+        renderer.hoveredTZByte = -1
+        renderer.hoveredConstellationID = nil
+        renderer.hoveredMoonID = nil
+        renderer.hoveredLandmarkID = nil
+        renderer.hoveredMicrostateID = nil
+        renderer.hoveredSolarBodyID = nil
+        renderer.requestRender()
     }
 
     // MARK: - Layer Toggles
@@ -628,13 +684,19 @@ public final class AtlasViewModel {
 
     public func setSolarOffsetHours(_ hoursFromNow: Double?) {
         if let h = hoursFromNow {
-            overlays.solarTimeOverride = Date().addingTimeInterval(h * 3600.0)
-            if !overlays.dayNight { overlays.dayNight = true }
+            let overrideDate = Date().addingTimeInterval(h * 3600.0)
+            solarTimeOverride = overrideDate
+            renderer.overlays.solarTimeOverride = overrideDate
+            if !overlays.dayNight {
+                overlays.dayNight = true
+                syncOverlays()
+            }
         } else {
-            overlays.solarTimeOverride = nil
+            solarTimeOverride = nil
+            renderer.overlays.solarTimeOverride = nil
             stopSolarPlayback()
         }
-        renderer.overlays = overlays
+        renderer.requestRender()
     }
 
     public func toggleSolarPlayback() {
@@ -643,20 +705,29 @@ public final class AtlasViewModel {
             return
         }
         isSolarPlaying = true
-        if !overlays.dayNight { overlays.dayNight = true }
-        if overlays.solarTimeOverride == nil { overlays.solarTimeOverride = .now }
+        if !overlays.dayNight {
+            overlays.dayNight = true
+            syncOverlays()
+        }
+        if solarTimeOverride == nil {
+            let now = Date()
+            solarTimeOverride = now
+            renderer.overlays.solarTimeOverride = now
+        }
         solarPlayTask = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(50))
                 guard let self, self.isSolarPlaying else { break }
-                let base = self.overlays.solarTimeOverride ?? .now
-                self.overlays.solarTimeOverride = base.addingTimeInterval(600) // ~10 min per tick
-                self.renderer.overlays = self.overlays
+                let base = self.solarTimeOverride ?? .now
+                let next = base.addingTimeInterval(600) // ~10 min per tick
+                self.solarTimeOverride = next
+                self.renderer.overlays.solarTimeOverride = next
+                self.renderer.requestRender()
             }
         }
     }
 
-    public func stopSolarPlayback() {
+    func stopSolarPlayback() {
         isSolarPlaying = false
         solarPlayTask?.cancel()
         solarPlayTask = nil
@@ -688,26 +759,25 @@ public final class AtlasViewModel {
     }
 
     private func syncOverlays() {
-        renderer.overlays = overlays
+        var rOverlays = overlays
+        rOverlays.solarTimeOverride = solarTimeOverride
+        renderer.overlays = rOverlays
         progress.overlays = overlays
         saveProgress()
+        renderer.requestRender()
     }
 
     // MARK: - Pointer Hover & Click
 
     public func handleHover(at viewPoint: CGPoint?, viewSize: CGSize) {
+        if showSpaceX || showSearch || lightboxLandmark != nil { return }
         guard let viewPoint else {
             setHover(label: nil, sublabel: nil)
             if hoveredSolarBodyID != nil { hoveredSolarBodyID = nil }
-            renderer.hoveredCountryID = 0
-            renderer.hoveredTZByte = -1
-            renderer.hoveredConstellationID = nil
-            renderer.hoveredMoonID = nil
-            renderer.hoveredLandmarkID = nil
-            renderer.hoveredMicrostateID = nil
-            renderer.hoveredSolarBodyID = nil
+            clearHoverState()
             return
         }
+        defer { renderer.requestRender() }
         if isSolarSystemView {
             renderer.hoveredCountryID = 0
             renderer.hoveredTZByte = -1
@@ -974,8 +1044,9 @@ public final class AtlasViewModel {
         selection = .country(country)
         renderer.selectedCountryID = country.id
         renderer.selectedConstellationID = nil
-        progress.discoveredCountryISOs.insert(country.isoA3)
-        saveProgress()
+        if progress.discoveredCountryISOs.insert(country.isoA3).inserted {
+            saveProgress()
+        }
         let dist: Float? = zoomIn ? max(1.38, min(2.05, 1.35 + Float(country.boundingSpanDeg) * 0.02)) : nil
         renderer.flyTo(point: GeoPoint(lat: country.centroidLat, lon: country.centroidLon), distance: dist)
         fetchCapitalWeather(for: country)
@@ -985,10 +1056,12 @@ public final class AtlasViewModel {
         if isSolarSystemView || activeBody.id != lm.bodyID {
             switchBody(SolarSystemCatalog.body(id: lm.bodyID))
         }
+        cancelCapitalWeather()
         selection = .landmark(lm)
         renderer.selectedCountryID = 0
-        progress.visitedLandmarkIDs.insert(lm.id)
-        saveProgress()
+        if progress.visitedLandmarkIDs.insert(lm.id).inserted {
+            saveProgress()
+        }
         renderer.flyTo(point: GeoPoint(lat: lm.lat, lon: lm.lon), distance: 1.95)
     }
 
@@ -1015,12 +1088,14 @@ public final class AtlasViewModel {
         } else if isSolarSystemView || activeBody.id != mission.bodyID {
             switchBody(SolarSystemCatalog.body(id: mission.bodyID))
         }
+        cancelCapitalWeather()
         selection = .mission(mission)
         selectedInstrumentID = mission.instruments.first?.id
         renderer.selectedMissionID = mission.id
         renderer.selectedCountryID = 0
-        progress.visitedMissionIDs.insert(mission.id)
-        saveProgress()
+        if progress.visitedMissionIDs.insert(mission.id).inserted {
+            saveProgress()
+        }
         if let coord = mission.surfaceCoord, !isSolarSystemView {
             renderer.flyTo(point: coord, distance: 1.95)
         }
@@ -1116,26 +1191,29 @@ public final class AtlasViewModel {
     }
 
     public func selectConstellation(_ c: Constellation) {
+        cancelCapitalWeather()
         selection = .constellation(c)
         renderer.selectedConstellationID = c.id
         renderer.selectedCountryID = 0
+        renderer.requestRender()
     }
 
     // MARK: - Measurement Tools
 
     public func startMeasureFrom(point: GeoPoint) {
         if !activeBody.isEarth { return }
+        clearMeasurements()
         mode = .measure(.distanceFlight)
         selection = nil
         measureWaypoints = [point]
         renderer.measureWaypoints = measureWaypoints
         renderer.azimuthalOrigin = point
-        activeRoute = nil
-        renderer.activeRoute = nil
+        renderer.requestRender()
     }
 
     public func selectFlightPreset(_ preset: FlightPreset) {
         if isSolarSystemView || !activeBody.isEarth { switchBody(SolarSystemCatalog.earth) }
+        clearMeasurements()
         mode = .measure(.distanceFlight)
         measureWaypoints = [preset.start, preset.end]
         renderer.azimuthalOrigin = preset.start
@@ -1153,10 +1231,12 @@ public final class AtlasViewModel {
         elevationSamples = []
         areaKm2 = 0
         areaPerimeterKm = 0
+        areaComparison = nil
         lastClickedElevation = nil
         renderer.measureWaypoints = []
         renderer.activeRoute = nil
         renderer.areaPoints = []
+        renderer.requestRender()
     }
 
     private func handleMeasureClick(at point: GeoPoint, tool: MeasurementTool) {
@@ -1193,6 +1273,7 @@ public final class AtlasViewModel {
                     )
                 }
                 areaPerimeterKm = perim
+                areaComparison = repository.nearestCountryByArea(areaKm2)
             }
         case .elevation:
             elevationTask?.cancel()
@@ -1318,12 +1399,14 @@ public final class AtlasViewModel {
             case .country(let c):
                 renderer.quizCorrectCountryID = c.id
                 renderer.quizWrongCountryID = 0
-                progress.discoveredCountryISOs.insert(c.isoA3)
-                saveProgress()
+                if progress.discoveredCountryISOs.insert(c.isoA3).inserted {
+                    saveProgress()
+                }
                 renderer.flyTo(point: target.coordinate)
             case .wonder(let w):
-                progress.visitedLandmarkIDs.insert(w.id)
-                saveProgress()
+                if progress.visitedLandmarkIDs.insert(w.id).inserted {
+                    saveProgress()
+                }
                 renderer.flyTo(point: target.coordinate, distance: 1.95)
             }
         case .revealed:
@@ -1361,6 +1444,8 @@ public final class AtlasViewModel {
 
     public func openSpaceX(missionID: String? = nil, rocketID: SpaceXRocketID? = nil, engineID: SpaceXEngineID? = nil, tab: SpaceXPanelTab = .flight2D) {
         stopSolarPlayback()
+        lightboxLandmark = nil
+        showSearch = false
         if !progress.spaceXUnlocked {
             progress.spaceXUnlocked = true
         }
@@ -1393,8 +1478,7 @@ public final class AtlasViewModel {
         selectSpaceXMission(SpaceXCatalog.mission(id: vehicle.linkedMissionID), updateRocket: false)
     }
 
-    public func selectSpaceXMission(_ mission: SpaceXMission, updateRocket: Bool = false) {
-        activeSpaceXMission = mission
+    func selectSpaceXMission(_ mission: SpaceXMission, updateRocket: Bool = false) {
         if updateRocket {
             activeSpaceXRocket = SpaceXCatalog.rocket(id: mission.linkedRocketID)
             activeSpaceXFlightVehicle = SpaceXFlightVehicle.from(rocketID: mission.linkedRocketID)
@@ -1430,7 +1514,7 @@ public final class AtlasViewModel {
 
     // MARK: - Live Weather Sync
 
-    public func refreshGlobalWeather() {
+    func refreshGlobalWeather() {
         weatherTask?.cancel()
         weatherStatus = .loading
         weatherTask = Task { [weak self] in
