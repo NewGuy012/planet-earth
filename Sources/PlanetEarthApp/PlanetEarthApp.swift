@@ -58,10 +58,10 @@ struct PlanetEarthApp: App {
                     .frame(minWidth: 1024, minHeight: 680)
                     .task {
                         do {
-                            let repo = try await Task.detached(priority: .userInitiated) {
-                                try AtlasRepository.loadBundled()
+                            let (repo, gpuData) = try await Task.detached(priority: .userInitiated) {
+                                try AtlasRepository.loadBundledWithGPUData()
                             }.value
-                            let renderer = try GlobeRenderer(repository: repo)
+                            let renderer = try GlobeRenderer(repository: repo, gpuData: gpuData)
                             viewModel = AtlasViewModel(repository: repo, renderer: renderer)
                         } catch {
                             startupError = error.localizedDescription

@@ -427,9 +427,6 @@ public final class AtlasViewModel {
         hoveredSolarBodyID = nil
         activeBody = body
         renderer.setActiveBody(body)
-        if progress.visitedBodyIDs.insert(body.id).inserted {
-            saveProgress()
-        }
 
         // If switching to the Sun, ensure 3D globe projection & stop solar playback
         if !body.capabilities.contains(.dayNight) {
@@ -1194,9 +1191,6 @@ public final class AtlasViewModel {
         cancelCapitalWeather()
         selection = .landmark(lm)
         renderer.selectedCountryID = 0
-        if progress.visitedLandmarkIDs.insert(lm.id).inserted {
-            saveProgress()
-        }
         renderer.flyTo(point: GeoPoint(lat: lm.lat, lon: lm.lon), distance: 1.95)
     }
 
@@ -1228,9 +1222,6 @@ public final class AtlasViewModel {
         selectedInstrumentID = mission.instruments.first?.id
         renderer.selectedMissionID = mission.id
         renderer.selectedCountryID = 0
-        if progress.visitedMissionIDs.insert(mission.id).inserted {
-            saveProgress()
-        }
         if let coord = mission.surfaceCoord, !isSolarSystemView {
             renderer.flyTo(point: coord, distance: 1.95)
         }
@@ -1506,10 +1497,6 @@ public final class AtlasViewModel {
         renderer.quizCorrectCountryID = 0
         renderer.quizWrongCountryID = 0
         if eng.isComplete {
-            let modeKey = eng.mode.rawValue
-            progress.bestScoreByMode[modeKey] = max(progress.bestScoreByMode[modeKey] ?? 0, eng.score)
-            progress.bestStreakByMode[modeKey] = max(progress.bestStreakByMode[modeKey] ?? 0, eng.bestStreak)
-            saveProgress()
             renderer.selectedCountryID = 0
         } else {
             syncQuizHighlight()
@@ -1538,10 +1525,7 @@ public final class AtlasViewModel {
                     saveProgress()
                 }
                 renderer.flyTo(point: target.coordinate)
-            case .wonder(let w):
-                if progress.visitedLandmarkIDs.insert(w.id).inserted {
-                    saveProgress()
-                }
+            case .wonder:
                 renderer.flyTo(point: target.coordinate, distance: 1.95)
             }
         case .revealed:
@@ -1581,9 +1565,6 @@ public final class AtlasViewModel {
         stopSolarPlayback()
         lightboxLandmark = nil
         showSearch = false
-        if !progress.spaceXUnlocked {
-            progress.spaceXUnlocked = true
-        }
         overlays.spaceXEasterEgg = true
         spaceXTab = tab
         if let mid = missionID {

@@ -1,6 +1,6 @@
 import Foundation
 
-public enum SpaceXEngineID: String, CaseIterable, Identifiable, Sendable {
+public enum SpaceXEngineID: String, Identifiable, Sendable {
     case raptor3
     case raptorVac
     case merlin1D
@@ -27,15 +27,6 @@ public struct SpaceXEngineEvolutionRow: Identifiable, Hashable, Sendable {
     public let pressure: String
     public let mass: String
     public let note: String
-
-    public init(id: String, name: String, thrust: String, pressure: String, mass: String, note: String) {
-        self.id = id
-        self.name = name
-        self.thrust = thrust
-        self.pressure = pressure
-        self.mass = mass
-        self.note = note
-    }
 }
 
 public struct SpaceXEngine: Identifiable, Hashable, Sendable {
@@ -52,14 +43,13 @@ public struct SpaceXEngine: Identifiable, Hashable, Sendable {
     public let chamberPressure: String
     public let dryMass: String
     public let heightMeters: Double
-    public let nozzleDiameterMeters: Double
     public let linkedRocketID: SpaceXRocketID
     public let evolution: [SpaceXEngineEvolutionRow]
     public let hotspots: [SpaceXStageHotspot]
 }
 
 public enum SpaceXEngineCatalog {
-    public static let raptorEvolutionRows: [SpaceXEngineEvolutionRow] = [
+    private static let raptorEvolutionRows: [SpaceXEngineEvolutionRow] = [
         SpaceXEngineEvolutionRow(
             id: "r1",
             name: "Raptor 1",
@@ -101,7 +91,6 @@ public enum SpaceXEngineCatalog {
             chamberPressure: "350 bar",
             dryMass: "1,525 kg",
             heightMeters: 3.1,
-            nozzleDiameterMeters: 1.3,
             linkedRocketID: .starship,
             evolution: raptorEvolutionRows,
             hotspots: [
@@ -181,7 +170,6 @@ public enum SpaceXEngineCatalog {
             chamberPressure: "350 bar",
             dryMass: "~1,800 kg",
             heightMeters: 4.3,
-            nozzleDiameterMeters: 2.3,
             linkedRocketID: .starship,
             evolution: [],
             hotspots: [
@@ -249,7 +237,6 @@ public enum SpaceXEngineCatalog {
             chamberPressure: "97–108 bar",
             dryMass: "470 kg",
             heightMeters: 2.9,
-            nozzleDiameterMeters: 0.94,
             linkedRocketID: .falcon9,
             evolution: [
                 SpaceXEngineEvolutionRow(id: "m1a", name: "Merlin 1A", thrust: "340 kN", pressure: "55 bar", mass: "760 kg", note: "2006 Falcon 1 debut; ablatively cooled chamber."),
@@ -321,7 +308,6 @@ public enum SpaceXEngineCatalog {
             chamberPressure: "97–108 bar",
             dryMass: "~550 kg",
             heightMeters: 3.6,
-            nozzleDiameterMeters: 2.5,
             linkedRocketID: .falcon9,
             evolution: [],
             hotspots: [
@@ -389,7 +375,6 @@ public enum SpaceXEngineCatalog {
             chamberPressure: "9.3 bar",
             dryMass: "52 kg",
             heightMeters: 1.5,
-            nozzleDiameterMeters: 0.68,
             linkedRocketID: .falcon1,
             evolution: [],
             hotspots: [
@@ -457,7 +442,6 @@ public enum SpaceXEngineCatalog {
             chamberPressure: "69 bar",
             dryMass: "~150 kg (est.)",
             heightMeters: 0.72,
-            nozzleDiameterMeters: 0.34,
             linkedRocketID: .dragon2,
             evolution: [],
             hotspots: [
@@ -519,13 +503,12 @@ public enum SpaceXEngineCatalog {
             era: "2010 – Present · Dragon 1 & 2",
             cycle: "Pressure-Fed Hypergolic",
             propellants: "NTO / MMH (Hypergolic)",
-            vehicles: "Dragon 2 (16× RCS) · F9 Upper Stage",
+            vehicles: "Dragon 1 (18×) & Dragon 2 (16× RCS)",
             thrust: "400 N (90 lbf)",
             specificImpulse: "~300 s (Vac)",
             chamberPressure: "~10 bar",
             dryMass: "~4 kg (est.)",
             heightMeters: 0.38,
-            nozzleDiameterMeters: 0.16,
             linkedRocketID: .dragon2,
             evolution: [],
             hotspots: [
@@ -581,7 +564,6 @@ public enum SpaceXEngineCatalog {
             chamberPressure: "~6–20 bar",
             dryMass: "Modular pod",
             heightMeters: 0.85,
-            nozzleDiameterMeters: 0.36,
             linkedRocketID: .starshipMars,
             evolution: [],
             hotspots: [
@@ -625,7 +607,9 @@ public enum SpaceXEngineCatalog {
         )
     ]
 
+    private static let byID: [SpaceXEngineID: SpaceXEngine] = Dictionary(uniqueKeysWithValues: engines.map { ($0.id, $0) })
+
     public static func engine(id: SpaceXEngineID) -> SpaceXEngine {
-        engines.first { $0.id == id } ?? engines[0]
+        byID[id] ?? engines[0]
     }
 }

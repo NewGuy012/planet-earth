@@ -3,12 +3,6 @@ import Foundation
 
 public struct AtlasProgress: Codable, Equatable, Sendable {
     public var discoveredCountryISOs: Set<String> = []
-    public var visitedLandmarkIDs: Set<String> = []
-    public var visitedMissionIDs: Set<String> = []
-    public var visitedBodyIDs: Set<String> = ["earth"]
-    public var bestScoreByMode: [String: Int] = [:]
-    public var bestStreakByMode: [String: Int] = [:]
-    public var spaceXUnlocked: Bool = false
     public var plutoUnlocked: Bool = false
     public var halleyUnlocked: Bool = false
     public var overlays: MapOverlays = MapOverlays()
@@ -18,12 +12,6 @@ public struct AtlasProgress: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         discoveredCountryISOs = try c.decodeIfPresent(Set<String>.self, forKey: .discoveredCountryISOs) ?? []
-        visitedLandmarkIDs = try c.decodeIfPresent(Set<String>.self, forKey: .visitedLandmarkIDs) ?? []
-        visitedMissionIDs = try c.decodeIfPresent(Set<String>.self, forKey: .visitedMissionIDs) ?? []
-        visitedBodyIDs = try c.decodeIfPresent(Set<String>.self, forKey: .visitedBodyIDs) ?? ["earth"]
-        bestScoreByMode = try c.decodeIfPresent([String: Int].self, forKey: .bestScoreByMode) ?? [:]
-        bestStreakByMode = try c.decodeIfPresent([String: Int].self, forKey: .bestStreakByMode) ?? [:]
-        spaceXUnlocked = try c.decodeIfPresent(Bool.self, forKey: .spaceXUnlocked) ?? false
         plutoUnlocked = try c.decodeIfPresent(Bool.self, forKey: .plutoUnlocked) ?? false
         halleyUnlocked = try c.decodeIfPresent(Bool.self, forKey: .halleyUnlocked) ?? false
         overlays = try c.decodeIfPresent(MapOverlays.self, forKey: .overlays) ?? MapOverlays()
@@ -76,10 +64,7 @@ public final class ProgressStore: @unchecked Sendable {
                     return AtlasProgress()
                 }
             }
-            var decoded = try JSONDecoder().decode(AtlasProgress.self, from: data)
-            // Always launch with live solar time unless user explicitly scrubs during session
-            decoded.overlays.solarTimeOverride = nil
-            return decoded
+            return try JSONDecoder().decode(AtlasProgress.self, from: data)
         } catch {
             // Safely recover from corrupted local state without crashing
             return AtlasProgress()
@@ -95,9 +80,7 @@ public final class ProgressStore: @unchecked Sendable {
             if !fm.fileExists(atPath: dir.path) {
                 try fm.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
             }
-            var sanitized = progress
-            sanitized.overlays.solarTimeOverride = nil
-            let data = try JSONEncoder().encode(sanitized)
+            let data = try JSONEncoder().encode(progress)
             guard data.count <= Self.maxFileBytes else { return }
 
             let tmpURL = dir.appendingPathComponent(".\(fileURL.lastPathComponent).tmp.\(UUID().uuidString)")
@@ -124,7 +107,7 @@ public final class ProgressStore: @unchecked Sendable {
                 }
                 return true
             }
-            guard wroteAll, Darwin.rename(tmpURL.path, fileURL.path) == 0 else { return }
+            guard wroteAll, Darwin.fsync(fd) == 0, Darwin.rename(tmpURL.path, fileURL.path) == 0 else { return }
             renamed = true
         } catch {
             // Persistence failure should never crash the interactive atlas

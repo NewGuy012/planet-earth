@@ -6,14 +6,6 @@ public struct MissionInstrument: Identifiable, Hashable, Sendable {
     public let category: String
     public let role: String
     public let discovery: String
-
-    public init(id: String, name: String, category: String, role: String, discovery: String) {
-        self.id = id
-        self.name = name
-        self.category = category
-        self.role = role
-        self.discovery = discovery
-    }
 }
 
 public enum MissionOrbitSpec: Hashable, Sendable {
@@ -276,7 +268,7 @@ public enum SpaceMissionCatalog {
                 MissionInstrument(id: "df-met", name: "DraGMet", category: "Weather & Seismic", role: "Monitors slow methane rain, pressure gusts & Titanquakes.", discovery: "Exploits Titan's thick 1.45-bar air & 0.14g gravity to hop tens of km per flight.")
             ],
             summary: "A nuclear-powered, car-sized eight-rotor drone designed to fly across Titan's orange dunes and ancient crater ice in search of life's prebiotic building blocks.",
-            orbitSpec: .surface(GeoPoint(lat: 7.0, lon: 199.0)),
+            orbitSpec: .surface(GeoPoint(lat: 7.0, lon: 161.0)),
             showInOrrery: false
         ),
 
@@ -312,6 +304,24 @@ public enum SpaceMissionCatalog {
     ]
 
     private static let byID: [String: SpaceMission] = Dictionary(uniqueKeysWithValues: allMissions.map { ($0.id, $0) })
+    private static let primaryByBody: [String: [SpaceMission]] = Dictionary(grouping: allMissions, by: \.bodyID)
+    private static let allByBody: [String: [SpaceMission]] = {
+        var map = primaryByBody
+        for m in allMissions {
+            for sec in m.secondaryBodyIDs {
+                map[sec, default: []].append(m)
+            }
+        }
+        return map
+    }()
+    private static let localByBody: [String: [SpaceMission]] = {
+        var map: [String: [SpaceMission]] = [:]
+        for m in allMissions {
+            if case .escaping = m.orbitSpec { continue }
+            map[m.bodyID, default: []].append(m)
+        }
+        return map
+    }()
     private static let visibleNeither: [SpaceMission] = filterVisible(plutoUnlocked: false, halleyUnlocked: false)
     private static let visiblePluto: [SpaceMission] = filterVisible(plutoUnlocked: true, halleyUnlocked: false)
     private static let visibleHalley: [SpaceMission] = filterVisible(plutoUnlocked: false, halleyUnlocked: true)
@@ -329,9 +339,17 @@ public enum SpaceMissionCatalog {
     }
 
     public static func missions(for bodyID: String, includeSecondary: Bool = true) -> [SpaceMission] {
-        allMissions.filter { m in
-            m.bodyID == bodyID || (includeSecondary && m.secondaryBodyIDs.contains(bodyID))
-        }
+        (includeSecondary ? allByBody[bodyID] : primaryByBody[bodyID]) ?? []
+    }
+
+    public static func hasPrimaryMissions(for bodyID: String) -> Bool {
+        !(primaryByBody[bodyID]?.isEmpty ?? true)
+    }
+
+    public static func localMissions(for bodyID: String, plutoUnlocked: Bool, halleyUnlocked: Bool) -> [SpaceMission] {
+        if bodyID == "pluto" && !plutoUnlocked { return [] }
+        if bodyID == "halley" && !halleyUnlocked { return [] }
+        return localByBody[bodyID] ?? []
     }
 
     public static func visibleMissions(plutoUnlocked: Bool, halleyUnlocked: Bool) -> [SpaceMission] {

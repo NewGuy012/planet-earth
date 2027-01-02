@@ -14,7 +14,6 @@ struct SpaceXFlightProfileTests {
 
                 #expect(s.altitudeKm.isFinite && s.altitudeKm >= 0)
                 #expect(s.velocityKmh.isFinite && s.velocityKmh >= 0)
-                #expect(s.machNumber.isFinite && s.machNumber >= 0)
                 #expect(s.gLoad.isFinite && s.gLoad >= 0)
                 #expect(s.atmosphereFraction >= 0 && s.atmosphereFraction <= 1)
 

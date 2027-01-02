@@ -22,14 +22,14 @@ public enum ConstellationArtwork {
     }
 
     public struct TangentFrame: Sendable {
-        public let forward: SIMD3<Float>
-        public let screenRight: SIMD3<Float>
-        public let screenUp: SIMD3<Float>
-        public let centerU: Float
-        public let centerV: Float
-        public let halfExtent: Float
+        let forward: SIMD3<Float>
+        let screenRight: SIMD3<Float>
+        let screenUp: SIMD3<Float>
+        let centerU: Float
+        let centerV: Float
+        let halfExtent: Float
 
-        public func unitXYZ(forNormalized pt: Point2) -> SIMD3<Float> {
+        func unitXYZ(forNormalized pt: Point2) -> SIMD3<Float> {
             let u = centerU + pt.x * halfExtent
             let v = centerV + pt.y * halfExtent
             let r2 = u * u + v * v
@@ -48,6 +48,15 @@ public enum ConstellationArtwork {
 
     public static func strokes(for constellationID: String) -> [Stroke]? {
         catalog[constellationID]
+    }
+
+    private static let cachedSampledStrokes: [String: [[Point2]]] = catalog.mapValues { strokes in
+        strokes.map { sampledPoints(for: $0, subdivisions: 8) }
+    }
+
+    /// Returns cached default-subdivision (8) sampled stroke polylines for a constellation ID.
+    public static func sampledStrokes(for constellationID: String) -> [[Point2]]? {
+        cachedSampledStrokes[constellationID]
     }
 
     public static func tangentFrame(for constellation: Constellation) -> TangentFrame {
@@ -124,7 +133,7 @@ public enum ConstellationArtwork {
             let pm = at(i - 1), p = at(i), pp = at(i + 1)
             let v1x = p.x - pm.x, v1y = p.y - pm.y
             let v2x = pp.x - p.x, v2y = pp.y - p.y
-            let l1 = max(1e-5, segLengths[(i + n - 1) % segCount])
+            let l1 = max(1e-5, segLengths[(i + segCount - 1) % segCount])
             let l2 = max(1e-5, segLengths[i % segCount])
             let cosTurn = (v1x * v2x + v1y * v2y) / (l1 * l2)
             // Keep sharp corners (>~84° turn) crisp on non-smooth outlines while smoothing organic bends.
@@ -172,11 +181,10 @@ public enum ConstellationArtwork {
 
     /// Precomputes flat unit-sphere line-pair segments [a0, b0, a1, b1, ...] for Metal world-line rendering.
     static func unitSegmentsXYZ(for constellation: Constellation, center: SIMD3<Float>, pointsXYZ: [SIMD3<Float>]) -> [SIMD3<Float>] {
-        guard let strokes = catalog[constellation.id] else { return [] }
+        guard let sampledList = cachedSampledStrokes[constellation.id] else { return [] }
         let frame = tangentFrame(center: center, pointsXYZ: pointsXYZ)
         var verts: [SIMD3<Float>] = []
-        for stroke in strokes {
-            let sampled = sampledPoints(for: stroke, subdivisions: 8)
+        for sampled in sampledList {
             guard sampled.count >= 2 else { continue }
             verts.reserveCapacity(verts.count + (sampled.count - 1) * 2)
             var prev = frame.unitXYZ(forNormalized: sampled[0])

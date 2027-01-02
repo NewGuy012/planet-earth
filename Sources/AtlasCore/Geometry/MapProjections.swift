@@ -15,8 +15,8 @@ public enum MapProjections {
         0.6176, 0.6769, 0.7346, 0.7903, 0.8435, 0.8936, 0.9394, 0.9761, 1.0000
     ]
 
-    public static let planeScaleX: Double = 1.92
-    public static let planeScaleY: Double = 0.96
+    private static let planeScaleX: Double = 1.92
+    private static let planeScaleY: Double = 0.96
 
     private static func lerpTable(_ table: [Double], absLatDeg: Double) -> Double {
         let clamped = max(0.0, min(90.0, absLatDeg))
@@ -101,6 +101,7 @@ public enum MapProjections {
     ) -> GeoPoint? {
         let x = Double(xy.x)
         let y = Double(xy.y)
+        guard x.isFinite, y.isFinite else { return nil }
 
         switch projection {
         case .globe3D:
@@ -167,7 +168,7 @@ public enum MapProjections {
         }
     }
 
-    public static func solveMollweideTheta(phi: Double) -> Double {
+    private static func solveMollweideTheta(phi: Double) -> Double {
         let absPhi = abs(phi)
         guard absPhi < .pi * 0.5 - 1e-12 else { return phi < 0 ? -.pi * 0.5 : .pi * 0.5 }
         let sign = phi < 0 ? -1.0 : 1.0

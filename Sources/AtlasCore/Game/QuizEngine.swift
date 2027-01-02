@@ -71,13 +71,13 @@ public struct QuizEngine: Sendable {
     public let mode: QuizMode
     public let region: QuizRegion
     public let totalQuestions: Int
-    public private(set) var queue: [QuizTarget]
+    private let queue: [QuizTarget]
     public private(set) var currentIndex: Int = 0
     public private(set) var score: Int = 0
     public private(set) var streak: Int = 0
     public private(set) var bestStreak: Int = 0
     public private(set) var correctCount: Int = 0
-    public private(set) var attemptsOnCurrent: Int = 0
+    private var attemptsOnCurrent: Int = 0
     public private(set) var revealedClueCount: Int = 1
     public private(set) var choices: [String] = []
     public private(set) var lastFeedback: QuizFeedback?

@@ -352,7 +352,9 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
         "Ori", "UMa", "Cas", "Cyg", "Sco", "Tau", "Leo", "Cru", "And", "Peg", "Gem", "Sgr", "Lyr", "CMa"
     ]
 
-    public init(repository: AtlasRepository) throws {
+    private lazy var constellationArtworkXYZ: [String: [SIMD3<Float>]] = repository.buildConstellationArtworkXYZ()
+
+    public init(repository: AtlasRepository, gpuData: AtlasStartupGPUData) throws {
         precondition(MemoryLayout<GlobeUniforms>.stride == 288, "GlobeUniforms stride must match Metal (288)")
         precondition(MemoryLayout<LineRenderParams>.stride == 32, "LineRenderParams stride must match Metal (32)")
         precondition(MemoryLayout<SurfacePinInstance>.stride == 80, "SurfacePinInstance stride must match Metal (80)")
@@ -513,16 +515,16 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
         self.kuiperBeltCount = kCount
 
         // Build border & timezone line buffers directly from flat [lat1,lon1,lat2,lon2,...]
-        let borderBytes = max(16, repository.borderSegments.count * 4)
-        self.borderLineBuffer = repository.borderSegments.isEmpty
+        let borderBytes = max(16, gpuData.borderSegments.count * 4)
+        self.borderLineBuffer = gpuData.borderSegments.isEmpty
             ? dev.makeBuffer(length: borderBytes, options: .storageModeShared)!
-            : dev.makeBuffer(bytes: repository.borderSegments, length: borderBytes, options: .storageModeShared)!
-        self.borderVertexCount = repository.borderSegments.count / 2
-        let tzBytes = max(16, repository.timezoneSegments.count * 4)
-        self.timezoneLineBuffer = repository.timezoneSegments.isEmpty
+            : dev.makeBuffer(bytes: gpuData.borderSegments, length: borderBytes, options: .storageModeShared)!
+        self.borderVertexCount = gpuData.borderSegments.count / 2
+        let tzBytes = max(16, gpuData.timezoneSegments.count * 4)
+        self.timezoneLineBuffer = gpuData.timezoneSegments.isEmpty
             ? dev.makeBuffer(length: tzBytes, options: .storageModeShared)!
-            : dev.makeBuffer(bytes: repository.timezoneSegments, length: tzBytes, options: .storageModeShared)!
-        self.timezoneVertexCount = repository.timezoneSegments.count / 2
+            : dev.makeBuffer(bytes: gpuData.timezoneSegments, length: tzBytes, options: .storageModeShared)!
+        self.timezoneVertexCount = gpuData.timezoneSegments.count / 2
 
         // Build stars buffer (r = 45 celestial sphere) — SIMD3<Float> already pads to 16 bytes
         struct StarVert {
@@ -536,7 +538,7 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
         precondition(MemoryLayout<WorldLineVert>.stride == 32, "WorldLineVert stride must match worldLineVD (32)")
         precondition(MemoryLayout<WorldLineVert>.offset(of: \.color) == 16)
         precondition(MemoryLayout<InteriorUniforms>.stride == 176, "InteriorUniforms stride must match Metal (176)")
-        let starVerts: [StarVert] = repository.stars.enumerated().map { idx, s in
+        let starVerts: [StarVert] = gpuData.stars.enumerated().map { idx, s in
             let p = SphereMath.raDecToUnitXYZ(raDeg: Double(s.raDeg), decDeg: Double(s.decDeg)) * 45.0
             let rgb = s.rgbColor
             let size = max(1.6, Float(6.2 - Double(s.mag)) * 1.15)
@@ -3480,7 +3482,7 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
                     for pt in entry.segmentsXYZ {
                         verts.append(WorldLineVert(pos: pt * 44.0, color: starCol))
                     }
-                    if let artPts = repository.constellationArtworkXYZ[entry.constellation.id] {
+                    if let artPts = constellationArtworkXYZ[entry.constellation.id] {
                         let artCol = highlighted ? SIMD4<Float>(0.48, 0.84, 1.0, 0.68) : SIMD4<Float>(0.42, 0.72, 1.0, 0.14)
                         for pt in artPts {
                             verts.append(WorldLineVert(pos: pt * 44.1, color: artCol))

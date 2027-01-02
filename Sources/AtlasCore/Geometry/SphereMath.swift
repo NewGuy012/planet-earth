@@ -44,7 +44,7 @@ public enum SphereMath {
     /// Computes day-of-year (1...366) and UTC fractional hour from Unix epoch seconds without ICU Calendar overhead.
     static func utcDayAndHour(for date: Date) -> (dayOfYear: Double, utcHours: Double) {
         let t = date.timeIntervalSince1970
-        let safeT = t.isFinite ? t : 0.0
+        let safeT = (t.isFinite && abs(t) <= 1e15) ? t : 0.0
         let secInDay = (safeT.truncatingRemainder(dividingBy: 86_400.0) + 86_400.0).truncatingRemainder(dividingBy: 86_400.0)
         let daysSinceEpoch = Int64(floor(safeT / 86_400.0))
         // Howard Hinnant's civil-from-days algorithm gives exact proleptic Gregorian year/month/day.
@@ -76,7 +76,9 @@ public enum SphereMath {
         let declinationDeg = -effTilt * cos(2.0 * .pi * (dayOfYear + 10.0) / 365.2422)
 
         // For Earth (24h solar day): subsolar longitude is 180° at 00:00 UTC, 0° at 12:00 UTC, -90° at 18:00 UTC
-        let effectivePeriod = abs(rotationPeriodHours) < 1.0 ? 24.0 : rotationPeriodHours
+        let rawT = date.timeIntervalSince1970
+        let safeT = (rawT.isFinite && abs(rawT) <= 1e15) ? rawT : 0.0
+        let effectivePeriod = (rotationPeriodHours.isFinite && abs(rotationPeriodHours) >= 1.0) ? rotationPeriodHours : 24.0
         let subsolarLonDeg: Double
         if abs(abs(effectivePeriod) - 23.934) < 0.2 {
             subsolarLonDeg = (12.0 - utcHours) * 15.0
@@ -84,13 +86,13 @@ public enum SphereMath {
             // Sync Moon lighting to its real 29.53-day synodic cycle (J2000 New Moon: Jan 6 2000 18:14 UTC)
             let synodicSec = 29.530588853 * 86_400.0
             let j2000NewMoonSec = 947_182_440.0
-            var frac = ((date.timeIntervalSince1970 - j2000NewMoonSec) / synodicSec).truncatingRemainder(dividingBy: 1.0)
+            var frac = ((safeT - j2000NewMoonSec) / synodicSec).truncatingRemainder(dividingBy: 1.0)
             if frac < 0 { frac += 1.0 }
             // New Moon (0.0) -> ±180° (Far Side lit), First Quarter (0.25) -> +90°E, Full Moon (0.5) -> 0° (Near Side lit)
             subsolarLonDeg = (0.5 - frac) * 360.0
         } else {
             // Normalize elapsed UTC hours against the body's sidereal rotation period
-            let hoursSinceEpoch = date.timeIntervalSince1970 / 3600.0
+            let hoursSinceEpoch = safeT / 3600.0
             let phase = (hoursSinceEpoch / effectivePeriod).truncatingRemainder(dividingBy: 1.0)
             subsolarLonDeg = -phase * 360.0
         }
@@ -156,6 +158,8 @@ public enum SphereMath {
 
     /// Great-circle (Haversine) distance in kilometers on a sphere of given radius.
     public static func greatCircleDistanceKm(from a: GeoPoint, to b: GeoPoint, radiusKm: Double) -> Double {
+        guard radiusKm.isFinite, radiusKm > 0,
+              a.lat.isFinite, a.lon.isFinite, b.lat.isFinite, b.lon.isFinite else { return 0 }
         let lat1 = a.lat * degToRad
         let lat2 = b.lat * degToRad
         let dLat = (b.lat - a.lat) * degToRad
@@ -202,7 +206,7 @@ public enum SphereMath {
         if abs(dLon) < 1e-12 {
             return abs(b.lat - a.lat) * degToRad * radiusKm
         }
-        let maxLat = 85.0
+        let maxLat = 89.9999
         let lat1 = max(-maxLat, min(maxLat, a.lat)) * degToRad
         let lat2 = max(-maxLat, min(maxLat, b.lat)) * degToRad
         let dLat = lat2 - lat1
@@ -260,10 +264,11 @@ public enum SphereMath {
         }
 
         let validGC = gcKm.isFinite && gcKm >= 1
-        let commercialMin = !validGC ? 0 : Int((gcKm / groundSpeedKmh * 60.0 + 35.0).rounded())
-        let supersonicMin = !validGC ? 0 : Int((gcKm / 2_150.0 * 60.0 + 25.0).rounded())
+        let cappedGC = min(1e12, gcKm)
+        let commercialMin = !validGC ? 0 : Int((cappedGC / groundSpeedKmh * 60.0 + 35.0).rounded())
+        let supersonicMin = !validGC ? 0 : Int((cappedGC / 2_150.0 * 60.0 + 25.0).rounded())
         // Suborbital ballistic Starship point-to-point scales gently from ~18 to ~42 min worldwide
-        let starshipMin = !validGC ? 0 : Int((18.0 + min(1.0, gcKm / 20_000.0) * 24.0).rounded())
+        let starshipMin = !validGC ? 0 : Int((18.0 + min(1.0, cappedGC / 20_000.0) * 24.0).rounded())
 
         return RouteComparison(
             start: start, end: end,
@@ -519,11 +524,15 @@ public enum SphereMath {
         return basis.position(eccentricAnomalyRad: solveEccentricAnomaly(e: basis.e, meanAnomalyRad: meanAnomalyRad))
     }
 
-    public static func eccentricOrbitVelocityDir(_ spec: EccentricOrbitSpec, timeSec: Double) -> SIMD3<Float> {
+    public static func eccentricOrbitState(_ spec: EccentricOrbitSpec, timeSec: Double) -> (position: SIMD3<Float>, velocityDir: SIMD3<Float>) {
         let basis = OrbitalBasis(spec)
         let m = Double(spec.initialMeanAnomalyRad) + timeSec * Double(spec.angularSpeed)
         let E = solveEccentricAnomaly(e: basis.e, meanAnomalyRad: m)
-        return basis.velocityDir(eccentricAnomalyRad: E, angularSpeed: spec.angularSpeed)
+        return (basis.position(eccentricAnomalyRad: E), basis.velocityDir(eccentricAnomalyRad: E, angularSpeed: spec.angularSpeed))
+    }
+
+    public static func eccentricOrbitVelocityDir(_ spec: EccentricOrbitSpec, timeSec: Double) -> SIMD3<Float> {
+        eccentricOrbitState(spec, timeSec: timeSec).velocityDir
     }
 
     public static func eccentricOrbitPoints(_ spec: EccentricOrbitSpec, steps: Int = 256) -> [SIMD3<Float>] {

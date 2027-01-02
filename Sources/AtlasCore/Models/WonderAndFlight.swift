@@ -1259,7 +1259,7 @@ public enum LandmarkCatalog {
         PlanetaryLandmark(
             id: "shackleton", bodyID: "moon", name: "Shackleton Crater (Artemis)",
             era: .planetary, status: .activeSite, locationName: "Lunar South Pole",
-            lat: -89.9, lon: 0.0, elevationMeters: 4_200,
+            lat: -89.9, lon: 0.0, elevationMeters: -2_900,
             yearBuilt: "Artemis III Region", dimensions: "21 km wide · 4.2 km deep",
             summary: "A south-polar crater whose sunlit rim provides near-continuous solar power right beside a permanently shadowed floor trapping water ice.",
             signatureRecord: "Sunlit rim above eternal ice trap",
@@ -1330,9 +1330,7 @@ public enum LandmarkCatalog {
         landmarksByBody[bodyID] ?? []
     }
 
-    public static var earthWonders: [PlanetaryLandmark] {
-        landmarks(for: "earth")
-    }
+    public static let earthWonders: [PlanetaryLandmark] = landmarksByBody["earth"] ?? []
 }
 
 // MARK: - Map Projections
@@ -1454,11 +1452,6 @@ public struct FlightPreset: Identifiable, Sendable {
 public struct SpaceXComponentMetric: Hashable, Sendable {
     public let label: String
     public let value: String
-
-    public init(label: String, value: String) {
-        self.label = label
-        self.value = value
-    }
 }
 
 public struct SpaceXStageHotspot: Identifiable, Hashable, Sendable {
@@ -1471,7 +1464,7 @@ public struct SpaceXStageHotspot: Identifiable, Hashable, Sendable {
     public let metrics: [SpaceXComponentMetric]
 }
 
-public enum SpaceXRocketID: String, CaseIterable, Identifiable, Sendable {
+public enum SpaceXRocketID: String, Identifiable, Sendable {
     case falcon1
     case falcon9
     case falconHeavy
@@ -1505,7 +1498,6 @@ public struct SpaceXMission: Identifiable, Hashable, Sendable {
     public let id: String
     public let bodyID: String
     public let title: String
-    public let shortLabel: String
     public let launchCoord: GeoPoint
     public let boosterLandCoord: GeoPoint
     public let orbitalTargetCoord: GeoPoint
@@ -1781,7 +1773,7 @@ public enum SpaceXCatalog {
     public static let missions: [SpaceXMission] = [
         SpaceXMission(
             id: "earth-launch", bodyID: "earth",
-            title: "Orbital Launch & Booster Return", shortLabel: "Orbital Launch & Return",
+            title: "Orbital Launch & Booster Return",
             launchCoord: GeoPoint(lat: 28.6084, lon: -80.6043),
             boosterLandCoord: GeoPoint(lat: 28.4858, lon: -80.5444),
             orbitalTargetCoord: GeoPoint(lat: 36.5, lon: -58.0),
@@ -1790,7 +1782,7 @@ public enum SpaceXCatalog {
         ),
         SpaceXMission(
             id: "starship-mars", bodyID: "mars",
-            title: "Starship · Mars Landing Plan", shortLabel: "Mars EDL",
+            title: "Starship · Mars Landing Plan",
             launchCoord: GeoPoint(lat: 18.0, lon: -115.0),
             boosterLandCoord: GeoPoint(lat: 47.0, lon: -172.0),
             orbitalTargetCoord: GeoPoint(lat: 47.0, lon: -172.0),
@@ -1799,12 +1791,15 @@ public enum SpaceXCatalog {
         )
     ]
 
+    private static let rocketByID: [SpaceXRocketID: SpaceXRocket] = Dictionary(uniqueKeysWithValues: rockets.map { ($0.id, $0) })
+    private static let missionByID: [String: SpaceXMission] = Dictionary(uniqueKeysWithValues: missions.map { ($0.id, $0) })
+
     public static func rocket(id: SpaceXRocketID) -> SpaceXRocket {
-        rockets.first { $0.id == id } ?? rockets[4]
+        rocketByID[id] ?? rocketByID[.starship]!
     }
 
     public static func mission(id: String) -> SpaceXMission {
-        missions.first { $0.id == id } ?? missions[0]
+        missionByID[id] ?? missions[0]
     }
 
     /// Subtle hidden launch/landing pad markers shown when zoomed in or Easter Egg is active.

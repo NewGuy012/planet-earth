@@ -7,17 +7,18 @@ struct RepositoryAndStoreTests {
 
     @Test("Bundled dataset contains 195 countries, 88 constellations, Wonders, Solar System, Missions & SpaceX fleet")
     func datasetIntegrity() throws {
-        let repo = try TestFixtures.repository()
+        let (repo, gpuData) = try AtlasRepository.loadBundledWithGPUData()
         #expect(repo.countries.count == 195)
         #expect(repo.constellations.count == 88)
-        #expect(repo.constellationArtworkXYZ.count == 30)
-        for (_, pts) in repo.constellationArtworkXYZ {
+        let artworkXYZ = repo.buildConstellationArtworkXYZ()
+        #expect(artworkXYZ.count == 30)
+        for (_, pts) in artworkXYZ {
             #expect(!pts.isEmpty && pts.count.isMultiple(of: 2))
             #expect(pts.allSatisfy { $0.x.isFinite && $0.y.isFinite && $0.z.isFinite })
         }
-        #expect(repo.stars.count >= 2_000)
-        #expect(repo.borderSegments.count >= 40_000 * 4)
-        #expect(repo.timezoneSegments.count >= 20_000 * 4)
+        #expect(gpuData.stars.count >= 2_000)
+        #expect(gpuData.borderSegments.count >= 40_000 * 4)
+        #expect(gpuData.timezoneSegments.count >= 20_000 * 4)
 
         // All countries have unique IDs 1...195 and non-empty clues
         let ids = Set(repo.countries.map(\.id))
@@ -105,7 +106,7 @@ struct RepositoryAndStoreTests {
         #expect(SpaceXCatalog.rocket(id: .falconHeavy).widthLabel == "WIDTH")
         #expect(SpaceXCatalog.rocket(id: .falcon9).widthLabel == "DIAMETER")
         #expect(SpaceXEngineCatalog.engines.count == 8)
-        #expect(SpaceXEngineCatalog.engines.allSatisfy { $0.hotspots.count >= 3 && $0.heightMeters > 0 && $0.nozzleDiameterMeters > 0 })
+        #expect(SpaceXEngineCatalog.engines.allSatisfy { $0.hotspots.count >= 3 && $0.heightMeters > 0 })
         #expect(SpaceXEngineCatalog.engine(id: .raptor3).evolution.count == 3)
     }
 
@@ -122,11 +123,8 @@ struct RepositoryAndStoreTests {
         #expect(!progress.overlays.interiorCutaway)
         #expect(!progress.plutoUnlocked && !progress.halleyUnlocked)
         progress.discoveredCountryISOs = ["USA", "JPN", "FRA"]
-        progress.visitedLandmarkIDs = ["giza"]
-        progress.spaceXUnlocked = true
         progress.plutoUnlocked = true
         progress.halleyUnlocked = true
-        progress.bestScoreByMode["locate"] = 900
         progress.overlays.autoRotate = true
         progress.overlays.solarZones = true
         progress.overlays.solarTimeOverride = Date(timeIntervalSince1970: 1_700_000_000)
@@ -138,8 +136,7 @@ struct RepositoryAndStoreTests {
 
         let reloaded = store.load()
         #expect(reloaded.discoveredCountryISOs == progress.discoveredCountryISOs)
-        #expect(reloaded.spaceXUnlocked && reloaded.plutoUnlocked && reloaded.halleyUnlocked)
-        #expect(reloaded.bestScoreByMode["locate"] == 900)
+        #expect(reloaded.plutoUnlocked && reloaded.halleyUnlocked)
         #expect(reloaded.overlays.autoRotate && reloaded.overlays.solarZones)
         #expect(reloaded.overlays.solarTimeOverride == nil)
 
@@ -172,7 +169,7 @@ struct RepositoryAndStoreTests {
         try Data("not valid json {{{".utf8).write(to: fileURL)
         let recovered = store.load()
         #expect(recovered.discoveredCountryISOs.isEmpty)
-        #expect(recovered.visitedBodyIDs == ["earth"])
+        #expect(!recovered.plutoUnlocked && !recovered.halleyUnlocked)
 
         // Oversized progress files (>1 MB) must be rejected without clobbering disk data
         let oversizedData = Data(repeating: 0x20, count: 1_100_000)

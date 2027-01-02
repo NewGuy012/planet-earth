@@ -59,7 +59,7 @@ public final class SafeURLSession: @unchecked Sendable {
     public func fetchBounded(
         url: URL,
         maxBytes: Int,
-        expectedContentTypePrefix: String? = nil
+        expectedMediaType: String? = nil
     ) async throws -> Data {
         try Self.validate(url: url)
         guard maxBytes > 0, maxBytes <= 10_000_000 else {
@@ -69,16 +69,18 @@ public final class SafeURLSession: @unchecked Sendable {
         try Task.checkCancellation()
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
         request.httpMethod = "GET"
-        request.setValue("PlanetEarthAtlas/1.0 (macOS)", forHTTPHeaderField: "User-Agent")
+        request.setValue("PlanetEarthAtlas/1.0.1 (macOS)", forHTTPHeaderField: "User-Agent")
 
         let task = session.dataTask(with: request)
         let taskID = task.taskIdentifier
         let proxy = delegateProxy
+        // Retain self across suspension so temporary SafeURLSession instances cannot deinit and cancel mid-flight.
+        defer { _ = self.session }
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 let state = TaskBufferState(
                     maxBytes: maxBytes,
-                    expectedContentTypePrefix: expectedContentTypePrefix,
+                    expectedMediaType: expectedMediaType,
                     continuation: continuation
                 )
                 proxy.register(state: state, for: taskID)
@@ -95,15 +97,15 @@ public final class SafeURLSession: @unchecked Sendable {
 
     private final class TaskBufferState: @unchecked Sendable {
         let maxBytes: Int
-        let expectedContentTypePrefix: String?
+        let expectedMediaType: String?
         var buffer = Data()
         var finished = false
         var continuation: CheckedContinuation<Data, Error>
         let lock = NSLock()
 
-        init(maxBytes: Int, expectedContentTypePrefix: String?, continuation: CheckedContinuation<Data, Error>) {
+        init(maxBytes: Int, expectedMediaType: String?, continuation: CheckedContinuation<Data, Error>) {
             self.maxBytes = maxBytes
-            self.expectedContentTypePrefix = expectedContentTypePrefix
+            self.expectedMediaType = expectedMediaType
             self.continuation = continuation
         }
 
@@ -191,7 +193,7 @@ public final class SafeURLSession: @unchecked Sendable {
                 completionHandler(.cancel)
                 return
             }
-            if let expected = st.expectedContentTypePrefix?.lowercased() {
+            if let expected = st.expectedMediaType?.lowercased() {
                 let rawCT = http.value(forHTTPHeaderField: "Content-Type") ?? ""
                 let mediaType = rawCT.split(separator: ";", maxSplits: 1).first
                     .map { $0.trimmingCharacters(in: .whitespaces).lowercased() } ?? ""
@@ -203,7 +205,7 @@ public final class SafeURLSession: @unchecked Sendable {
             }
             if http.expectedContentLength > 0, http.expectedContentLength <= Int64(st.maxBytes) {
                 st.lock.lock()
-                st.buffer.reserveCapacity(Int(http.expectedContentLength))
+                st.buffer.reserveCapacity(min(Int(http.expectedContentLength), 262_144))
                 st.lock.unlock()
             }
             completionHandler(.allow)
@@ -236,6 +238,16 @@ public final class SafeURLSession: @unchecked Sendable {
                 let data = st.buffer
                 st.lock.unlock()
                 st.finish(.success(data))
+            }
+        }
+        func urlSession(_ session: URLSession, didBecomeInvalidWithError error: Error?) {
+            lock.lock()
+            let pending = Array(states.values)
+            states.removeAll()
+            lock.unlock()
+            let err = error ?? CancellationError()
+            for st in pending {
+                st.finish(.failure(err))
             }
         }
     }

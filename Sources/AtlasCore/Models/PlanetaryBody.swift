@@ -1,7 +1,7 @@
 import Foundation
 import simd
 
-public enum BodyKind: String, Sendable, CaseIterable {
+public enum BodyKind: String, Sendable {
     case star
     case planet
     case dwarfPlanet
@@ -46,42 +46,12 @@ public struct PlanetaryLayer: Identifiable, Hashable, Sendable {
     public let tempLabel: String
     public let stateLabel: String
     public let composition: String
-
-    public init(
-        id: String,
-        name: String,
-        innerRadiusFraction: Float,
-        outerRadiusFraction: Float,
-        color: SIMD3<Float>,
-        emissive: Float = 0.0,
-        depthLabel: String,
-        tempLabel: String,
-        stateLabel: String,
-        composition: String
-    ) {
-        self.id = id
-        self.name = name
-        self.innerRadiusFraction = innerRadiusFraction
-        self.outerRadiusFraction = outerRadiusFraction
-        self.color = color
-        self.emissive = emissive
-        self.depthLabel = depthLabel
-        self.tempLabel = tempLabel
-        self.stateLabel = stateLabel
-        self.composition = composition
-    }
 }
 
 public struct SurfaceExperience: Hashable, Sendable {
     public let survivalTime: String
     public let feelTag: String
     public let summary: String
-
-    public init(survivalTime: String, feelTag: String, summary: String) {
-        self.survivalTime = survivalTime
-        self.feelTag = feelTag
-        self.summary = summary
-    }
 }
 
 public struct PlanetaryBody: Identifiable, Hashable, Sendable {
@@ -190,24 +160,6 @@ public struct SolarSystemOrbitSpec: Hashable, Sendable {
     public let inclinationDeg: Float
     public let initialPhaseRad: Float
     public let spinSpeedDegPerSec: Float
-
-    public init(
-        bodyID: String,
-        orbitRadius: Float,
-        visualRadius: Float,
-        angularSpeed: Float,
-        inclinationDeg: Float,
-        initialPhaseRad: Float,
-        spinSpeedDegPerSec: Float
-    ) {
-        self.bodyID = bodyID
-        self.orbitRadius = orbitRadius
-        self.visualRadius = visualRadius
-        self.angularSpeed = angularSpeed
-        self.inclinationDeg = inclinationDeg
-        self.initialPhaseRad = initialPhaseRad
-        self.spinSpeedDegPerSec = spinSpeedDegPerSec
-    }
 }
 
 public enum SolarSystemCatalog {
@@ -947,7 +899,6 @@ public enum SolarSystemCatalog {
 
     public static let sun: PlanetaryBody = byID["sun"]!
     public static let earth: PlanetaryBody = byID["earth"]!
-    public static let mars: PlanetaryBody = byID["mars"]!
     public static let pluto: PlanetaryBody = byID["pluto"]!
 
     public static let primaryBodies: [PlanetaryBody] = allBodies.filter { $0.kind == .star || $0.kind == .planet }
@@ -984,8 +935,8 @@ public enum SolarSystemCatalog {
 
 // MARK: - Planetary Interior Layers (All 25 Worlds)
 
-public enum PlanetaryInteriorCatalog {
-    public static let byBodyID: [String: [PlanetaryLayer]] = [
+private enum PlanetaryInteriorCatalog {
+    static let byBodyID: [String: [PlanetaryLayer]] = [
         "sun": [
             PlanetaryLayer(id: "sun-core", name: "Fusion Core", innerRadiusFraction: 0.0, outerRadiusFraction: 0.25, color: SIMD3(1.0, 0.96, 0.80), emissive: 1.4, depthLabel: "522,000–696,000 km", tempLabel: "15M °C", stateLabel: "Dense Plasma", composition: "H → He nuclear fusion reactor generating 99% of solar energy"),
             PlanetaryLayer(id: "sun-rad", name: "Radiative Zone", innerRadiusFraction: 0.25, outerRadiusFraction: 0.70, color: SIMD3(1.0, 0.64, 0.18), emissive: 0.9, depthLabel: "209,000–522,000 km", tempLabel: "2M–7M °C", stateLabel: "Ionized Plasma", composition: "Photons scatter for ~100,000 years outward through dense plasma"),

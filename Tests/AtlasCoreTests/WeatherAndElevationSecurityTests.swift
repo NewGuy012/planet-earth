@@ -117,7 +117,7 @@ struct WeatherAndElevationSecurityTests {
             return (resp, Data(repeating: 0x41, count: 4096))
         }
         await #expect(throws: SafeNetworkError.responseTooLarge(limit: 512)) {
-            _ = try await http.fetchBounded(url: apiURL, maxBytes: 512, expectedContentTypePrefix: "application/json")
+            _ = try await http.fetchBounded(url: apiURL, maxBytes: 512, expectedMediaType: "application/json")
         }
 
         // Oversized Content-Length header
@@ -126,7 +126,7 @@ struct WeatherAndElevationSecurityTests {
             return (resp, Data("{}".utf8))
         }
         await #expect(throws: SafeNetworkError.responseTooLarge(limit: 512)) {
-            _ = try await http.fetchBounded(url: apiURL, maxBytes: 512, expectedContentTypePrefix: "application/json")
+            _ = try await http.fetchBounded(url: apiURL, maxBytes: 512, expectedMediaType: "application/json")
         }
 
         // HTTP error status
@@ -144,7 +144,7 @@ struct WeatherAndElevationSecurityTests {
             return (resp, Data("{}".utf8))
         }
         await #expect(throws: SafeNetworkError.invalidContentType("application/json-evil")) {
-            _ = try await http.fetchBounded(url: apiURL, maxBytes: 512, expectedContentTypePrefix: "application/json")
+            _ = try await http.fetchBounded(url: apiURL, maxBytes: 512, expectedMediaType: "application/json")
         }
 
         // Invalid maxBytes bounds
@@ -183,12 +183,10 @@ struct WeatherAndElevationSecurityTests {
         defer { MockSecurityURLProtocol.handler = nil }
         let svc = WeatherService(http: SafeURLSession(additionalProtocolClasses: [MockSecurityURLProtocol.self]))
 
-        // Out-of-range temperature, wind, humidity, and elevation
+        // Out-of-range temperature and wind
         let badPayloads = [
-            #"{"current":{"temperature_2m":999.0,"relative_humidity_2m":50,"weather_code":0,"wind_speed_10m":12}}"#,
-            #"{"current":{"temperature_2m":21.0,"relative_humidity_2m":50,"weather_code":0,"wind_speed_10m":999}}"#,
-            #"{"current":{"temperature_2m":21.0,"relative_humidity_2m":-10,"weather_code":0,"wind_speed_10m":10}}"#,
-            #"{"current":{"temperature_2m":21.0,"relative_humidity_2m":150,"weather_code":0,"wind_speed_10m":10}}"#
+            #"{"current":{"temperature_2m":999.0,"weather_code":0,"wind_speed_10m":12}}"#,
+            #"{"current":{"temperature_2m":21.0,"weather_code":0,"wind_speed_10m":999}}"#
         ]
         for (idx, body) in badPayloads.enumerated() {
             MockSecurityURLProtocol.handler = { req in
@@ -223,7 +221,7 @@ struct WeatherAndElevationSecurityTests {
         MockSecurityURLProtocol.handler = { req in
             hits.withLock { $0 += 1 }
             let resp = try #require(HTTPURLResponse(url: req.url ?? WeatherService.gibsPrecipURL, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"]))
-            return (resp, Data(#"{"current":{"temperature_2m":20,"relative_humidity_2m":40,"weather_code":1,"wind_speed_10m":12}}"#.utf8))
+            return (resp, Data(#"{"current":{"temperature_2m":20,"weather_code":1,"wind_speed_10m":12}}"#.utf8))
         }
         for i in 0..<260 {
             _ = await svc.fetchCapitalWeather(countryISO: "C\(i)", lat: 0, lon: 0)

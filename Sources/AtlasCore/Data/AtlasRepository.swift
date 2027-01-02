@@ -2,21 +2,22 @@ import Foundation
 import Compression
 import simd
 
+public struct AtlasStartupGPUData: Sendable {
+    public let stars: [StarRecord]
+    /// Raw flat segments [lat1, lon1, lat2, lon2, ...]
+    public let borderSegments: [Float]
+    public let timezoneSegments: [Float]
+}
+
 public struct AtlasRepository: Sendable {
     public let resourceURL: URL
     public let countries: [Country]
     public let countryByID: [UInt8: Country]
     public let microstates: [Country]
     public let microstateVectors: [(id: UInt8, vec: SIMD3<Float>)]
-    public let stars: [StarRecord]
     public let constellations: [Constellation]
     /// Precomputed unit-sphere segment pairs [a0, b0, a1, b1, ...] plus bounding cone matching each constellation.
     public let precomputedConstellations: [(constellation: Constellation, segmentsXYZ: [SIMD3<Float>], boundCenter: SIMD3<Float>, boundRadius: Float)]
-    /// Precomputed unit-sphere line-pair segments [a0, b0, ...] for illustrated constellation outlines.
-    public let constellationArtworkXYZ: [String: [SIMD3<Float>]]
-    /// Raw flat segments [lat1, lon1, lat2, lon2, ...]
-    public let borderSegments: [Float]
-    public let timezoneSegments: [Float]
     public let hitTest: BodyHitTest
 
     public static let maskWidth = 4096
@@ -27,10 +28,14 @@ public struct AtlasRepository: Sendable {
     public static let demHeight = 512
 
     public static func loadBundled() throws -> AtlasRepository {
+        try loadBundledWithGPUData().repository
+    }
+
+    public static func loadBundledWithGPUData() throws -> (repository: AtlasRepository, gpuData: AtlasStartupGPUData) {
         guard let resURL = Bundle.module.url(forResource: "Resources", withExtension: nil) else {
             throw NSError(domain: "AtlasRepository", code: 1, userInfo: [NSLocalizedDescriptionKey: "Missing bundled Resources directory"])
         }
-        return try load(from: resURL)
+        return try loadWithGPUData(from: resURL)
     }
 
     private final class LoadBox<T>: @unchecked Sendable {
@@ -38,8 +43,12 @@ public struct AtlasRepository: Sendable {
     }
 
     public static func load(from resourceURL: URL) throws -> AtlasRepository {
+        try loadWithGPUData(from: resourceURL).repository
+    }
+
+    public static func loadWithGPUData(from resourceURL: URL) throws -> (repository: AtlasRepository, gpuData: AtlasStartupGPUData) {
         let countriesBox = LoadBox<[Country]>()
-        let celestialBox = LoadBox<(CelestialCatalog, [(constellation: Constellation, segmentsXYZ: [SIMD3<Float>], boundCenter: SIMD3<Float>, boundRadius: Float)], [String: [SIMD3<Float>]])>()
+        let celestialBox = LoadBox<(CelestialCatalog, [(constellation: Constellation, segmentsXYZ: [SIMD3<Float>], boundCenter: SIMD3<Float>, boundRadius: Float)])>()
         let bordersBox = LoadBox<[Float]>()
         let tzSegsBox = LoadBox<[Float]>()
         let countryMaskBox = LoadBox<[UInt8]>()
@@ -57,7 +66,6 @@ public struct AtlasRepository: Sendable {
                 celestialBox.result = Result {
                     let data = try Data(contentsOf: resourceURL.appendingPathComponent("celestial.json"))
                     let celestial = try JSONDecoder().decode(CelestialCatalog.self, from: data)
-                    var artwork: [String: [SIMD3<Float>]] = [:]
                     let precomputed: [(constellation: Constellation, segmentsXYZ: [SIMD3<Float>], boundCenter: SIMD3<Float>, boundRadius: Float)] = celestial.constellations.map { c in
                         let segs = c.segments
                         var pts: [SIMD3<Float>] = []
@@ -72,11 +80,9 @@ public struct AtlasRepository: Sendable {
                         var minDot: Float = 1.0
                         for p in pts { minDot = min(minDot, simd_dot(center, p)) }
                         let boundRadius = acos(max(-1.0, min(1.0, minDot)))
-                        let artPts = ConstellationArtwork.unitSegmentsXYZ(for: c, center: center, pointsXYZ: pts)
-                        if !artPts.isEmpty { artwork[c.id] = artPts }
                         return (c, pts, center, boundRadius)
                     }
-                    return (celestial, precomputed, artwork)
+                    return (celestial, precomputed)
                 }
             case 2:
                 bordersBox.result = Result { try loadSegments(from: resourceURL.appendingPathComponent("borders.bin")) }
@@ -120,12 +126,18 @@ public struct AtlasRepository: Sendable {
         }
 
         let countries = try countriesBox.result!.get()
-        let countryByID = Dictionary(uniqueKeysWithValues: countries.map { ($0.id, $0) })
+        var countryByID: [UInt8: Country] = [:]
+        countryByID.reserveCapacity(countries.count)
+        for country in countries {
+            guard countryByID.updateValue(country, forKey: country.id) == nil else {
+                throw NSError(domain: "AtlasRepository", code: 6, userInfo: [NSLocalizedDescriptionKey: "Duplicate country ID: \(country.id)"])
+            }
+        }
         let microstates = countries.filter(\.isMicrostate)
         let microstateVectors: [(id: UInt8, vec: SIMD3<Float>)] = microstates.map {
             ($0.id, SphereMath.latLonToUnitXYZ(latDeg: $0.centroidLat, lonDeg: $0.centroidLon))
         }
-        let (celestial, precomputedConstellations, constellationArtworkXYZ) = try celestialBox.result!.get()
+        let (celestial, precomputedConstellations) = try celestialBox.result!.get()
         let borderSegments = try bordersBox.result!.get()
         let timezoneSegments = try tzSegsBox.result!.get()
         let countryMask = try countryMaskBox.result!.get()
@@ -138,20 +150,33 @@ public struct AtlasRepository: Sendable {
             demWidth: demWidth, demHeight: demHeight, elevationMeters: demSamples
         )
 
-        return AtlasRepository(
+        let repository = AtlasRepository(
             resourceURL: resourceURL,
             countries: countries,
             countryByID: countryByID,
             microstates: microstates,
             microstateVectors: microstateVectors,
-            stars: celestial.stars,
             constellations: celestial.constellations,
             precomputedConstellations: precomputedConstellations,
-            constellationArtworkXYZ: constellationArtworkXYZ,
-            borderSegments: borderSegments,
-            timezoneSegments: timezoneSegments,
             hitTest: hitTest
         )
+        let gpuData = AtlasStartupGPUData(
+            stars: celestial.stars,
+            borderSegments: borderSegments,
+            timezoneSegments: timezoneSegments
+        )
+        return (repository, gpuData)
+    }
+
+    /// Computes unit-sphere line-pair segments [a0, b0, ...] for illustrated constellation outlines lazily on demand.
+    public func buildConstellationArtworkXYZ() -> [String: [SIMD3<Float>]] {
+        var artwork: [String: [SIMD3<Float>]] = [:]
+        artwork.reserveCapacity(30)
+        for entry in precomputedConstellations {
+            let artPts = ConstellationArtwork.unitSegmentsXYZ(for: entry.constellation, center: entry.boundCenter, pointsXYZ: entry.segmentsXYZ)
+            if !artPts.isEmpty { artwork[entry.constellation.id] = artPts }
+        }
+        return artwork
     }
 
     public func textureURL(named name: String, ext: String = "jpg") -> URL? {
@@ -184,11 +209,17 @@ public struct AtlasRepository: Sendable {
     }
 
     public func nearestCountryByArea(_ areaKm2: Double) -> (country: Country, ratio: Double)? {
-        guard areaKm2.isFinite, areaKm2 > 1, !countries.isEmpty else { return nil }
-        let best = countries.min {
-            abs(log(max(0.01, $0.areaKm2) / areaKm2)) < abs(log(max(0.01, $1.areaKm2) / areaKm2))
+        guard areaKm2.isFinite, areaKm2 >= 0.01, !countries.isEmpty else { return nil }
+        var best: Country?
+        var bestScore = Double.infinity
+        for c in countries where c.areaKm2.isFinite && c.areaKm2 > 0 {
+            let score = abs(log(c.areaKm2 / areaKm2))
+            if score < bestScore {
+                bestScore = score
+                best = c
+            }
         }
-        guard let c = best, c.areaKm2.isFinite, c.areaKm2 > 0 else { return nil }
+        guard let c = best else { return nil }
         return (c, areaKm2 / c.areaKm2)
     }
 
@@ -226,40 +257,58 @@ public struct AtlasRepository: Sendable {
 
     // MARK: - Binary Loaders
 
+    private static let maxSegmentCount = 500_000
+    private static let maxSegmentFileBytes = 4 + maxSegmentCount * 16
+
     static func loadSegments(from url: URL) throws -> [Float] {
         let raw = try Data(contentsOf: url)
-        let data: Data
         // "ZSEG" + UInt32 LE expectedBytes + zlib stream; raw segment counts are capped at 500_000 so magic never collides.
         if raw.count >= 8, raw.starts(with: [0x5A, 0x53, 0x45, 0x47]) {
             let expectedBytes = raw.withUnsafeBytes { ptr -> Int in
                 Int(UInt32(littleEndian: ptr.loadUnaligned(fromByteOffset: 4, as: UInt32.self)))
             }
-            guard expectedBytes >= 4, (expectedBytes - 4) % 16 == 0 else {
+            guard expectedBytes >= 4, expectedBytes <= maxSegmentFileBytes, (expectedBytes - 4) % 16 == 0 else {
                 throw NSError(domain: "AtlasRepository", code: 3, userInfo: [NSLocalizedDescriptionKey: "Invalid compressed segment header: \(url.lastPathComponent)"])
             }
-            data = try zlibDecompress(raw.subdata(in: 8..<raw.count), expectedBytes: expectedBytes)
-        } else {
-            data = raw
+            let payloadSlice = raw.dropFirst(8)
+            try validateZlibInputs(payloadSlice, expectedBytes: expectedBytes)
+            let floatCount = (expectedBytes - 4) / 4
+            // Decode directly into the destination [Float] buffer (+2 floats = header + 1-byte overflow sentinel) to avoid intermediate Data copies.
+            return try [Float](unsafeUninitializedCapacity: floatCount + 2) { dstBuf, initializedCount in
+                guard let dstBase = dstBuf.baseAddress else {
+                    throw NSError(domain: "AtlasRepository", code: 5, userInfo: [NSLocalizedDescriptionKey: "Buffer allocation failed"])
+                }
+                let rawBytes = UnsafeMutableRawPointer(dstBase).assumingMemoryBound(to: UInt8.self)
+                try decodeZlib(payloadSlice, expectedBytes: expectedBytes, capacity: expectedBytes + 1, into: rawBytes)
+                let segCount = UInt32(littleEndian: UnsafeRawPointer(rawBytes).loadUnaligned(as: UInt32.self))
+                guard segCount <= UInt32(maxSegmentCount), 4 + Int(segCount) * 16 == expectedBytes else {
+                    throw NSError(domain: "AtlasRepository", code: 3, userInfo: [NSLocalizedDescriptionKey: "Invalid segment file header: \(url.lastPathComponent)"])
+                }
+                if floatCount > 0 {
+                    memmove(rawBytes, rawBytes.advanced(by: 4), expectedBytes - 4)
+                }
+                initializedCount = floatCount
+            }
         }
-        guard data.count >= 4 else {
+        guard raw.count >= 4 else {
             throw NSError(domain: "AtlasRepository", code: 2, userInfo: [NSLocalizedDescriptionKey: "Truncated segments file: \(url.lastPathComponent)"])
         }
-        let segCount = data.withUnsafeBytes { ptr -> UInt32 in
+        let segCount = raw.withUnsafeBytes { ptr -> UInt32 in
             UInt32(littleEndian: ptr.loadUnaligned(as: UInt32.self))
         }
-        guard segCount <= 500_000 else {
+        guard segCount <= UInt32(maxSegmentCount) else {
             throw NSError(domain: "AtlasRepository", code: 3, userInfo: [NSLocalizedDescriptionKey: "Invalid segment file header: \(url.lastPathComponent)"])
         }
         let expectedBytes = 4 + Int(segCount) * 16
-        guard data.count == expectedBytes else {
+        guard raw.count == expectedBytes else {
             throw NSError(domain: "AtlasRepository", code: 3, userInfo: [NSLocalizedDescriptionKey: "Invalid segment file header: \(url.lastPathComponent)"])
         }
         guard segCount > 0 else { return [] }
         let floatCount = Int(segCount) * 4
         let payloadBytes = expectedBytes - 4
         return [Float](unsafeUninitializedCapacity: floatCount) { dstBuf, initializedCount in
-            data.withUnsafeBytes { raw in
-                guard let base = raw.baseAddress, let dstBase = dstBuf.baseAddress else {
+            raw.withUnsafeBytes { src in
+                guard let base = src.baseAddress, let dstBase = dstBuf.baseAddress else {
                     initializedCount = 0
                     return
                 }
@@ -308,16 +357,6 @@ public struct AtlasRepository: Sendable {
     }
 
     public static func zlibDecompress(_ compressed: Data, expectedBytes: Int) throws -> Data {
-        try validateZlibInputs(compressed, expectedBytes: expectedBytes)
-        let capacity = expectedBytes + 1
-        var dst = Data(count: capacity)
-        try dst.withUnsafeMutableBytes { dstPtr in
-            guard let dstBase = dstPtr.bindMemory(to: UInt8.self).baseAddress else {
-                throw NSError(domain: "AtlasRepository", code: 5, userInfo: [NSLocalizedDescriptionKey: "Buffer allocation failed"])
-            }
-            try decodeZlib(compressed, expectedBytes: expectedBytes, capacity: capacity, into: dstBase)
-        }
-        dst.count = expectedBytes
-        return dst
+        Data(try zlibDecompressBytes(compressed, expectedBytes: expectedBytes))
     }
 }

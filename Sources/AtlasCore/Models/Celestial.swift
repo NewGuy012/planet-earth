@@ -49,7 +49,7 @@ public struct Constellation: Codable, Identifiable, Sendable, Hashable {
     public let segments: [Float] // Flat [ra1, dec1, ra2, dec2, ...]
 }
 
-public struct CelestialCatalog: Codable, Sendable {
+struct CelestialCatalog: Codable, Sendable {
     public let stars: [StarRecord]
     public let constellations: [Constellation]
 }

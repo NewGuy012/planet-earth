@@ -34,17 +34,45 @@ public struct BodyHitTest: Sendable {
         self.elevationMeters = elevationMeters
     }
 
-    /// O(1) lookup of country ID (1...195) or nil for ocean.
-    public func countryID(at point: GeoPoint) -> UInt8? {
-        guard maskWidth > 0, maskHeight > 0,
-              case let (total, false) = maskWidth.multipliedReportingOverflow(by: maskHeight),
-              countryMask.count == total,
+    private static func equirectangularIndex(for point: GeoPoint, width: Int, height: Int, count: Int) -> Int? {
+        guard width > 0, height > 0,
+              case let (total, false) = width.multipliedReportingOverflow(by: height),
+              count == total,
               point.lat.isFinite, point.lon.isFinite else { return nil }
         let u = (point.lon + 180.0) / 360.0
         let v = (90.0 - point.lat) / 180.0
-        let x = max(0, min(maskWidth - 1, Int(u * Double(maskWidth))))
-        let y = max(0, min(maskHeight - 1, Int(v * Double(maskHeight))))
-        let id = countryMask[y * maskWidth + x]
+        let x = max(0, min(width - 1, Int(u * Double(width))))
+        let y = max(0, min(height - 1, Int(v * Double(height))))
+        return y * width + x
+    }
+
+    private static func nearestByDot<T>(
+        to point: GeoPoint,
+        thresholdDeg: Double,
+        candidates: [T],
+        vector: (T) -> SIMD3<Float>
+    ) -> T? {
+        guard thresholdDeg > 0, thresholdDeg.isFinite,
+              point.lat.isFinite, point.lon.isFinite else { return nil }
+        let targetVec = SphereMath.latLonToUnitXYZ(latDeg: point.lat, lonDeg: point.lon)
+        var bestDot = Float(cos(min(180.0, thresholdDeg) * SphereMath.degToRad))
+        var best: T?
+        for item in candidates {
+            let d = simd_dot(targetVec, vector(item))
+            if d >= bestDot {
+                bestDot = d
+                best = item
+            }
+        }
+        return best
+    }
+
+    /// O(1) lookup of country ID (1...195) or nil for ocean.
+    public func countryID(at point: GeoPoint) -> UInt8? {
+        guard let idx = Self.equirectangularIndex(for: point, width: maskWidth, height: maskHeight, count: countryMask.count) else {
+            return nil
+        }
+        let id = countryMask[idx]
         return id == 0 ? nil : id
     }
 
@@ -55,36 +83,17 @@ public struct BodyHitTest: Sendable {
         assistAngularDeg: Double = 0.85
     ) -> UInt8? {
         let exact = countryID(at: point)
-        guard assistAngularDeg > 0, assistAngularDeg.isFinite,
-              point.lat.isFinite, point.lon.isFinite else { return exact }
-        let targetVec = SphereMath.latLonToUnitXYZ(latDeg: point.lat, lonDeg: point.lon)
         let radiusDeg = exact == nil ? assistAngularDeg : min(0.45, assistAngularDeg * 0.6)
-        let minDot = Float(cos(radiusDeg * SphereMath.degToRad))
-        var bestID: UInt8?
-        var bestDot = minDot
-        for ms in microstateVectors {
-            let d = simd_dot(targetVec, ms.vec)
-            if d >= bestDot {
-                bestDot = d
-                bestID = ms.id
-            }
-        }
-        return bestID ?? exact
+        return Self.nearestByDot(to: point, thresholdDeg: radiusDeg, candidates: microstateVectors, vector: \.vec)?.id ?? exact
     }
 
     /// O(1) lookup of real political UTC offset in hours (e.g., 5.5 for India, 5.75 for Nepal, 8.0 for China).
     public func utcOffsetHours(at point: GeoPoint) -> Double {
         guard point.lat.isFinite, point.lon.isFinite else { return 0 }
-        guard tzMaskWidth > 0, tzMaskHeight > 0,
-              case let (total, false) = tzMaskWidth.multipliedReportingOverflow(by: tzMaskHeight),
-              timezoneMask.count == total else {
+        guard let idx = Self.equirectangularIndex(for: point, width: tzMaskWidth, height: tzMaskHeight, count: timezoneMask.count) else {
             return max(-12.0, min(14.0, (point.lon / 15.0).rounded()))
         }
-        let u = (point.lon + 180.0) / 360.0
-        let v = (90.0 - point.lat) / 180.0
-        let x = max(0, min(tzMaskWidth - 1, Int(u * Double(tzMaskWidth))))
-        let y = max(0, min(tzMaskHeight - 1, Int(v * Double(tzMaskHeight))))
-        let raw = timezoneMask[y * tzMaskWidth + x]
+        let raw = timezoneMask[idx]
         if raw == 0 {
             return max(-12.0, min(14.0, (point.lon / 15.0).rounded()))
         }
@@ -124,19 +133,9 @@ public struct BodyHitTest: Sendable {
         landmarks: [PlanetaryLandmark],
         thresholdDeg: Double = 3.2
     ) -> PlanetaryLandmark? {
-        guard thresholdDeg > 0, thresholdDeg.isFinite,
-              point.lat.isFinite, point.lon.isFinite else { return nil }
-        let pVec = SphereMath.latLonToUnitXYZ(latDeg: point.lat, lonDeg: point.lon)
-        var bestDot = Float(cos(thresholdDeg * SphereMath.degToRad))
-        var best: PlanetaryLandmark?
-        for lm in landmarks {
-            let d = simd_dot(pVec, SphereMath.latLonToUnitXYZ(latDeg: lm.lat, lonDeg: lm.lon))
-            if d >= bestDot {
-                bestDot = d
-                best = lm
-            }
+        nearestByDot(to: point, thresholdDeg: thresholdDeg, candidates: landmarks) {
+            SphereMath.latLonToUnitXYZ(latDeg: $0.lat, lonDeg: $0.lon)
         }
-        return best
     }
 
     /// Finds nearest constellation to a deep-space ray direction using precomputed unit-sphere segments and bounding cones.
@@ -145,14 +144,16 @@ public struct BodyHitTest: Sendable {
         precomputed: [(constellation: Constellation, segmentsXYZ: [SIMD3<Float>], boundCenter: SIMD3<Float>, boundRadius: Float)],
         thresholdRad: Float = 0.055
     ) -> Constellation? {
+        let lenSq = simd_length_squared(rayDir)
         guard thresholdRad > 0, thresholdRad.isFinite,
               rayDir.x.isFinite, rayDir.y.isFinite, rayDir.z.isFinite,
-              simd_length_squared(rayDir) > 1e-8 else { return nil }
-        let r = simd_normalize(rayDir)
+              lenSq.isFinite, lenSq > 1e-8 else { return nil }
+        let clampedThreshold = min(Float.pi, thresholdRad)
+        let r = rayDir / sqrt(lenSq)
         var best: Constellation?
-        var bestDot = cos(thresholdRad)
+        var bestDot = cos(clampedThreshold)
         for entry in precomputed {
-            let maxAng = min(Float.pi, entry.boundRadius + thresholdRad)
+            let maxAng = min(Float.pi, entry.boundRadius + clampedThreshold)
             if simd_dot(r, entry.boundCenter) < cos(maxAng) { continue }
             let pts = entry.segmentsXYZ
             var i = 0
@@ -192,18 +193,9 @@ public struct BodyHitTest: Sendable {
         bodyID: String,
         thresholdDeg: Double = 2.6
     ) -> String? {
-        guard thresholdDeg > 0, thresholdDeg.isFinite,
-              point.lat.isFinite, point.lon.isFinite else { return nil }
-        let pVec = SphereMath.latLonToUnitXYZ(latDeg: point.lat, lonDeg: point.lon)
-        var bestDot = Float(cos(thresholdDeg * SphereMath.degToRad))
-        var bestID: String?
-        for pad in SpaceXCatalog.hiddenPads where pad.bodyID == bodyID {
-            let d = simd_dot(pVec, SphereMath.latLonToUnitXYZ(latDeg: pad.point.lat, lonDeg: pad.point.lon))
-            if d >= bestDot {
-                bestDot = d
-                bestID = pad.missionID
-            }
-        }
-        return bestID
+        let pads = SpaceXCatalog.hiddenPads.filter { $0.bodyID == bodyID }
+        return nearestByDot(to: point, thresholdDeg: thresholdDeg, candidates: pads) {
+            SphereMath.latLonToUnitXYZ(latDeg: $0.point.lat, lonDeg: $0.point.lon)
+        }?.missionID
     }
 }

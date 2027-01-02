@@ -14,26 +14,6 @@ public struct EccentricOrbitSpec: Hashable, Sendable, Identifiable {
 
     public var perihelion: Float { semiMajorAxis * (1.0 - eccentricity) }
     public var aphelion: Float { semiMajorAxis * (1.0 + eccentricity) }
-
-    public init(
-        id: String,
-        semiMajorAxis: Float,
-        eccentricity: Float,
-        inclinationDeg: Float,
-        ascendingNodeDeg: Float,
-        argPeriapsisDeg: Float,
-        angularSpeed: Float,
-        initialMeanAnomalyRad: Float
-    ) {
-        self.id = id
-        self.semiMajorAxis = semiMajorAxis
-        self.eccentricity = eccentricity
-        self.inclinationDeg = inclinationDeg
-        self.ascendingNodeDeg = ascendingNodeDeg
-        self.argPeriapsisDeg = argPeriapsisDeg
-        self.angularSpeed = angularSpeed
-        self.initialMeanAnomalyRad = initialMeanAnomalyRad
-    }
 }
 
 public struct SolarSystemZone: Identifiable, Hashable, Sendable {
@@ -191,28 +171,36 @@ public struct SizeLineupEntry: Equatable, Sendable {
     public let position: SIMD3<Float>
     public let visualRadius: Float
 
-    public init(bodyID: String, position: SIMD3<Float>, visualRadius: Float) {
-        self.bodyID = bodyID
-        self.position = position
-        self.visualRadius = visualRadius
-    }
-
     public static func comparisonSubtitle(for body: PlanetaryBody) -> String {
+        guard body.meanRadiusKm.isFinite, body.meanRadiusKm > 0 else { return "Size unavailable" }
         let earthR = SolarSystemCatalog.earth.meanRadiusKm
         let dRatio = body.meanRadiusKm / earthR
         let vRatio = dRatio * dRatio * dRatio
         if body.id == "earth" {
             return "1.00× Reference · \(Int(body.diameterKm.rounded()).formatted()) km diameter"
         }
-        let dStr = dRatio >= 10.0 ? String(format: "%.1f×", dRatio) : String(format: "%.2f×", dRatio)
+        let dStr: String
+        if dRatio >= 10.0 {
+            dStr = String(format: "%.1f×", dRatio)
+        } else if dRatio >= 0.01 {
+            dStr = String(format: "%.2f×", dRatio)
+        } else {
+            dStr = String(format: "%.4f×", dRatio)
+        }
         let vStr: String
         if vRatio >= 2.0 {
-            vStr = "\(Int(vRatio.rounded()).formatted()) Earths by volume"
+            vStr = "\(Int(min(vRatio, 1e15).rounded()).formatted()) Earths by volume"
         } else if vRatio >= 0.85 {
             vStr = "≈ Earth's twin by volume"
         } else {
-            let inv = Int((1.0 / max(1e-6, vRatio)).rounded())
-            vStr = "\(inv.formatted())× smaller by volume"
+            let inv = 1.0 / max(1e-12, vRatio)
+            if inv >= 1_000_000_000.0 {
+                vStr = String(format: "%.2fB× smaller by volume", inv / 1_000_000_000.0)
+            } else if inv >= 1_000_000.0 {
+                vStr = String(format: "%.1fM× smaller by volume", inv / 1_000_000.0)
+            } else {
+                vStr = "\(Int(inv.rounded()).formatted())× smaller by volume"
+            }
         }
         return "\(dStr) Earth width · \(vStr)"
     }
@@ -310,7 +298,9 @@ public enum SolarSystemPhenomenaCatalog {
         )
     ]
 
+    private static let byID: [String: SolarSystemZone] = Dictionary(uniqueKeysWithValues: zones.map { ($0.id, $0) })
+
     public static func zone(id: String) -> SolarSystemZone? {
-        zones.first { $0.id == id }
+        byID[id]
     }
 }

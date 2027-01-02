@@ -1021,7 +1021,7 @@ private struct SpaceXWebcastOverlayView: View {
     private func bottomTelemetryBand(state: SpaceXFlightState) -> some View {
         let tSec = state.missionSeconds
         let clockStr = String(format: "T+%02d:%02d:%02d", tSec / 3600, (tSec / 60) % 60, tSec % 60)
-        let activeIdx = vehicle.milestones.firstIndex { $0.id == state.activeMilestoneID } ?? 0
+        let activeIdx = state.activeMilestoneIndex
         let nextMilestone = (activeIdx + 1 < vehicle.milestones.count) ? vehicle.milestones[activeIdx + 1] : nil
 
         return HStack(alignment: .bottom, spacing: 24) {

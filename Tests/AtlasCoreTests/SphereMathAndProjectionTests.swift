@@ -115,8 +115,9 @@ struct SphereMathAndProjectionTests {
         #expect(earthRoute.starshipMinutes < earthRoute.supersonicMinutes)
 
         // Same angular separation on Mars scales linearly by meanRadiusKm ratio
-        let marsDist = SphereMath.greatCircleDistanceKm(from: nyc, to: tokyo, radiusKm: SolarSystemCatalog.mars.meanRadiusKm)
-        let expectedRatio = SolarSystemCatalog.mars.meanRadiusKm / SolarSystemCatalog.earth.meanRadiusKm
+        let marsBody = SolarSystemCatalog.body(id: "mars")
+        let marsDist = SphereMath.greatCircleDistanceKm(from: nyc, to: tokyo, radiusKm: marsBody.meanRadiusKm)
+        let expectedRatio = marsBody.meanRadiusKm / SolarSystemCatalog.earth.meanRadiusKm
         #expect(abs((marsDist / earthRoute.greatCircleKm) - expectedRatio) < 1e-5)
     }
 
