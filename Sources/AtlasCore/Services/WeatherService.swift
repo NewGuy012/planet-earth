@@ -27,11 +27,18 @@ public actor WeatherService {
 
     private let http: SafeURLSession
     private var cachedPrecip: (data: Data, fetchedAt: Date)?
+    private var inFlightPrecip: Task<Data?, Never>?
     private var cachedGrid: GlobalWeatherGrid?
+    private var inFlightGrid: Task<GlobalWeatherGrid, Never>?
     private var capitalCache: [String: CapitalWeather] = [:]
 
     public init(http: SafeURLSession = SafeURLSession()) {
         self.http = http
+    }
+
+    private static func isFresh(_ fetchedAt: Date, ttl: TimeInterval) -> Bool {
+        let age = Date().timeIntervalSince(fetchedAt)
+        return age >= 0 && age < ttl
     }
 
     /// Validates PNG magic signature and bounded pixel dimensions to defend against decompression bombs.
@@ -50,28 +57,36 @@ public actor WeatherService {
 
     /// Fetches live NASA GIBS IMERG precipitation overlay PNG, returning nil on error so caller falls back offline.
     public func fetchGlobalPrecipitationPNG() async -> Data? {
-        if let cached = cachedPrecip, Date().timeIntervalSince(cached.fetchedAt) < 1_800 {
+        if let cached = cachedPrecip, Self.isFresh(cached.fetchedAt, ttl: 1_800) {
             return cached.data
         }
-        do {
-            let data = try await http.fetchBounded(
-                url: Self.gibsPrecipURL,
-                maxBytes: Self.maxPrecipBytes,
-                expectedContentTypePrefix: "image/png"
-            )
-            guard Self.isValidPNG(data) else { return nil }
-            cachedPrecip = (data, .now)
-            return data
-        } catch {
-            return nil
+        if let task = inFlightPrecip { return await task.value }
+        let http = self.http
+        let task = Task<Data?, Never> {
+            do {
+                let data = try await http.fetchBounded(
+                    url: Self.gibsPrecipURL,
+                    maxBytes: Self.maxPrecipBytes,
+                    expectedContentTypePrefix: "image/png"
+                )
+                return Self.isValidPNG(data) ? data : nil
+            } catch {
+                return nil
+            }
         }
+        inFlightPrecip = task
+        let result = await task.value
+        inFlightPrecip = nil
+        if let result { cachedPrecip = (result, .now) }
+        return result
     }
 
     /// Fetches live 12x6 global temperature & cloud grid from Open-Meteo in one batched call.
     public func fetchGlobalWeatherGrid() async -> GlobalWeatherGrid {
-        if let cached = cachedGrid, cached.isLive, Date().timeIntervalSince(cached.fetchedAt) < 1_800 {
+        if let cached = cachedGrid, cached.isLive, Self.isFresh(cached.fetchedAt, ttl: 1_800) {
             return cached
         }
+        if let task = inFlightGrid { return await task.value }
         let cols = 12
         let rows = 6
         var lats: [String] = []
@@ -95,44 +110,50 @@ public actor WeatherService {
         guard let url = comps.url else {
             return Self.offlineSeasonalWeatherGrid()
         }
-        do {
-            let data = try await http.fetchBounded(
-                url: url,
-                maxBytes: Self.maxGridBytes,
-                expectedContentTypePrefix: "application/json"
-            )
-            struct Entry: Decodable {
-                struct Current: Decodable {
-                    let temperature_2m: Double?
-                    let cloud_cover: Double?
+        let http = self.http
+        let task = Task<GlobalWeatherGrid, Never> {
+            do {
+                let data = try await http.fetchBounded(
+                    url: url,
+                    maxBytes: Self.maxGridBytes,
+                    expectedContentTypePrefix: "application/json"
+                )
+                struct Entry: Decodable {
+                    struct Current: Decodable {
+                        let temperature_2m: Double?
+                        let cloud_cover: Double?
+                    }
+                    let current: Current?
                 }
-                let current: Current?
-            }
-            let entries = try JSONDecoder().decode([Entry].self, from: data)
-            guard entries.count == cols * rows else {
-                return Self.offlineSeasonalWeatherGrid()
-            }
-            var rgba = [UInt8](repeating: 255, count: cols * rows * 4)
-            for i in 0..<(cols * rows) {
-                let rawTemp = entries[i].current?.temperature_2m ?? 12.0
-                let rawCloud = entries[i].current?.cloud_cover ?? 35.0
-                guard rawTemp.isFinite, rawTemp >= -100, rawTemp <= 70,
-                      rawCloud.isFinite, rawCloud >= 0, rawCloud <= 100 else {
+                let entries = try JSONDecoder().decode([Entry].self, from: data)
+                guard entries.count == cols * rows else {
                     return Self.offlineSeasonalWeatherGrid()
                 }
-                let tNorm = max(0.0, min(1.0, (rawTemp + 45.0) / 90.0))
-                let cNorm = max(0.0, min(1.0, rawCloud / 100.0))
-                rgba[i * 4 + 0] = UInt8((tNorm * 255.0).rounded())
-                rgba[i * 4 + 1] = UInt8((cNorm * 255.0).rounded())
-                rgba[i * 4 + 2] = 0
-                rgba[i * 4 + 3] = 255
+                var rgba = [UInt8](repeating: 255, count: cols * rows * 4)
+                for i in 0..<(cols * rows) {
+                    let rawTemp = entries[i].current?.temperature_2m ?? 12.0
+                    let rawCloud = entries[i].current?.cloud_cover ?? 35.0
+                    guard rawTemp.isFinite, rawTemp >= -100, rawTemp <= 70,
+                          rawCloud.isFinite, rawCloud >= 0, rawCloud <= 100 else {
+                        return Self.offlineSeasonalWeatherGrid()
+                    }
+                    let tNorm = max(0.0, min(1.0, (rawTemp + 45.0) / 90.0))
+                    let cNorm = max(0.0, min(1.0, rawCloud / 100.0))
+                    rgba[i * 4 + 0] = UInt8((tNorm * 255.0).rounded())
+                    rgba[i * 4 + 1] = UInt8((cNorm * 255.0).rounded())
+                    rgba[i * 4 + 2] = 0
+                    rgba[i * 4 + 3] = 255
+                }
+                return GlobalWeatherGrid(width: cols, height: rows, rgbaBytes: rgba, fetchedAt: .now, isLive: true)
+            } catch {
+                return Self.offlineSeasonalWeatherGrid()
             }
-            let grid = GlobalWeatherGrid(width: cols, height: rows, rgbaBytes: rgba, fetchedAt: .now, isLive: true)
-            cachedGrid = grid
-            return grid
-        } catch {
-            return Self.offlineSeasonalWeatherGrid()
         }
+        inFlightGrid = task
+        let grid = await task.value
+        inFlightGrid = nil
+        if grid.isLive { cachedGrid = grid }
+        return grid
     }
 
     public static func offlineSeasonalWeatherGrid(date: Date = .now) -> GlobalWeatherGrid {
@@ -165,7 +186,7 @@ public actor WeatherService {
 
     public func fetchCapitalWeather(countryISO: String, lat: Double, lon: Double) async -> CapitalWeather? {
         guard lat.isFinite, lon.isFinite, abs(lat) <= 90, abs(lon) <= 180 else { return nil }
-        if let cached = capitalCache[countryISO], Date().timeIntervalSince(cached.fetchedAt) < 900 {
+        if let cached = capitalCache[countryISO], Self.isFresh(cached.fetchedAt, ttl: 900) {
             return cached
         }
         var comps = URLComponents(string: "https://api.open-meteo.com/v1/forecast")!
@@ -204,8 +225,7 @@ public actor WeatherService {
                 fetchedAt: .now
             )
             if capitalCache.count >= Self.maxCapitalCacheEntries {
-                let now = Date()
-                capitalCache = capitalCache.filter { now.timeIntervalSince($0.value.fetchedAt) < 900 }
+                capitalCache = capitalCache.filter { Self.isFresh($0.value.fetchedAt, ttl: 900) }
                 if capitalCache.count >= Self.maxCapitalCacheEntries,
                    let oldestKey = capitalCache.min(by: { $0.value.fetchedAt < $1.value.fetchedAt })?.key {
                     capitalCache.removeValue(forKey: oldestKey)

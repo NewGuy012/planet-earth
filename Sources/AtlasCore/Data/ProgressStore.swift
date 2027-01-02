@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 public struct AtlasProgress: Codable, Equatable, Sendable {
@@ -38,23 +39,43 @@ public final class ProgressStore: @unchecked Sendable {
         if let fileURL {
             self.fileURL = fileURL
         } else {
-            let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-            self.fileURL = appSupport.appendingPathComponent("PlanetEarth/progress.json")
+            self.fileURL = URL.applicationSupportDirectory.appendingPathComponent("PlanetEarth/progress.json")
         }
     }
 
     public func load() -> AtlasProgress {
         lock.lock()
         defer { lock.unlock() }
-        let fm = FileManager.default
-        guard fm.fileExists(atPath: fileURL.path) else { return AtlasProgress() }
+        // O_NOFOLLOW + O_NONBLOCK prevents symlink size bypass and FIFO hangs.
+        let fd = Darwin.open(fileURL.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+        guard fd >= 0 else { return AtlasProgress() }
+        defer { Darwin.close(fd) }
         do {
-            let attrs = try fm.attributesOfItem(atPath: fileURL.path)
-            if let size = attrs[.size] as? Int, size > Self.maxFileBytes {
+            var st = stat()
+            guard fstat(fd, &st) == 0,
+                  (st.st_mode & S_IFMT) == S_IFREG,
+                  st.st_size >= 0,
+                  st.st_size <= off_t(Self.maxFileBytes) else {
                 return AtlasProgress()
             }
-            let data = try Data(contentsOf: fileURL)
-            guard data.count <= Self.maxFileBytes else { return AtlasProgress() }
+            var data = Data()
+            data.reserveCapacity(Int(st.st_size))
+            var chunk = [UInt8](repeating: 0, count: 16_384)
+            while true {
+                let n = chunk.withUnsafeMutableBytes { buf in
+                    Darwin.read(fd, buf.baseAddress, buf.count)
+                }
+                if n > 0 {
+                    if data.count + n > Self.maxFileBytes { return AtlasProgress() }
+                    data.append(chunk, count: n)
+                } else if n == 0 {
+                    break
+                } else if errno == EINTR {
+                    continue
+                } else {
+                    return AtlasProgress()
+                }
+            }
             var decoded = try JSONDecoder().decode(AtlasProgress.self, from: data)
             // Always launch with live solar time unless user explicitly scrubs during session
             decoded.overlays.solarTimeOverride = nil
@@ -78,8 +99,33 @@ public final class ProgressStore: @unchecked Sendable {
             sanitized.overlays.solarTimeOverride = nil
             let data = try JSONEncoder().encode(sanitized)
             guard data.count <= Self.maxFileBytes else { return }
-            try data.write(to: fileURL, options: .atomic)
-            try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: fileURL.path)
+
+            let tmpURL = dir.appendingPathComponent(".\(fileURL.lastPathComponent).tmp.\(UUID().uuidString)")
+            // Create temp file directly with mode 0600 (no world-readable window before rename).
+            let fd = Darwin.open(tmpURL.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)
+            guard fd >= 0 else { return }
+            var renamed = false
+            defer {
+                Darwin.close(fd)
+                if !renamed { Darwin.unlink(tmpURL.path) }
+            }
+            let wroteAll = data.withUnsafeBytes { raw -> Bool in
+                guard let base = raw.baseAddress else { return data.isEmpty }
+                var writtenTotal = 0
+                while writtenTotal < raw.count {
+                    let n = Darwin.write(fd, base.advanced(by: writtenTotal), raw.count - writtenTotal)
+                    if n > 0 {
+                        writtenTotal += n
+                    } else if n < 0 && errno == EINTR {
+                        continue
+                    } else {
+                        return false
+                    }
+                }
+                return true
+            }
+            guard wroteAll, Darwin.rename(tmpURL.path, fileURL.path) == 0 else { return }
+            renamed = true
         } catch {
             // Persistence failure should never crash the interactive atlas
         }

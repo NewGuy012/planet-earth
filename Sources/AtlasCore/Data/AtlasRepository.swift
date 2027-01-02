@@ -136,17 +136,23 @@ public struct AtlasRepository: Sendable {
     }
 
     public func nearestCountryByArea(_ areaKm2: Double) -> (country: Country, ratio: Double)? {
-        guard areaKm2 > 1, !countries.isEmpty else { return nil }
-        let best = countries.min { abs(log(max(1, $0.areaKm2) / areaKm2)) < abs(log(max(1, $1.areaKm2) / areaKm2)) }
-        guard let c = best, c.areaKm2 > 0 else { return nil }
+        guard areaKm2.isFinite, areaKm2 > 1, !countries.isEmpty else { return nil }
+        let best = countries.min {
+            abs(log(max(0.01, $0.areaKm2) / areaKm2)) < abs(log(max(0.01, $1.areaKm2) / areaKm2))
+        }
+        guard let c = best, c.areaKm2.isFinite, c.areaKm2 > 0 else { return nil }
         return (c, areaKm2 / c.areaKm2)
     }
 
     public static func formattedUTCOffset(hours offset: Double) -> String {
-        let sign = offset >= 0 ? "+" : "-"
-        let absVal = abs(offset)
-        let hours = Int(floor(absVal))
-        let mins = Int(((absVal - Double(hours)) * 60.0).rounded())
+        guard offset.isFinite else { return "UTC+0" }
+        let clamped = max(-14.0, min(14.0, offset))
+        let totalMinutes = Int((clamped * 60.0).rounded())
+        guard totalMinutes != 0 else { return "UTC+0" }
+        let sign = totalMinutes > 0 ? "+" : "-"
+        let absMinutes = abs(totalMinutes)
+        let hours = absMinutes / 60
+        let mins = absMinutes % 60
         return mins == 0 ? "UTC\(sign)\(hours)" : String(format: "UTC%@%d:%02d", sign, hours, mins)
     }
 
@@ -155,13 +161,18 @@ public struct AtlasRepository: Sendable {
     }
 
     public static func formatHHMM(referenceDate: Date, offsetSeconds: Int) -> String {
-        let secs = Int(floor(referenceDate.timeIntervalSince1970))
-        let secInDay = ((secs + offsetSeconds) % 86_400 + 86_400) % 86_400
+        let t = referenceDate.timeIntervalSince1970
+        guard t.isFinite else { return "00:00" }
+        let clampedOffset = max(-86_400, min(86_400, offsetSeconds))
+        let secBase = Int((t.truncatingRemainder(dividingBy: 86_400.0)).rounded(.down))
+        let secInDay = ((secBase + clampedOffset) % 86_400 + 86_400) % 86_400
         return String(format: "%02d:%02d", secInDay / 3600, (secInDay % 3600) / 60)
     }
 
     public static func localTimeString(offsetHours offset: Double, referenceDate: Date = .now) -> String {
-        let offsetSeconds = Int((offset * 3600.0).rounded())
+        guard offset.isFinite else { return formatHHMM(referenceDate: referenceDate, offsetSeconds: 0) }
+        let clamped = max(-14.0, min(14.0, offset))
+        let offsetSeconds = Int((clamped * 3600.0).rounded())
         return formatHHMM(referenceDate: referenceDate, offsetSeconds: offsetSeconds)
     }
 
@@ -198,27 +209,25 @@ public struct AtlasRepository: Sendable {
         return floats
     }
 
-    private static func decodeZlib(
-        _ compressed: Data,
-        expectedBytes: Int,
-        into dstBase: UnsafeMutablePointer<UInt8>
-    ) throws {
+    private static func validateZlibInputs(_ compressed: Data, expectedBytes: Int) throws {
         guard !compressed.isEmpty else {
             throw NSError(domain: "AtlasRepository", code: 5, userInfo: [NSLocalizedDescriptionKey: "Empty compressed payload"])
         }
         guard expectedBytes > 0, expectedBytes <= 64 * 1024 * 1024 else {
             throw NSError(domain: "AtlasRepository", code: 4, userInfo: [NSLocalizedDescriptionKey: "Decompression cap exceeded"])
         }
+    }
+
+    private static func decodeZlib(
+        _ compressed: Data,
+        expectedBytes: Int,
+        capacity: Int,
+        into dstBase: UnsafeMutablePointer<UInt8>
+    ) throws {
+        // Decoding into expectedBytes + 1 detects oversized streams that compression_decode_buffer would otherwise silently truncate.
         let written: Int = compressed.withUnsafeBytes { srcPtr in
             guard let srcBase = srcPtr.bindMemory(to: UInt8.self).baseAddress else { return 0 }
-            return compression_decode_buffer(
-                dstBase,
-                expectedBytes,
-                srcBase,
-                compressed.count,
-                nil,
-                COMPRESSION_ZLIB
-            )
+            return compression_decode_buffer(dstBase, capacity, srcBase, compressed.count, nil, COMPRESSION_ZLIB)
         }
         guard written == expectedBytes else {
             throw NSError(domain: "AtlasRepository", code: 5, userInfo: [NSLocalizedDescriptionKey: "Decompressed size mismatch (\(written) != \(expectedBytes))"])
@@ -226,32 +235,28 @@ public struct AtlasRepository: Sendable {
     }
 
     private static func zlibDecompressBytes(_ compressed: Data, expectedBytes: Int) throws -> [UInt8] {
-        guard expectedBytes > 0, expectedBytes <= 64 * 1024 * 1024 else {
-            throw NSError(domain: "AtlasRepository", code: 4, userInfo: [NSLocalizedDescriptionKey: "Decompression cap exceeded"])
-        }
-        return try [UInt8](unsafeUninitializedCapacity: expectedBytes) { buf, initializedCount in
+        try validateZlibInputs(compressed, expectedBytes: expectedBytes)
+        let capacity = expectedBytes + 1
+        return try [UInt8](unsafeUninitializedCapacity: capacity) { buf, initializedCount in
             guard let base = buf.baseAddress else {
                 throw NSError(domain: "AtlasRepository", code: 5, userInfo: [NSLocalizedDescriptionKey: "Buffer allocation failed"])
             }
-            try decodeZlib(compressed, expectedBytes: expectedBytes, into: base)
+            try decodeZlib(compressed, expectedBytes: expectedBytes, capacity: capacity, into: base)
             initializedCount = expectedBytes
         }
     }
 
     public static func zlibDecompress(_ compressed: Data, expectedBytes: Int) throws -> Data {
-        guard !compressed.isEmpty else {
-            throw NSError(domain: "AtlasRepository", code: 5, userInfo: [NSLocalizedDescriptionKey: "Empty compressed payload"])
-        }
-        guard expectedBytes > 0, expectedBytes <= 64 * 1024 * 1024 else {
-            throw NSError(domain: "AtlasRepository", code: 4, userInfo: [NSLocalizedDescriptionKey: "Decompression cap exceeded"])
-        }
-        var dst = Data(count: expectedBytes)
+        try validateZlibInputs(compressed, expectedBytes: expectedBytes)
+        let capacity = expectedBytes + 1
+        var dst = Data(count: capacity)
         try dst.withUnsafeMutableBytes { dstPtr in
             guard let dstBase = dstPtr.bindMemory(to: UInt8.self).baseAddress else {
                 throw NSError(domain: "AtlasRepository", code: 5, userInfo: [NSLocalizedDescriptionKey: "Buffer allocation failed"])
             }
-            try decodeZlib(compressed, expectedBytes: expectedBytes, into: dstBase)
+            try decodeZlib(compressed, expectedBytes: expectedBytes, capacity: capacity, into: dstBase)
         }
+        dst.count = expectedBytes
         return dst
     }
 }

@@ -25,6 +25,9 @@ public enum SphereMath {
     }
 
     public static func unitXYZToLatLon(_ v: SIMD3<Float>) -> GeoPoint {
+        guard v.x.isFinite, v.y.isFinite, v.z.isFinite, simd_length_squared(v) > 1e-12 else {
+            return GeoPoint(lat: 0, lon: 0)
+        }
         let n = simd_normalize(v)
         let lat = asin(max(-1.0, min(1.0, Double(n.y)))) * radToDeg
         let lon = atan2(Double(n.x), Double(n.z)) * radToDeg
@@ -56,7 +59,16 @@ public enum SphereMath {
         let cal = utcCalendar
         let comps = cal.dateComponents([.hour, .minute, .second], from: date)
         let dayOfYear = Double(cal.ordinality(of: .day, in: .year, for: date) ?? 1)
-        let declinationDeg = -axialTiltDeg * cos(2.0 * .pi * (dayOfYear + 10.0) / 365.2422)
+        // Fold retrograde axial tilts (>90°, e.g. Venus 177.4°, Uranus 97.8°, Pluto 122.5°) to ecliptic obliquity.
+        let effTilt: Double
+        if axialTiltDeg.isFinite {
+            let t = abs(axialTiltDeg).truncatingRemainder(dividingBy: 360.0)
+            let folded = t > 180.0 ? 360.0 - t : t
+            effTilt = folded > 90.0 ? 180.0 - folded : folded
+        } else {
+            effTilt = 0.0
+        }
+        let declinationDeg = -effTilt * cos(2.0 * .pi * (dayOfYear + 10.0) / 365.2422)
         let utcHours = Double(comps.hour ?? 12) + Double(comps.minute ?? 0) / 60.0 + Double(comps.second ?? 0) / 3600.0
 
         // For Earth (24h solar day): subsolar longitude is 180° at 00:00 UTC, 0° at 12:00 UTC, -90° at 18:00 UTC
@@ -177,12 +189,17 @@ public enum SphereMath {
 
     /// Constant-compass-bearing rhumb line (loxodrome) distance in kilometers (straight on Mercator).
     public static func rhumbLineDistanceKm(from a: GeoPoint, to b: GeoPoint, radiusKm: Double) -> Double {
+        guard radiusKm.isFinite, radiusKm > 0,
+              a.lat.isFinite, a.lon.isFinite, b.lat.isFinite, b.lon.isFinite else { return 0 }
+        var dLon = (b.lon - a.lon) * degToRad
+        if abs(dLon) > .pi { dLon = dLon > 0 ? -(2.0 * .pi - dLon) : (2.0 * .pi + dLon) }
+        if abs(dLon) < 1e-12 {
+            return abs(b.lat - a.lat) * degToRad * radiusKm
+        }
         let maxLat = 85.0
         let lat1 = max(-maxLat, min(maxLat, a.lat)) * degToRad
         let lat2 = max(-maxLat, min(maxLat, b.lat)) * degToRad
         let dLat = lat2 - lat1
-        var dLon = (b.lon - a.lon) * degToRad
-        if abs(dLon) > .pi { dLon = dLon > 0 ? -(2.0 * .pi - dLon) : (2.0 * .pi + dLon) }
 
         let dPsi = log(tan(.pi / 4.0 + lat2 / 2.0) / tan(.pi / 4.0 + lat1 / 2.0))
         let q = abs(dPsi) > 1e-10 ? dLat / dPsi : cos(lat1)
@@ -215,8 +232,9 @@ public enum SphereMath {
         departureUTC: Double = 0,
         arrivalUTC: Double = 0
     ) -> RouteComparison {
-        let gcKm = greatCircleDistanceKm(from: start, to: end, radiusKm: radiusKm)
-        let rhumbKm = rhumbLineDistanceKm(from: start, to: end, radiusKm: radiusKm)
+        let safeRadius = (radiusKm.isFinite && radiusKm > 0) ? radiusKm : 0
+        let gcKm = safeRadius > 0 ? greatCircleDistanceKm(from: start, to: end, radiusKm: safeRadius) : 0
+        let rhumbKm = safeRadius > 0 ? rhumbLineDistanceKm(from: start, to: end, radiusKm: safeRadius) : 0
 
         // Prevailing mid-latitude westerly jet-stream wind effect on Earth
         var dLon = end.lon - start.lon
@@ -235,10 +253,11 @@ public enum SphereMath {
             windNote = "Calm average winds"
         }
 
-        let commercialMin = gcKm < 1 ? 0 : Int((gcKm / groundSpeedKmh * 60.0 + 35.0).rounded())
-        let supersonicMin = gcKm < 1 ? 0 : Int((gcKm / 2_150.0 * 60.0 + 25.0).rounded())
+        let validGC = gcKm.isFinite && gcKm >= 1
+        let commercialMin = !validGC ? 0 : Int((gcKm / groundSpeedKmh * 60.0 + 35.0).rounded())
+        let supersonicMin = !validGC ? 0 : Int((gcKm / 2_150.0 * 60.0 + 25.0).rounded())
         // Suborbital ballistic Starship point-to-point scales gently from ~18 to ~42 min worldwide
-        let starshipMin = gcKm < 1 ? 0 : Int((18.0 + min(1.0, gcKm / 20_000.0) * 24.0).rounded())
+        let starshipMin = !validGC ? 0 : Int((18.0 + min(1.0, gcKm / 20_000.0) * 24.0).rounded())
 
         return RouteComparison(
             start: start, end: end,
@@ -254,25 +273,43 @@ public enum SphereMath {
         )
     }
 
-    /// Computes spherical polygon area in km² using signed trapezoidal/excess integration on a sphere of radiusKm.
+    /// Computes exact geodesic spherical polygon area in km² via Girard's spherical excess theorem.
     public static func sphericalPolygonAreaKm2(_ points: [GeoPoint], radiusKm: Double) -> Double {
-        guard points.count >= 3 else { return 0 }
-        // Exact Chamberlain-Duquette / spherical excess sum formula
-        var total = 0.0
-        let n = points.count
-        for i in 0..<n {
-            let p1 = points[i]
-            let p2 = points[(i + 1) % n]
-            let lon1 = p1.lon * degToRad
-            let lon2 = p2.lon * degToRad
-            var dLon = lon2 - lon1
-            if dLon > .pi { dLon -= 2.0 * .pi }
-            if dLon < -.pi { dLon += 2.0 * .pi }
-            let lat1 = p1.lat * degToRad
-            let lat2 = p2.lat * degToRad
-            total += dLon * (sin(lat1) + sin(lat2))
+        guard points.count >= 3, radiusKm.isFinite, radiusKm > 0 else { return 0 }
+        var u: [SIMD3<Double>] = []
+        u.reserveCapacity(points.count)
+        for p in points where p.lat.isFinite && p.lon.isFinite {
+            let lat = p.lat * degToRad
+            let lon = p.lon * degToRad
+            let cosLat = cos(lat)
+            let v = SIMD3<Double>(cosLat * sin(lon), sin(lat), cosLat * cos(lon))
+            if let last = u.last, simd_length_squared(v - last) < 1e-18 { continue }
+            u.append(v)
         }
-        return abs(total) * 0.5 * radiusKm * radiusKm
+        if u.count >= 2, simd_length_squared(u[0] - u[u.count - 1]) < 1e-18 {
+            u.removeLast()
+        }
+        let n = u.count
+        guard n >= 3 else { return 0 }
+
+        var turnSum = 0.0
+        var validVertices = 0
+        for i in 0..<n {
+            let prev = u[(i + n - 1) % n]
+            let curr = u[i]
+            let next = u[(i + 1) % n]
+            let nIn = simd_cross(prev, curr)
+            let nOut = simd_cross(curr, next)
+            guard simd_length_squared(nIn) > 1e-24, simd_length_squared(nOut) > 1e-24 else { continue }
+            let eIn = simd_normalize(nIn)
+            let eOut = simd_normalize(nOut)
+            turnSum += atan2(simd_dot(simd_cross(eIn, eOut), curr), simd_dot(eIn, eOut))
+            validVertices += 1
+        }
+        guard validVertices >= 3 else { return 0 }
+        let rawExcess = abs(2.0 * .pi - abs(turnSum))
+        let excess = min(rawExcess, max(0.0, 4.0 * .pi - rawExcess))
+        return excess * radiusKm * radiusKm
     }
 
     /// Generates an elevated 3D orbital/ballistic arc for SpaceX trajectories.

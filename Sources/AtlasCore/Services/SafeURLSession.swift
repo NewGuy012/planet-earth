@@ -67,7 +67,7 @@ public final class SafeURLSession: @unchecked Sendable {
         }
 
         try Task.checkCancellation()
-        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 12)
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
         request.httpMethod = "GET"
         request.setValue("PlanetEarthAtlas/1.0 (macOS)", forHTTPHeaderField: "User-Agent")
 
@@ -155,16 +155,13 @@ public final class SafeURLSession: @unchecked Sendable {
             completionHandler: @escaping (URLRequest?) -> Void
         ) {
             // Strictly block any redirect off our allowlist or downgraded from HTTPS.
-            guard let target = request.url else {
-                removeState(for: task.taskIdentifier)?.finish(.failure(SafeNetworkError.cancelledRedirect))
-                completionHandler(nil)
-                return
-            }
             do {
+                guard let target = request.url else { throw SafeNetworkError.cancelledRedirect }
                 try SafeURLSession.validate(url: target)
                 completionHandler(request)
             } catch {
                 removeState(for: task.taskIdentifier)?.finish(.failure(SafeNetworkError.cancelledRedirect))
+                task.cancel()
                 completionHandler(nil)
             }
         }
@@ -195,12 +192,19 @@ public final class SafeURLSession: @unchecked Sendable {
                 return
             }
             if let expected = st.expectedContentTypePrefix?.lowercased() {
-                let ct = (http.value(forHTTPHeaderField: "Content-Type") ?? "").lowercased()
-                if !ct.hasPrefix(expected) {
-                    removeState(for: dataTask.taskIdentifier)?.finish(.failure(SafeNetworkError.invalidContentType(ct)))
+                let rawCT = http.value(forHTTPHeaderField: "Content-Type") ?? ""
+                let mediaType = rawCT.split(separator: ";", maxSplits: 1).first
+                    .map { $0.trimmingCharacters(in: .whitespaces).lowercased() } ?? ""
+                if mediaType != expected {
+                    removeState(for: dataTask.taskIdentifier)?.finish(.failure(SafeNetworkError.invalidContentType(rawCT)))
                     completionHandler(.cancel)
                     return
                 }
+            }
+            if http.expectedContentLength > 0, http.expectedContentLength <= Int64(st.maxBytes) {
+                st.lock.lock()
+                st.buffer.reserveCapacity(Int(http.expectedContentLength))
+                st.lock.unlock()
             }
             completionHandler(.allow)
         }
@@ -208,6 +212,10 @@ public final class SafeURLSession: @unchecked Sendable {
         func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
             guard let st = state(for: dataTask.taskIdentifier) else { return }
             st.lock.lock()
+            guard !st.finished else {
+                st.lock.unlock()
+                return
+            }
             let newCount = st.buffer.count + data.count
             if newCount > st.maxBytes {
                 st.lock.unlock()

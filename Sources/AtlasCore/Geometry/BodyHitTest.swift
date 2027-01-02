@@ -36,7 +36,9 @@ public struct BodyHitTest: Sendable {
 
     /// O(1) lookup of country ID (1...195) or nil for ocean.
     public func countryID(at point: GeoPoint) -> UInt8? {
-        guard maskWidth > 0, maskHeight > 0, countryMask.count == maskWidth * maskHeight,
+        guard maskWidth > 0, maskHeight > 0,
+              case let (total, false) = maskWidth.multipliedReportingOverflow(by: maskHeight),
+              countryMask.count == total,
               point.lat.isFinite, point.lon.isFinite else { return nil }
         let u = (point.lon + 180.0) / 360.0
         let v = (90.0 - point.lat) / 180.0
@@ -94,7 +96,9 @@ public struct BodyHitTest: Sendable {
     /// O(1) lookup of real political UTC offset in hours (e.g., 5.5 for India, 5.75 for Nepal, 8.0 for China).
     public func utcOffsetHours(at point: GeoPoint) -> Double {
         guard point.lat.isFinite, point.lon.isFinite else { return 0 }
-        guard tzMaskWidth > 0, tzMaskHeight > 0, timezoneMask.count == tzMaskWidth * tzMaskHeight else {
+        guard tzMaskWidth > 0, tzMaskHeight > 0,
+              case let (total, false) = tzMaskWidth.multipliedReportingOverflow(by: tzMaskHeight),
+              timezoneMask.count == total else {
             return max(-12.0, min(14.0, (point.lon / 15.0).rounded()))
         }
         let u = (point.lon + 180.0) / 360.0
@@ -108,17 +112,22 @@ public struct BodyHitTest: Sendable {
         return Double(Int(raw) - 128) / 4.0
     }
 
-    /// Instant offline elevation lookup (meters relative to sea level) with bilinear interpolation.
+    /// Instant offline elevation lookup (meters relative to sea level) with texel-centered bilinear interpolation and longitude wrap.
     public func elevationMeters(at point: GeoPoint) -> Double {
-        guard demWidth > 0, demHeight > 0, elevationMeters.count == demWidth * demHeight,
+        guard demWidth > 0, demHeight > 0,
+              case let (total, false) = demWidth.multipliedReportingOverflow(by: demHeight),
+              elevationMeters.count == total,
               point.lat.isFinite, point.lon.isFinite else { return 0 }
-        let fx = max(0.0, min(Double(demWidth - 1), (point.lon + 180.0) / 360.0 * Double(demWidth - 1)))
-        let fy = max(0.0, min(Double(demHeight - 1), (90.0 - point.lat) / 180.0 * Double(demHeight - 1)))
-        let x0 = Int(floor(fx))
+        let u = (point.lon + 180.0) / 360.0
+        let v = max(0.0, min(1.0, (90.0 - point.lat) / 180.0))
+        let w = Double(demWidth)
+        let fx = ((u * w - 0.5).truncatingRemainder(dividingBy: w) + w).truncatingRemainder(dividingBy: w)
+        let fy = max(0.0, min(Double(demHeight - 1), v * Double(demHeight) - 0.5))
+        let x0 = Int(floor(fx)) % demWidth
         let y0 = Int(floor(fy))
-        let x1 = min(demWidth - 1, x0 + 1)
+        let x1 = (x0 + 1) % demWidth
         let y1 = min(demHeight - 1, y0 + 1)
-        let tx = fx - Double(x0)
+        let tx = fx - floor(fx)
         let ty = fy - Double(y0)
 
         let v00 = Double(elevationMeters[y0 * demWidth + x0])

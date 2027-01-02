@@ -36,8 +36,12 @@ public struct Country: Codable, Identifiable, Hashable, Sendable {
     }
 
     public var formattedArea: String {
+        guard areaKm2.isFinite, areaKm2 >= 0 else { return "0 km²" }
         if areaKm2 >= 1_000_000 {
             return String(format: "%.2fM km²", areaKm2 / 1_000_000.0)
+        }
+        if areaKm2 < 10 {
+            return String(format: "%.2f km²", areaKm2)
         }
         return "\(Int(areaKm2.rounded()).formatted()) km²"
     }

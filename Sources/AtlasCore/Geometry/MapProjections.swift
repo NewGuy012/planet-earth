@@ -171,16 +171,32 @@ public enum MapProjections {
     }
 
     public static func solveMollweideTheta(phi: Double) -> Double {
-        let target = .pi * sin(phi)
-        var theta = phi
-        for _ in 0..<7 {
+        let absPhi = abs(phi)
+        guard absPhi < .pi * 0.5 - 1e-12 else { return phi < 0 ? -.pi * 0.5 : .pi * 0.5 }
+        let sign = phi < 0 ? -1.0 : 1.0
+        let target = .pi * sin(absPhi)
+        // Near poles (triple root at ±π/2), solve in u = π/2 - θ where 2u - sin(2u) ≈ (4/3)u³.
+        if absPhi > 1.45 {
+            let rhs = .pi - target
+            var u = pow(max(0.0, 0.75 * rhs), 1.0 / 3.0)
+            for _ in 0..<8 {
+                let denom = 2.0 - 2.0 * cos(2.0 * u)
+                guard denom > 1e-14 else { break }
+                let delta = (2.0 * u - sin(2.0 * u) - rhs) / denom
+                u -= delta
+                if abs(delta) < 1e-12 { break }
+            }
+            return sign * max(0.0, min(.pi * 0.5, .pi * 0.5 - u))
+        }
+        var theta = absPhi
+        for _ in 0..<8 {
             let denom = 2.0 + 2.0 * cos(2.0 * theta)
-            guard abs(denom) > 1e-8 else { break }
+            guard abs(denom) > 1e-10 else { break }
             let delta = (2.0 * theta + sin(2.0 * theta) - target) / denom
             theta -= delta
-            if abs(delta) < 1e-7 { break }
+            if abs(delta) < 1e-9 { break }
         }
-        return max(-.pi * 0.5, min(.pi * 0.5, theta))
+        return sign * max(0.0, min(.pi * 0.5, theta))
     }
 
     /// World 3D position for a lat/lon point under the active projection (flat maps lie on z = 0).
