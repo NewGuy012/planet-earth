@@ -1,11 +1,10 @@
 import Foundation
-import CoreGraphics
 import ImageIO
 
 public struct GlobalWeatherGrid: Sendable {
     public let width: Int
     public let height: Int
-    /// Row-major RGBA8 bytes encoding R=temperature(0..255 mapped -45..+45°C), G=cloudCover(0..255), B=humidity/thermal tint, A=255
+    /// Row-major RGBA8 bytes encoding R=temperature(0..255 mapped -45..+45°C), G=cloudCover(0..255), B=0 (reserved), A=255
     public let rgbaBytes: [UInt8]
     public let fetchedAt: Date
     public let isLive: Bool
@@ -16,16 +15,34 @@ public actor WeatherService {
     public static let maxGridBytes = 256_000
     public static let maxSmallJSONBytes = 16_384
     private static let maxCapitalCacheEntries = 256
-
-    private static let utcCalendar: Calendar = {
-        var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = TimeZone(secondsFromGMT: 0)!
-        return cal
+    private static let pngSignature: [UInt8] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
+    private static let globalGridURL: URL = {
+        let cols = 12, rows = 6
+        var lats: [String] = []
+        var lons: [String] = []
+        lats.reserveCapacity(cols * rows)
+        lons.reserveCapacity(cols * rows)
+        for r in 0..<rows {
+            let lat = 75.0 - Double(r) * 30.0
+            for c in 0..<cols {
+                let lon = -165.0 + Double(c) * 30.0
+                lats.append(String(format: "%.1f", lat))
+                lons.append(String(format: "%.1f", lon))
+            }
+        }
+        var comps = URLComponents(string: "https://api.open-meteo.com/v1/forecast")!
+        comps.queryItems = [
+            URLQueryItem(name: "latitude", value: lats.joined(separator: ",")),
+            URLQueryItem(name: "longitude", value: lons.joined(separator: ",")),
+            URLQueryItem(name: "current", value: "temperature_2m,cloud_cover")
+        ]
+        return comps.url!
     }()
 
     public static let gibsPrecipURL = URL(string: "https://gibs.earthdata.nasa.gov/wms/epsg4326/best/wms.cgi?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=IMERG_Precipitation_Rate&STYLES=&CRS=EPSG:4326&BBOX=-90,-180,90,180&WIDTH=2048&HEIGHT=1024&FORMAT=image/png&TRANSPARENT=TRUE")!
 
     private let http: SafeURLSession
+    private let decoder = JSONDecoder()
     private var cachedPrecip: (data: Data, fetchedAt: Date)?
     private var inFlightPrecip: Task<Data?, Never>?
     private var cachedGrid: GlobalWeatherGrid?
@@ -43,8 +60,7 @@ public actor WeatherService {
 
     /// Validates PNG magic signature and bounded pixel dimensions to defend against decompression bombs.
     public static func isValidPNG(_ data: Data, maxWidth: Int = 4096, maxHeight: Int = 2048) -> Bool {
-        let pngSig: [UInt8] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
-        guard data.count >= 24, Array(data.prefix(8)) == pngSig else { return false }
+        guard data.count >= 24, data.starts(with: Self.pngSignature) else { return false }
         guard let src = CGImageSourceCreateWithData(data as CFData, nil),
               let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
               let w = props[kCGImagePropertyPixelWidth] as? Int,
@@ -89,28 +105,9 @@ public actor WeatherService {
         if let task = inFlightGrid { return await task.value }
         let cols = 12
         let rows = 6
-        var lats: [String] = []
-        var lons: [String] = []
-        lats.reserveCapacity(cols * rows)
-        lons.reserveCapacity(cols * rows)
-        for r in 0..<rows {
-            let lat = 75.0 - Double(r) * 30.0
-            for c in 0..<cols {
-                let lon = -165.0 + Double(c) * 30.0
-                lats.append(String(format: "%.1f", lat))
-                lons.append(String(format: "%.1f", lon))
-            }
-        }
-        var comps = URLComponents(string: "https://api.open-meteo.com/v1/forecast")!
-        comps.queryItems = [
-            URLQueryItem(name: "latitude", value: lats.joined(separator: ",")),
-            URLQueryItem(name: "longitude", value: lons.joined(separator: ",")),
-            URLQueryItem(name: "current", value: "temperature_2m,cloud_cover")
-        ]
-        guard let url = comps.url else {
-            return Self.offlineSeasonalWeatherGrid()
-        }
+        let url = Self.globalGridURL
         let http = self.http
+        let decoder = self.decoder
         let task = Task<GlobalWeatherGrid, Never> {
             do {
                 let data = try await http.fetchBounded(
@@ -125,7 +122,7 @@ public actor WeatherService {
                     }
                     let current: Current?
                 }
-                let entries = try JSONDecoder().decode([Entry].self, from: data)
+                let entries = try decoder.decode([Entry].self, from: data)
                 guard entries.count == cols * rows else {
                     return Self.offlineSeasonalWeatherGrid()
                 }
@@ -159,7 +156,7 @@ public actor WeatherService {
     public static func offlineSeasonalWeatherGrid(date: Date = .now) -> GlobalWeatherGrid {
         let cols = 12
         let rows = 6
-        let day = Double(utcCalendar.ordinality(of: .day, in: .year, for: date) ?? 180)
+        let day = SphereMath.utcDayAndHour(for: date).dayOfYear
         let seasonShift = -20.0 * cos(2.0 * .pi * (day + 10.0) / 365.24)
         var rgba = [UInt8](repeating: 255, count: cols * rows * 4)
         for r in 0..<rows {
@@ -211,7 +208,7 @@ public actor WeatherService {
                 }
                 let current: Current
             }
-            let decoded = try JSONDecoder().decode(Resp.self, from: data)
+            let decoded = try decoder.decode(Resp.self, from: data)
             let c = decoded.current
             guard c.temperature_2m.isFinite, c.temperature_2m >= -100, c.temperature_2m <= 70,
                   c.relative_humidity_2m.isFinite, c.relative_humidity_2m >= 0, c.relative_humidity_2m <= 100,
@@ -261,7 +258,7 @@ public actor WeatherService {
             struct Resp: Decodable {
                 let elevation: [Double]
             }
-            let decoded = try JSONDecoder().decode(Resp.self, from: data)
+            let decoded = try decoder.decode(Resp.self, from: data)
             guard decoded.elevation.count == points.count,
                   decoded.elevation.allSatisfy({ $0.isFinite && $0 >= -12_000 && $0 <= 9_500 }) else {
                 return nil

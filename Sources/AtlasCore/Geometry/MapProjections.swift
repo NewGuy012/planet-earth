@@ -2,7 +2,7 @@ import Foundation
 import simd
 
 /// Exact forward and inverse transforms for all 5 flat map projections.
-/// Output 2D plane spans approximately x ∈ [-π/2, +π/2] ≈ [-1.95, +1.95], y ∈ [-1.05, +1.05]
+/// Output 2D plane spans approximately x ∈ [-1.92, +1.92], y ∈ [-0.96, +0.96]
 /// scaled so the flat world fits naturally inside the same camera frustum as the unit sphere.
 public enum MapProjections {
     /// Standard Robinson 19-row table (5° latitude intervals from 0° to 90°).
@@ -76,11 +76,14 @@ public enum MapProjections {
             let phi0 = azimuthalOrigin.lat * SphereMath.degToRad
             let lam0 = azimuthalOrigin.lon * SphereMath.degToRad
             let dLam = lam - lam0
-            let cosC = max(-1.0, min(1.0, sin(phi0) * sin(phi) + cos(phi0) * cos(phi) * cos(dLam)))
+            let sinPhi0 = sin(phi0), cosPhi0 = cos(phi0)
+            let sinPhi = sin(phi), cosPhi = cos(phi)
+            let cosDLam = cos(dLam)
+            let cosC = max(-1.0, min(1.0, sinPhi0 * sinPhi + cosPhi0 * cosPhi * cosDLam))
             let c = acos(cosC)
             guard c > 1e-6 else { return .zero }
-            let tx = cos(phi) * sin(dLam)
-            let ty = cos(phi0) * sin(phi) - sin(phi0) * cos(phi) * cos(dLam)
+            let tx = cosPhi * sin(dLam)
+            let ty = cosPhi0 * sinPhi - sinPhi0 * cosPhi * cosDLam
             let len = hypot(tx, ty)
             guard len > 1e-9 else {
                 return c > .pi * 0.5 ? SIMD2<Float>(0, -1.28) : .zero
@@ -123,19 +126,14 @@ public enum MapProjections {
         case .robinson:
             let normY = abs(y) / (planeScaleY * 1.02)
             guard normY <= 1.001 else { return nil }
+            let clampedY = min(1.0, normY)
             let sgn = y >= 0 ? 1.0 : -1.0
-            // Binary search inverse PDFE -> latitude
-            var lo = 0.0, hi = 90.0
-            for _ in 0..<18 {
-                let mid = (lo + hi) * 0.5
-                if lerpTable(robinsonPDFE, absLatDeg: mid) < normY {
-                    lo = mid
-                } else {
-                    hi = mid
-                }
-            }
-            let absLat = (lo + hi) * 0.5
-            let plen = lerpTable(robinsonPLEN, absLatDeg: absLat)
+            var i0 = 0
+            while i0 < 17 && robinsonPDFE[i0 + 1] < clampedY { i0 += 1 }
+            let span = max(1e-9, robinsonPDFE[i0 + 1] - robinsonPDFE[i0])
+            let t = (clampedY - robinsonPDFE[i0]) / span
+            let absLat = (Double(i0) + t) * 5.0
+            let plen = robinsonPLEN[i0] * (1.0 - t) + robinsonPLEN[i0 + 1] * t
             let lon = (x / (plen * planeScaleX)) * 180.0
             guard abs(lon) <= 180.0 else { return nil }
             return GeoPoint(lat: sgn * absLat, lon: lon)
@@ -161,11 +159,10 @@ public enum MapProjections {
             guard c > 1e-6 else { return azimuthalOrigin }
             let phi0 = azimuthalOrigin.lat * SphereMath.degToRad
             let lam0 = azimuthalOrigin.lon * SphereMath.degToRad
-            let sinC = sin(c)
-            let cosC = cos(c)
-            let lat = asin(max(-1.0, min(1.0, cosC * sin(phi0) + (ny * sinC * cos(phi0)) / rho))) * SphereMath.radToDeg
-            var lon = (lam0 + atan2(nx * sinC, rho * cos(phi0) * cosC - ny * sin(phi0) * sinC)) * SphereMath.radToDeg
-            lon = ((lon + 180.0).truncatingRemainder(dividingBy: 360.0) + 360.0).truncatingRemainder(dividingBy: 360.0) - 180.0
+            let sinC = sin(c), cosC = cos(c)
+            let sinPhi0 = sin(phi0), cosPhi0 = cos(phi0)
+            let lat = asin(max(-1.0, min(1.0, cosC * sinPhi0 + (ny * sinC * cosPhi0) / rho))) * SphereMath.radToDeg
+            let lon = (lam0 + atan2(nx * sinC, rho * cosPhi0 * cosC - ny * sinPhi0 * sinC)) * SphereMath.radToDeg
             return GeoPoint(lat: lat, lon: lon)
         }
     }

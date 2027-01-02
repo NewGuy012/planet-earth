@@ -5,12 +5,6 @@ public enum SphereMath {
     public static let degToRad = Double.pi / 180.0
     public static let radToDeg = 180.0 / Double.pi
 
-    private static let utcCalendar: Calendar = {
-        var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = TimeZone(secondsFromGMT: 0)!
-        return cal
-    }()
-
     /// Converts geographic (latDeg, lonDeg) to right-handed unit sphere XYZ.
     /// Coordinate convention: +Y is North Pole, +Z is Prime Meridian (0° lon), +X is 90°E.
     public static func latLonToUnitXYZ(latDeg: Double, lonDeg: Double) -> SIMD3<Float> {
@@ -44,21 +38,32 @@ public enum SphereMath {
 
     /// Converts celestial equatorial (RA deg, Dec deg) to unit sphere XYZ.
     public static func raDecToUnitXYZ(raDeg: Double, decDeg: Double) -> SIMD3<Float> {
-        let ra = raDeg * degToRad
-        let dec = decDeg * degToRad
-        let cosDec = cos(dec)
-        return SIMD3<Float>(
-            Float(cosDec * sin(ra)),
-            Float(sin(dec)),
-            Float(cosDec * cos(ra))
-        )
+        latLonToUnitXYZ(latDeg: decDeg, lonDeg: raDeg)
+    }
+
+    /// Computes day-of-year (1...366) and UTC fractional hour from Unix epoch seconds without ICU Calendar overhead.
+    static func utcDayAndHour(for date: Date) -> (dayOfYear: Double, utcHours: Double) {
+        let t = date.timeIntervalSince1970
+        let safeT = t.isFinite ? t : 0.0
+        let secInDay = (safeT.truncatingRemainder(dividingBy: 86_400.0) + 86_400.0).truncatingRemainder(dividingBy: 86_400.0)
+        let daysSinceEpoch = Int64(floor(safeT / 86_400.0))
+        // Howard Hinnant's civil-from-days algorithm gives exact proleptic Gregorian year/month/day.
+        let z = daysSinceEpoch + 719_468
+        let era = (z >= 0 ? z : z - 146_096) / 146_097
+        let doe = z - era * 146_097
+        let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365
+        let doy = doe - (365 * yoe + yoe / 4 - yoe / 100) // March 1 = 0
+        let mp = (5 * doy + 2) / 153
+        let m = mp < 10 ? mp + 3 : mp - 9
+        let y = yoe + era * 400 + (m <= 2 ? 1 : 0)
+        let isLeap = (y % 4 == 0 && y % 100 != 0) || (y % 400 == 0)
+        let dayOfYear = m <= 2 ? (doy - 305) : (doy + (isLeap ? 61 : 60))
+        return (Double(dayOfYear), secInDay / 3600.0)
     }
 
     /// Computes unit direction toward the Sun in body-fixed coordinates for a given UTC date and axial tilt.
     public static func solarSubpointDirection(for date: Date, axialTiltDeg: Double = 23.44, rotationPeriodHours: Double = 23.9344696) -> SIMD3<Float> {
-        let cal = utcCalendar
-        let comps = cal.dateComponents([.hour, .minute, .second], from: date)
-        let dayOfYear = Double(cal.ordinality(of: .day, in: .year, for: date) ?? 1)
+        let (dayOfYear, utcHours) = utcDayAndHour(for: date)
         // Fold retrograde axial tilts (>90°, e.g. Venus 177.4°, Uranus 97.8°, Pluto 122.5°) to ecliptic obliquity.
         let effTilt: Double
         if axialTiltDeg.isFinite {
@@ -69,7 +74,6 @@ public enum SphereMath {
             effTilt = 0.0
         }
         let declinationDeg = -effTilt * cos(2.0 * .pi * (dayOfYear + 10.0) / 365.2422)
-        let utcHours = Double(comps.hour ?? 12) + Double(comps.minute ?? 0) / 60.0 + Double(comps.second ?? 0) / 3600.0
 
         // For Earth (24h solar day): subsolar longitude is 180° at 00:00 UTC, 0° at 12:00 UTC, -90° at 18:00 UTC
         let effectivePeriod = abs(rotationPeriodHours) < 1.0 ? 24.0 : rotationPeriodHours
@@ -100,7 +104,18 @@ public enum SphereMath {
         center: SIMD3<Float> = .zero,
         radius: Float = 1.0
     ) -> Float? {
-        let dir = simd_normalize(rayDirection)
+        let dirLenSq = simd_length_squared(rayDirection)
+        guard dirLenSq > 1e-12 else { return nil }
+        let dir = rayDirection / sqrt(dirLenSq)
+        return raySphereDistanceUnit(rayOrigin: rayOrigin, unitDir: dir, center: center, radius: radius)
+    }
+
+    private static func raySphereDistanceUnit(
+        rayOrigin: SIMD3<Float>,
+        unitDir dir: SIMD3<Float>,
+        center: SIMD3<Float> = .zero,
+        radius: Float = 1.0
+    ) -> Float? {
         let oc = rayOrigin - center
         let b = simd_dot(oc, dir)
         let c = simd_dot(oc, oc) - radius * radius
@@ -112,8 +127,10 @@ public enum SphereMath {
 
     /// Ray-sphere intersection returning the nearest hit point in front of rayOrigin.
     public static func raySphereIntersection(rayOrigin: SIMD3<Float>, rayDirection: SIMD3<Float>, radius: Float = 1.0) -> SIMD3<Float>? {
-        let dir = simd_normalize(rayDirection)
-        guard let t = raySphereDistance(rayOrigin: rayOrigin, rayDirection: dir, center: .zero, radius: radius) else {
+        let lenSq = simd_length_squared(rayDirection)
+        guard lenSq > 1e-12 else { return nil }
+        let dir = rayDirection / sqrt(lenSq)
+        guard let t = raySphereDistanceUnit(rayOrigin: rayOrigin, unitDir: dir, center: .zero, radius: radius) else {
             return nil
         }
         return rayOrigin + dir * t
@@ -124,26 +141,15 @@ public enum SphereMath {
         let toPoint = point - cameraEye
         let dist = simd_length(toPoint)
         guard dist > 1e-5 else { return false }
-        guard let tHit = raySphereDistance(rayOrigin: cameraEye, rayDirection: toPoint / dist, center: .zero, radius: sphereRadius) else {
+        guard let tHit = raySphereDistanceUnit(rayOrigin: cameraEye, unitDir: toPoint / dist, center: .zero, radius: sphereRadius) else {
             return false
         }
         return tHit < dist
     }
 
-    /// Shortest angular distance (radians) between a unit ray direction and a great-circle arc segment.
-    public static func angularDistanceFromRay(_ rayDir: SIMD3<Float>, toSegmentA a: SIMD3<Float>, b: SIMD3<Float>) -> Float {
-        let r = simd_normalize(rayDir)
-        let va = simd_normalize(a)
-        let vb = simd_normalize(b)
-        let ab = vb - va
-        let lenSq = simd_length_squared(ab)
-        if lenSq < 1e-8 {
-            return acos(max(-1.0, min(1.0, simd_dot(r, va))))
-        }
-        // Project ray onto segment chord, clamp, then normalize onto sphere
-        let t = max(0.0, min(1.0, simd_dot(r - va, ab) / lenSq))
-        let closest = simd_normalize(va + ab * t)
-        return acos(max(-1.0, min(1.0, simd_dot(r, closest))))
+    private static func inclinedOrbitPoint(radius: Float, phase: Float, inclinationRad: Float) -> SIMD3<Float> {
+        let z0 = radius * sin(phase)
+        return SIMD3<Float>(radius * cos(phase), z0 * sin(inclinationRad), z0 * cos(inclinationRad))
     }
 
     // MARK: - Radius-Generic Geodesy
@@ -329,14 +335,11 @@ public enum SphereMath {
 
     /// World position of an orbiting moon at elapsed animation time `timeSec`.
     public static func moonWorldPosition(_ moon: PlanetaryBody, timeSec: Double) -> SIMD3<Float> {
-        let phase = moon.visualInitialPhaseRad + Float(timeSec) * moon.visualOrbitSpeed
-        let inc = moon.visualOrbitInclinationDeg * Float(degToRad)
-        let r = moon.visualOrbitRadius
-        let x = r * cos(phase)
-        let z0 = r * sin(phase)
-        let y = z0 * sin(inc)
-        let z = z0 * cos(inc)
-        return SIMD3<Float>(x, y, z)
+        inclinedOrbitPoint(
+            radius: moon.visualOrbitRadius,
+            phase: moon.visualInitialPhaseRad + Float(timeSec) * moon.visualOrbitSpeed,
+            inclinationRad: moon.visualOrbitInclinationDeg * Float(degToRad)
+        )
     }
 
     public struct ParentWorldLayout: Equatable, Sendable {
@@ -405,47 +408,51 @@ public enum SphereMath {
     /// World position of a primary body in the Solar System overview at animation time `timeSec`.
     public static func solarSystemBodyPosition(_ spec: SolarSystemOrbitSpec, timeSec: Double) -> SIMD3<Float> {
         guard spec.orbitRadius > 0 else { return .zero }
-        let phase = spec.initialPhaseRad + Float(timeSec) * spec.angularSpeed
-        let inc = spec.inclinationDeg * Float(degToRad)
-        let r = spec.orbitRadius
-        let x = r * cos(phase)
-        let z0 = r * sin(phase)
-        return SIMD3<Float>(x, z0 * sin(inc), z0 * cos(inc))
+        return inclinedOrbitPoint(
+            radius: spec.orbitRadius,
+            phase: spec.initialPhaseRad + Float(timeSec) * spec.angularSpeed,
+            inclinationRad: spec.inclinationDeg * Float(degToRad)
+        )
     }
 
     // MARK: - Keplerian Eccentric Orbits (Pluto & Halley's Comet)
 
-    /// Solves Kepler's equation M = E - e sin(E) via Newton-Raphson and maps to 3D heliocentric space.
-    public static func eccentricOrbitPosition(_ spec: EccentricOrbitSpec, timeSec: Double) -> SIMD3<Float> {
-        let m = Double(spec.initialMeanAnomalyRad) + timeSec * Double(spec.angularSpeed)
-        return eccentricOrbitPosition(spec, meanAnomalyRad: m)
+    private struct OrbitalBasis {
+        let a: Double
+        let b: Double
+        let e: Double
+        let p: SIMD3<Double>
+        let q: SIMD3<Double>
+
+        init(_ spec: EccentricOrbitSpec) {
+            e = Double(max(0.0, min(0.95, spec.eccentricity)))
+            a = Double(spec.semiMajorAxis)
+            b = a * sqrt(1.0 - e * e)
+            let cw = cos(Double(spec.argPeriapsisDeg) * degToRad)
+            let sw = sin(Double(spec.argPeriapsisDeg) * degToRad)
+            let ci = cos(Double(spec.inclinationDeg) * degToRad)
+            let si = sin(Double(spec.inclinationDeg) * degToRad)
+            let co = cos(Double(spec.ascendingNodeDeg) * degToRad)
+            let so = sin(Double(spec.ascendingNodeDeg) * degToRad)
+            p = SIMD3<Double>(cw * co - sw * ci * so, sw * si, cw * so + sw * ci * co)
+            q = SIMD3<Double>(-sw * co - cw * ci * so, cw * si, -sw * so + cw * ci * co)
+        }
+
+        func position(eccentricAnomalyRad E: Double) -> SIMD3<Float> {
+            let xOrb = a * (cos(E) - e)
+            let zOrb = b * sin(E)
+            return SIMD3<Float>(p * xOrb + q * zOrb)
+        }
+
+        func velocityDir(eccentricAnomalyRad E: Double, angularSpeed: Float) -> SIMD3<Float> {
+            let sign: Double = angularSpeed >= 0 ? 1.0 : -1.0
+            let v = (p * (-a * sin(E)) + q * (b * cos(E))) * sign
+            let len = simd_length(v)
+            return len > 1e-9 ? SIMD3<Float>(v / len) : SIMD3(1, 0, 0)
+        }
     }
 
-    private static func eccentricOrbitPosition(_ spec: EccentricOrbitSpec, eccentricAnomalyRad E: Double) -> SIMD3<Float> {
-        let e = Double(max(0.0, min(0.95, spec.eccentricity)))
-        let a = Double(spec.semiMajorAxis)
-        let xOrb = a * (cos(E) - e)
-        let zOrb = a * sqrt(1.0 - e * e) * sin(E)
-
-        // Rotate by argPeriapsis (ω), inclination (i), and ascendingNode (Ω)
-        let cw = cos(Double(spec.argPeriapsisDeg) * degToRad)
-        let sw = sin(Double(spec.argPeriapsisDeg) * degToRad)
-        let ci = cos(Double(spec.inclinationDeg) * degToRad)
-        let si = sin(Double(spec.inclinationDeg) * degToRad)
-        let co = cos(Double(spec.ascendingNodeDeg) * degToRad)
-        let so = sin(Double(spec.ascendingNodeDeg) * degToRad)
-
-        let x1 = xOrb * cw - zOrb * sw
-        let z1 = xOrb * sw + zOrb * cw
-        let y2 = z1 * si
-        let z2 = z1 * ci
-        let x3 = x1 * co - z2 * so
-        let z3 = x1 * so + z2 * co
-        return SIMD3<Float>(Float(x3), Float(y2), Float(z3))
-    }
-
-    public static func eccentricOrbitPosition(_ spec: EccentricOrbitSpec, meanAnomalyRad: Double) -> SIMD3<Float> {
-        let e = Double(max(0.0, min(0.95, spec.eccentricity)))
+    private static func solveEccentricAnomaly(e: Double, meanAnomalyRad: Double) -> Double {
         var m = meanAnomalyRad.isFinite ? meanAnomalyRad.truncatingRemainder(dividingBy: 2.0 * .pi) : 0.0
         if m < 0 { m += 2.0 * .pi }
         var E = e > 0.4 ? (m < .pi ? m + 0.85 * e : m - 0.85 * e) : m
@@ -457,23 +464,33 @@ public enum SphereMath {
             E -= delta
             if abs(delta) < 1e-9 { break }
         }
-        return eccentricOrbitPosition(spec, eccentricAnomalyRad: E)
+        return E
+    }
+
+    /// Solves Kepler's equation M = E - e sin(E) via Newton-Raphson and maps to 3D heliocentric space.
+    public static func eccentricOrbitPosition(_ spec: EccentricOrbitSpec, timeSec: Double) -> SIMD3<Float> {
+        let m = Double(spec.initialMeanAnomalyRad) + timeSec * Double(spec.angularSpeed)
+        return eccentricOrbitPosition(spec, meanAnomalyRad: m)
+    }
+
+    public static func eccentricOrbitPosition(_ spec: EccentricOrbitSpec, meanAnomalyRad: Double) -> SIMD3<Float> {
+        let basis = OrbitalBasis(spec)
+        return basis.position(eccentricAnomalyRad: solveEccentricAnomaly(e: basis.e, meanAnomalyRad: meanAnomalyRad))
     }
 
     public static func eccentricOrbitVelocityDir(_ spec: EccentricOrbitSpec, timeSec: Double) -> SIMD3<Float> {
-        let p0 = eccentricOrbitPosition(spec, timeSec: timeSec)
-        let p1 = eccentricOrbitPosition(spec, timeSec: timeSec + 0.02)
-        let d = p1 - p0
-        let len = simd_length(d)
-        return len > 1e-6 ? d / len : SIMD3(1, 0, 0)
+        let basis = OrbitalBasis(spec)
+        let m = Double(spec.initialMeanAnomalyRad) + timeSec * Double(spec.angularSpeed)
+        let E = solveEccentricAnomaly(e: basis.e, meanAnomalyRad: m)
+        return basis.velocityDir(eccentricAnomalyRad: E, angularSpeed: spec.angularSpeed)
     }
 
     public static func eccentricOrbitPoints(_ spec: EccentricOrbitSpec, steps: Int = 256) -> [SIMD3<Float>] {
         let count = max(8, steps)
+        let basis = OrbitalBasis(spec)
         // Step uniformly in eccentric anomaly so high-eccentricity orbits (e.g. Halley) stay smooth around perihelion.
         return (0...count).map { i in
-            let E = Double(i) / Double(count) * 2.0 * .pi
-            return eccentricOrbitPosition(spec, eccentricAnomalyRad: E)
+            basis.position(eccentricAnomalyRad: Double(i) / Double(count) * 2.0 * .pi)
         }
     }
 
@@ -491,10 +508,7 @@ public enum SphereMath {
         case .orbiting(let radius, let incDeg, let speed, let phase0, let ecc):
             let theta = phase0 + Float(timeSec) * speed
             let r = radius * (1.0 - ecc * ecc) / max(0.35, 1.0 + ecc * cos(theta))
-            let inc = incDeg * Float(degToRad)
-            let x = r * cos(theta)
-            let z0 = r * sin(theta)
-            return SIMD3<Float>(x, z0 * sin(inc), z0 * cos(inc))
+            return inclinedOrbitPoint(radius: r, phase: theta, inclinationRad: incDeg * Float(degToRad))
         case .lagrangeL2(let radius):
             let n = simd_length(solarDir) > 1e-5 ? simd_normalize(solarDir) : SIMD3<Float>(0, 0, 1)
             return -n * radius
@@ -568,28 +582,31 @@ public enum SphereMath {
     public static let eclipseMoonVisualRadius: Float = 0.09
     public static let sizeLineupJupiterRadius: Float = 1.40
 
+    private static let scenicEclipseAngles: [String: Float] = [
+        "mercury": 2.60, "venus": 3.40, "mars": 1.55,
+        "jupiter": 2.10, "saturn": 1.25, "uranus": 2.45, "neptune": 1.85
+    ]
+
     /// Positions a planet in Grand Alignment ("Planet Parade"); phase == 0 places every world collinearly along +X.
     public static func planetParadePosition(_ spec: SolarSystemOrbitSpec, phase: Double) -> SIMD3<Float> {
         guard spec.orbitRadius > 0 else { return .zero }
         let p = phase.isFinite ? max(-1.0, min(1.0, phase)) : 0.0
-        let angle = Float(p) * spec.angularSpeed * 4.2
-        let inc = spec.inclinationDeg * Float(degToRad) * Float(abs(p))
-        let r = spec.orbitRadius
-        let x = r * cos(angle)
-        let z0 = r * sin(angle)
-        return SIMD3<Float>(x, z0 * sin(inc), z0 * cos(inc))
+        return inclinedOrbitPoint(
+            radius: spec.orbitRadius,
+            phase: Float(p) * spec.angularSpeed * 4.2,
+            inclinationRad: spec.inclinationDeg * Float(degToRad) * Float(abs(p))
+        )
     }
 
     /// Positions unlocked Pluto along the same heliocentric syzygy ray during Planet Parade.
     public static func planetParadePlutoPosition(phase: Double) -> SIMD3<Float> {
         let spec = SolarSystemPhenomenaCatalog.plutoOrbit
         let p = phase.isFinite ? max(-1.0, min(1.0, phase)) : 0.0
-        let r: Float = 16.8
-        let angle = Float(p) * spec.angularSpeed * 4.2
-        let inc = spec.inclinationDeg * Float(degToRad) * Float(abs(p))
-        let x = r * cos(angle)
-        let z0 = r * sin(angle)
-        return SIMD3<Float>(x, z0 * sin(inc), z0 * cos(inc))
+        return inclinedOrbitPoint(
+            radius: 16.8,
+            phase: Float(p) * spec.angularSpeed * 4.2,
+            inclinationRad: spec.inclinationDeg * Float(degToRad) * Float(abs(p))
+        )
     }
 
     /// Positions primary bodies for any SolarSystemEventPreset while keeping non-Earth planets clear of Earth–Moon eclipses.
@@ -607,16 +624,12 @@ public enum SphereMath {
                 return SIMD3<Float>(spec.orbitRadius, 0, 0)
             }
             // Place other planets in scenic clear sectors (+Z / -X) so none photobomb behind the Earth–Moon eclipse close-up
-            let scenicAngles: [String: Float] = [
-                "mercury": 2.60, "venus": 3.40, "mars": 1.55,
-                "jupiter": 2.10, "saturn": 1.25, "uranus": 2.45, "neptune": 1.85
-            ]
-            let angle = scenicAngles[spec.bodyID] ?? (spec.initialPhaseRad + 2.4)
-            let inc = spec.inclinationDeg * Float(degToRad)
-            let r = spec.orbitRadius
-            let x = r * cos(angle)
-            let z0 = r * sin(angle)
-            return SIMD3<Float>(x, z0 * sin(inc), z0 * cos(inc))
+            let angle = scenicEclipseAngles[spec.bodyID] ?? (spec.initialPhaseRad + 2.4)
+            return inclinedOrbitPoint(
+                radius: spec.orbitRadius,
+                phase: angle,
+                inclinationRad: spec.inclinationDeg * Float(degToRad)
+            )
         }
     }
 
@@ -683,10 +696,16 @@ public enum SphereMath {
         }
     }
 
-    /// Exact 1:1 relative diameter horizontal lineup with Sun's right limb curving at x = -1.60.
+    private static let cachedLineupWithoutPluto: [SizeLineupEntry] = buildTrueSizeLineup(includePluto: false)
+    private static let cachedLineupWithPluto: [SizeLineupEntry] = buildTrueSizeLineup(includePluto: true)
+
+    /// Exact 1:1 relative diameter horizontal lineup with Sun's right limb at x = -1.95.
     public static func trueSizeLineup(includePluto: Bool) -> [SizeLineupEntry] {
+        includePluto ? cachedLineupWithPluto : cachedLineupWithoutPluto
+    }
+
+    private static func buildTrueSizeLineup(includePluto: Bool) -> [SizeLineupEntry] {
         let jupiterR = SolarSystemCatalog.body(id: "jupiter").meanRadiusKm
-        let earthR = SolarSystemCatalog.earth.meanRadiusKm
         let scale = Double(sizeLineupJupiterRadius) / jupiterR
 
         var bodies = SolarSystemCatalog.primaryBodies
@@ -703,16 +722,12 @@ public enum SphereMath {
 
         for body in bodies {
             let r = Float(body.meanRadiusKm * scale)
-            let dRatio = body.meanRadiusKm / earthR
-            let vRatio = dRatio * dRatio * dRatio
 
             if body.isStar {
                 entries.append(SizeLineupEntry(
                     bodyID: body.id,
                     position: SIMD3<Float>(-1.95 - r, 0, 0),
-                    visualRadius: r,
-                    earthDiameterRatio: dRatio,
-                    earthVolumeRatio: vRatio
+                    visualRadius: r
                 ))
                 continue
             }
@@ -732,9 +747,7 @@ public enum SphereMath {
             entries.append(SizeLineupEntry(
                 bodyID: body.id,
                 position: SIMD3<Float>(centerX, 0, 0),
-                visualRadius: r,
-                earthDiameterRatio: dRatio,
-                earthVolumeRatio: vRatio
+                visualRadius: r
             ))
         }
         return entries

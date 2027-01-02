@@ -1,14 +1,14 @@
 import Foundation
 import simd
 
-public enum BodyKind: String, Codable, Sendable, CaseIterable {
+public enum BodyKind: String, Sendable, CaseIterable {
     case star
     case planet
     case dwarfPlanet
     case moon
 }
 
-public struct BodyCapabilities: OptionSet, Codable, Sendable, Hashable {
+public struct BodyCapabilities: OptionSet, Sendable, Hashable {
     public let rawValue: Int
     public init(rawValue: Int) { self.rawValue = rawValue }
 
@@ -22,7 +22,7 @@ public struct BodyCapabilities: OptionSet, Codable, Sendable, Hashable {
     public static let dayNight       = BodyCapabilities(rawValue: 1 << 7)
 }
 
-public enum SurfaceShaderStyle: String, Codable, Sendable {
+public enum SurfaceShaderStyle: String, Sendable {
     case textured          // Standard day (+ optional night/terrain) equirectangular texture
     case solarPlasma       // Self-lit animated granulation & corona for the Sun
     case proceduralIo      // Volcanic sulfur & silicate calderas
@@ -764,9 +764,9 @@ public enum SolarSystemCatalog {
 
     public static let byID: [String: PlanetaryBody] = Dictionary(uniqueKeysWithValues: allBodies.map { ($0.id, $0) })
 
-    public static var earth: PlanetaryBody { byID["earth"]! }
-    public static var mars: PlanetaryBody { byID["mars"]! }
-    public static var pluto: PlanetaryBody { byID["pluto"]! }
+    public static let earth: PlanetaryBody = byID["earth"]!
+    public static let mars: PlanetaryBody = byID["mars"]!
+    public static let pluto: PlanetaryBody = byID["pluto"]!
 
     public static let primaryBodies: [PlanetaryBody] = allBodies.filter { $0.kind == .star || $0.kind == .planet }
     public static let dwarfPlanets: [PlanetaryBody] = allBodies.filter { $0.kind == .dwarfPlanet }

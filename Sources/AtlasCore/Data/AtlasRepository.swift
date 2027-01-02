@@ -10,8 +10,8 @@ public struct AtlasRepository: Sendable {
     public let microstateVectors: [(id: UInt8, vec: SIMD3<Float>)]
     public let stars: [StarRecord]
     public let constellations: [Constellation]
-    /// Precomputed unit-sphere segment pairs [a0, b0, a1, b1, ...] matching each constellation.
-    public let precomputedConstellations: [(constellation: Constellation, segmentsXYZ: [SIMD3<Float>])]
+    /// Precomputed unit-sphere segment pairs [a0, b0, a1, b1, ...] plus bounding cone matching each constellation.
+    public let precomputedConstellations: [(constellation: Constellation, segmentsXYZ: [SIMD3<Float>], boundCenter: SIMD3<Float>, boundRadius: Float)]
     /// Precomputed unit-sphere line-pair segments [a0, b0, ...] for illustrated constellation outlines.
     public let constellationArtworkXYZ: [String: [SIMD3<Float>]]
     /// Raw flat segments [lat1, lon1, lat2, lon2, ...]
@@ -33,56 +33,104 @@ public struct AtlasRepository: Sendable {
         return try load(from: resURL)
     }
 
+    private final class LoadBox<T>: @unchecked Sendable {
+        var result: Result<T, Error>?
+    }
+
     public static func load(from resourceURL: URL) throws -> AtlasRepository {
-        let countriesData = try Data(contentsOf: resourceURL.appendingPathComponent("countries.json"))
-        let countries = try JSONDecoder().decode([Country].self, from: countriesData)
+        let countriesBox = LoadBox<[Country]>()
+        let celestialBox = LoadBox<(CelestialCatalog, [(constellation: Constellation, segmentsXYZ: [SIMD3<Float>], boundCenter: SIMD3<Float>, boundRadius: Float)], [String: [SIMD3<Float>]])>()
+        let bordersBox = LoadBox<[Float]>()
+        let tzSegsBox = LoadBox<[Float]>()
+        let countryMaskBox = LoadBox<[UInt8]>()
+        let tzMaskBox = LoadBox<[UInt8]>()
+        let demBox = LoadBox<[Int16]>()
+
+        DispatchQueue.concurrentPerform(iterations: 7) { idx in
+            switch idx {
+            case 0:
+                countriesBox.result = Result {
+                    let data = try Data(contentsOf: resourceURL.appendingPathComponent("countries.json"))
+                    return try JSONDecoder().decode([Country].self, from: data)
+                }
+            case 1:
+                celestialBox.result = Result {
+                    let data = try Data(contentsOf: resourceURL.appendingPathComponent("celestial.json"))
+                    let celestial = try JSONDecoder().decode(CelestialCatalog.self, from: data)
+                    var artwork: [String: [SIMD3<Float>]] = [:]
+                    let precomputed: [(constellation: Constellation, segmentsXYZ: [SIMD3<Float>], boundCenter: SIMD3<Float>, boundRadius: Float)] = celestial.constellations.map { c in
+                        let segs = c.segments
+                        var pts: [SIMD3<Float>] = []
+                        pts.reserveCapacity(segs.count / 2)
+                        var i = 0
+                        while i + 3 < segs.count {
+                            pts.append(SphereMath.raDecToUnitXYZ(raDeg: Double(segs[i]), decDeg: Double(segs[i + 1])))
+                            pts.append(SphereMath.raDecToUnitXYZ(raDeg: Double(segs[i + 2]), decDeg: Double(segs[i + 3])))
+                            i += 4
+                        }
+                        let center = SphereMath.raDecToUnitXYZ(raDeg: Double(c.centroidRA), decDeg: Double(c.centroidDec))
+                        var minDot: Float = 1.0
+                        for p in pts { minDot = min(minDot, simd_dot(center, p)) }
+                        let boundRadius = acos(max(-1.0, min(1.0, minDot)))
+                        let artPts = ConstellationArtwork.unitSegmentsXYZ(for: c, center: center, pointsXYZ: pts)
+                        if !artPts.isEmpty { artwork[c.id] = artPts }
+                        return (c, pts, center, boundRadius)
+                    }
+                    return (celestial, precomputed, artwork)
+                }
+            case 2:
+                bordersBox.result = Result { try loadSegments(from: resourceURL.appendingPathComponent("borders.bin")) }
+            case 3:
+                tzSegsBox.result = Result { try loadSegments(from: resourceURL.appendingPathComponent("timezones.bin")) }
+            case 4:
+                countryMaskBox.result = Result {
+                    try zlibDecompressBytes(
+                        Data(contentsOf: resourceURL.appendingPathComponent("country_mask.bin")),
+                        expectedBytes: maskWidth * maskHeight
+                    )
+                }
+            case 5:
+                tzMaskBox.result = Result {
+                    try zlibDecompressBytes(
+                        Data(contentsOf: resourceURL.appendingPathComponent("timezone_mask.bin")),
+                        expectedBytes: tzMaskWidth * tzMaskHeight
+                    )
+                }
+            default:
+                demBox.result = Result {
+                    let compressed = try Data(contentsOf: resourceURL.appendingPathComponent("elevation.bin"))
+                    let sampleCount = demWidth * demHeight
+                    let expectedBytes = sampleCount * 2
+                    try validateZlibInputs(compressed, expectedBytes: expectedBytes)
+                    // Allocate sampleCount + 1 Int16s (>= expectedBytes + 1 bytes) to avoid an intermediate Data copy.
+                    return try [Int16](unsafeUninitializedCapacity: sampleCount + 1) { buf, initializedCount in
+                        guard let base = buf.baseAddress else {
+                            throw NSError(domain: "AtlasRepository", code: 5, userInfo: [NSLocalizedDescriptionKey: "Buffer allocation failed"])
+                        }
+                        try base.withMemoryRebound(to: UInt8.self, capacity: (sampleCount + 1) * 2) { rawBase in
+                            try decodeZlib(compressed, expectedBytes: expectedBytes, capacity: expectedBytes + 1, into: rawBase)
+                        }
+                        #if _endian(big)
+                        for i in 0..<sampleCount { buf[i] = Int16(littleEndian: buf[i]) }
+                        #endif
+                        initializedCount = sampleCount
+                    }
+                }
+            }
+        }
+
+        let countries = try countriesBox.result!.get()
         let countryByID = Dictionary(uniqueKeysWithValues: countries.map { ($0.id, $0) })
         let microstates = countries.filter(\.isMicrostate)
         let microstateVectors: [(id: UInt8, vec: SIMD3<Float>)] = microstates.map {
             ($0.id, SphereMath.latLonToUnitXYZ(latDeg: $0.centroidLat, lonDeg: $0.centroidLon))
         }
-
-        let celestialData = try Data(contentsOf: resourceURL.appendingPathComponent("celestial.json"))
-        let celestial = try JSONDecoder().decode(CelestialCatalog.self, from: celestialData)
-        let precomputedConstellations: [(constellation: Constellation, segmentsXYZ: [SIMD3<Float>])] = celestial.constellations.map { c in
-            let segs = c.segments
-            var pts: [SIMD3<Float>] = []
-            pts.reserveCapacity(segs.count / 2)
-            var i = 0
-            while i + 3 < segs.count {
-                pts.append(SphereMath.raDecToUnitXYZ(raDeg: Double(segs[i]), decDeg: Double(segs[i + 1])))
-                pts.append(SphereMath.raDecToUnitXYZ(raDeg: Double(segs[i + 2]), decDeg: Double(segs[i + 3])))
-                i += 4
-            }
-            return (c, pts)
-        }
-
-        let constellationArtworkXYZ: [String: [SIMD3<Float>]] = Dictionary(
-            uniqueKeysWithValues: celestial.constellations.compactMap { c in
-                let pts = ConstellationArtwork.unitSegmentsXYZ(for: c)
-                return pts.isEmpty ? nil : (c.id, pts)
-            }
-        )
-
-        let borderSegments = try loadSegments(from: resourceURL.appendingPathComponent("borders.bin"))
-        let timezoneSegments = try loadSegments(from: resourceURL.appendingPathComponent("timezones.bin"))
-
-        let countryMask = try zlibDecompressBytes(
-            Data(contentsOf: resourceURL.appendingPathComponent("country_mask.bin")),
-            expectedBytes: maskWidth * maskHeight
-        )
-        let tzMask = try zlibDecompressBytes(
-            Data(contentsOf: resourceURL.appendingPathComponent("timezone_mask.bin")),
-            expectedBytes: tzMaskWidth * tzMaskHeight
-        )
-        let demRaw = try zlibDecompress(
-            Data(contentsOf: resourceURL.appendingPathComponent("elevation.bin")),
-            expectedBytes: demWidth * demHeight * 2
-        )
-        let demSamples: [Int16] = demRaw.withUnsafeBytes { buf in
-            let ptr = buf.bindMemory(to: Int16.self)
-            return ptr.map { Int16(littleEndian: $0) }
-        }
+        let (celestial, precomputedConstellations, constellationArtworkXYZ) = try celestialBox.result!.get()
+        let borderSegments = try bordersBox.result!.get()
+        let timezoneSegments = try tzSegsBox.result!.get()
+        let countryMask = try countryMaskBox.result!.get()
+        let tzMask = try tzMaskBox.result!.get()
+        let demSamples = try demBox.result!.get()
 
         let hitTest = BodyHitTest(
             maskWidth: maskWidth, maskHeight: maskHeight, countryMask: countryMask,
@@ -176,10 +224,6 @@ public struct AtlasRepository: Sendable {
         return formatHHMM(referenceDate: referenceDate, offsetSeconds: offsetSeconds)
     }
 
-    public func localTimeString(at point: GeoPoint, referenceDate: Date = .now) -> String {
-        Self.localTimeString(offsetHours: hitTest.utcOffsetHours(at: point), referenceDate: referenceDate)
-    }
-
     // MARK: - Binary Loaders
 
     private static func loadSegments(from url: URL) throws -> [Float] {
@@ -198,15 +242,19 @@ public struct AtlasRepository: Sendable {
             throw NSError(domain: "AtlasRepository", code: 3, userInfo: [NSLocalizedDescriptionKey: "Invalid segment file header: \(url.lastPathComponent)"])
         }
         guard segCount > 0 else { return [] }
-        var floats = [Float](repeating: 0, count: Int(segCount) * 4)
-        data.withUnsafeBytes { raw in
-            guard let base = raw.baseAddress else { return }
-            let src = base.advanced(by: 4)
-            floats.withUnsafeMutableBytes { dst in
-                dst.copyMemory(from: UnsafeRawBufferPointer(start: src, count: expectedBytes - 4))
+        let floatCount = Int(segCount) * 4
+        let payloadBytes = expectedBytes - 4
+        return [Float](unsafeUninitializedCapacity: floatCount) { dstBuf, initializedCount in
+            data.withUnsafeBytes { raw in
+                guard let base = raw.baseAddress, let dstBase = dstBuf.baseAddress else {
+                    initializedCount = 0
+                    return
+                }
+                UnsafeMutableRawBufferPointer(start: dstBase, count: payloadBytes)
+                    .copyMemory(from: UnsafeRawBufferPointer(start: base.advanced(by: 4), count: payloadBytes))
+                initializedCount = floatCount
             }
         }
-        return floats
     }
 
     private static func validateZlibInputs(_ compressed: Data, expectedBytes: Int) throws {

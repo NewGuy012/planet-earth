@@ -235,9 +235,8 @@ public struct QuizEngine: Sendable {
 
     public static func normalize(_ s: String) -> String {
         let folded = s.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: posixLocale)
-        let cleaned = folded.unicodeScalars.map { scalar -> Character in
-            CharacterSet.alphanumerics.contains(scalar) ? Character(scalar) : " "
-        }
+        let alnum = CharacterSet.alphanumerics
+        let cleaned = folded.unicodeScalars.map { alnum.contains($0) ? Character($0) : " " }
         return String(cleaned).split(separator: " ").joined(separator: " ")
     }
 
@@ -248,28 +247,36 @@ public struct QuizEngine: Sendable {
             let normCand = normalize(cand)
             if normInput == normCand { return true }
             // Allow 1-character typo tolerance for names >= 6 characters
-            if normCand.count >= 6 && abs(normInput.count - normCand.count) <= 1 {
-                if levenshtein(normInput, normCand) <= 1 { return true }
+            if normCand.count >= 6 && isWithinOneEdit(normInput, normCand) {
+                return true
             }
         }
         return false
     }
 
-    private static func levenshtein(_ a: String, _ b: String) -> Int {
-        let ac = Array(a)
-        let bc = Array(b)
-        if ac.isEmpty { return bc.count }
-        if bc.isEmpty { return ac.count }
-        var prev = Array(0...bc.count)
-        var curr = Array(repeating: 0, count: bc.count + 1)
-        for i in 1...ac.count {
-            curr[0] = i
-            for j in 1...bc.count {
-                let cost = ac[i - 1] == bc[j - 1] ? 0 : 1
-                curr[j] = min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost)
+    private static func isWithinOneEdit(_ a: String, _ b: String) -> Bool {
+        let diff = a.count - b.count
+        guard abs(diff) <= 1 else { return false }
+        var i = a.startIndex, j = b.startIndex
+        var edits = 0
+        while i < a.endIndex && j < b.endIndex {
+            if a[i] == b[j] {
+                a.formIndex(after: &i)
+                b.formIndex(after: &j)
+            } else {
+                edits += 1
+                if edits > 1 { return false }
+                if diff > 0 {
+                    a.formIndex(after: &i)
+                } else if diff < 0 {
+                    b.formIndex(after: &j)
+                } else {
+                    a.formIndex(after: &i)
+                    b.formIndex(after: &j)
+                }
             }
-            swap(&prev, &curr)
         }
-        return prev[bc.count]
+        if i < a.endIndex || j < b.endIndex { edits += 1 }
+        return edits <= 1
     }
 }

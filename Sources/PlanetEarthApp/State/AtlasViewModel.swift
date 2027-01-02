@@ -35,7 +35,7 @@ public final class AtlasViewModel {
     // Live Weather & Elevation
     public var weatherStatus: WeatherDataSourceStatus = .idle
     public var selectedCapitalWeather: CapitalWeather?
-    public var elevationSamples: [ElevationSample] = []
+    public var elevationSamples: [Double] = []
     public var lastClickedElevation: (point: GeoPoint, meters: Double)?
 
     // Measure State
@@ -1231,14 +1231,12 @@ public final class AtlasViewModel {
                 let rIdx = Int(Double(idx) / 23.0 * Double(route.geodesicPoints.count - 1))
                 return route.geodesicPoints[rIdx]
             }
-            elevationSamples = pts.map { pt in
-                ElevationSample(elevationMeters: repository.hitTest.elevationMeters(at: pt))
-            }
+            elevationSamples = pts.map { repository.hitTest.elevationMeters(at: $0) }
             routeElevationTask = Task { [weak self] in
                 guard let self else { return }
                 if let precise = await self.weatherService.fetchPreciseElevations(points: pts),
                    !Task.isCancelled, precise.count == pts.count {
-                    self.elevationSamples = precise.map { ElevationSample(elevationMeters: $0) }
+                    self.elevationSamples = precise
                 }
             }
         } else {
@@ -1448,7 +1446,7 @@ public final class AtlasViewModel {
             if precipRes != nil || gridRes.isLive {
                 self.weatherStatus = .live(.now)
             } else {
-                self.weatherStatus = .offlineFallback("Offline")
+                self.weatherStatus = .offlineFallback
             }
         }
     }

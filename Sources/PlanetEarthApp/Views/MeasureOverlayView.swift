@@ -166,11 +166,11 @@ struct MeasureOverlayView: View {
 }
 
 struct ElevationSparkline: View {
-    let samples: [ElevationSample]
+    let samples: [Double]
 
     var body: some View {
-        let minE = samples.map(\.elevationMeters).min() ?? 0
-        let maxE = samples.map(\.elevationMeters).max() ?? 100
+        let minE = samples.min() ?? 0
+        let maxE = samples.max() ?? 100
         let span = max(50.0, maxE - minE)
 
         ZStack(alignment: .topTrailing) {
@@ -191,7 +191,7 @@ struct ElevationSparkline: View {
                 Path { p in
                     for (idx, s) in samples.enumerated() {
                         let x = w * CGFloat(idx) / CGFloat(max(1, samples.count - 1))
-                        let y = h * CGFloat(1.0 - (s.elevationMeters - minE) / span)
+                        let y = h * CGFloat(1.0 - (s - minE) / span)
                         if idx == 0 { p.move(to: CGPoint(x: x, y: y)) }
                         else { p.addLine(to: CGPoint(x: x, y: y)) }
                     }

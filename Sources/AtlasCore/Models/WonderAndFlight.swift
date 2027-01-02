@@ -1,5 +1,4 @@
 import Foundation
-import simd
 
 public enum WonderEra: String, Codable, Sendable, CaseIterable {
     case ancient = "Ancient Wonder"
@@ -940,13 +939,6 @@ public struct GeoPoint: Hashable, Sendable {
     }
 }
 
-public struct ElevationSample: Sendable, Hashable {
-    public let elevationMeters: Double
-    public init(elevationMeters: Double) {
-        self.elevationMeters = elevationMeters
-    }
-}
-
 public struct RouteComparison: Sendable {
     public let start: GeoPoint
     public let end: GeoPoint
@@ -1334,8 +1326,7 @@ public enum SpaceXCatalog {
     }
 
     public static func mission(id: String) -> SpaceXMission {
-        if id == "starship-mars" { return missions[1] }
-        return missions.first { $0.id == id } ?? missions[0]
+        missions.first { $0.id == id } ?? missions[0]
     }
 
     /// Subtle hidden launch/landing pad markers shown when zoomed in or Easter Egg is active.

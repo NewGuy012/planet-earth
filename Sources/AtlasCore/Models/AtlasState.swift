@@ -21,6 +21,12 @@ public struct MapOverlays: Codable, Hashable, Sendable {
     /// When nil, uses live system UTC time for the solar terminator.
     public var solarTimeOverride: Date? = nil
 
+    private enum CodingKeys: String, CodingKey {
+        case borders, countryMap, terrain, weather, timeZones, wonders, moons, parentBody
+        case moonLabels, missions, constellations, dayNight, autoRotate, interiorCutaway
+        case solarZones, marsLaunchWindow, spaceXEasterEgg
+    }
+
     public init() {}
 
     public init(from decoder: Decoder) throws {
@@ -43,7 +49,6 @@ public struct MapOverlays: Codable, Hashable, Sendable {
         solarZones = try c.decodeIfPresent(Bool.self, forKey: .solarZones) ?? false
         marsLaunchWindow = try c.decodeIfPresent(Bool.self, forKey: .marsLaunchWindow) ?? false
         spaceXEasterEgg = try c.decodeIfPresent(Bool.self, forKey: .spaceXEasterEgg) ?? false
-        solarTimeOverride = try c.decodeIfPresent(Date.self, forKey: .solarTimeOverride)
     }
 }
 
@@ -109,7 +114,7 @@ public enum WeatherDataSourceStatus: Equatable, Sendable {
     case idle
     case loading
     case live(Date)
-    case offlineFallback(String)
+    case offlineFallback
 
     public var label: String {
         switch self {

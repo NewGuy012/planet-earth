@@ -190,21 +190,11 @@ public struct SizeLineupEntry: Equatable, Sendable {
     public let bodyID: String
     public let position: SIMD3<Float>
     public let visualRadius: Float
-    public let earthDiameterRatio: Double
-    public let earthVolumeRatio: Double
 
-    public init(
-        bodyID: String,
-        position: SIMD3<Float>,
-        visualRadius: Float,
-        earthDiameterRatio: Double,
-        earthVolumeRatio: Double
-    ) {
+    public init(bodyID: String, position: SIMD3<Float>, visualRadius: Float) {
         self.bodyID = bodyID
         self.position = position
         self.visualRadius = visualRadius
-        self.earthDiameterRatio = earthDiameterRatio
-        self.earthVolumeRatio = earthVolumeRatio
     }
 
     public static func comparisonSubtitle(for body: PlanetaryBody) -> String {

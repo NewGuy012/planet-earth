@@ -52,25 +52,29 @@ public enum ConstellationArtwork {
 
     public static func tangentFrame(for constellation: Constellation) -> TangentFrame {
         let f = SphereMath.raDecToUnitXYZ(raDeg: Double(constellation.centroidRA), decDeg: Double(constellation.centroidDec))
-        var sr = simd_cross(f, SIMD3<Float>(0, 1, 0))
-        if simd_length_squared(sr) < 1e-6 {
-            sr = SIMD3<Float>(1, 0, 0)
-        } else {
-            sr = simd_normalize(sr)
-        }
-        let su = simd_normalize(simd_cross(sr, f))
-
         let segs = constellation.segments
-        var minU = Float.greatestFiniteMagnitude, maxU = -Float.greatestFiniteMagnitude
-        var minV = Float.greatestFiniteMagnitude, maxV = -Float.greatestFiniteMagnitude
+        var pts: [SIMD3<Float>] = []
+        pts.reserveCapacity(segs.count / 2)
         var i = 0
         while i + 1 < segs.count {
-            let p = SphereMath.raDecToUnitXYZ(raDeg: Double(segs[i]), decDeg: Double(segs[i + 1]))
+            pts.append(SphereMath.raDecToUnitXYZ(raDeg: Double(segs[i]), decDeg: Double(segs[i + 1])))
+            i += 2
+        }
+        return tangentFrame(center: f, pointsXYZ: pts)
+    }
+
+    static func tangentFrame(center f: SIMD3<Float>, pointsXYZ: [SIMD3<Float>]) -> TangentFrame {
+        var sr = simd_cross(f, SIMD3<Float>(0, 1, 0))
+        sr = simd_length_squared(sr) < 1e-6 ? SIMD3<Float>(1, 0, 0) : simd_normalize(sr)
+        let su = simd_normalize(simd_cross(sr, f))
+
+        var minU = Float.greatestFiniteMagnitude, maxU = -Float.greatestFiniteMagnitude
+        var minV = Float.greatestFiniteMagnitude, maxV = -Float.greatestFiniteMagnitude
+        for p in pointsXYZ {
             let u = simd_dot(p, sr)
             let v = simd_dot(p, su)
             minU = min(minU, u); maxU = max(maxU, u)
             minV = min(minV, v); maxV = max(maxV, v)
-            i += 2
         }
         guard minU <= maxU else {
             return TangentFrame(forward: f, screenRight: sr, screenUp: su, centerU: 0, centerV: 0, halfExtent: 0.1)
@@ -104,6 +108,12 @@ public enum ConstellationArtwork {
             return t * t * (3.0 - 2.0 * t)
         }
 
+        var segLengths: [Float] = []
+        segLengths.reserveCapacity(segCount)
+        for i in 0..<segCount {
+            segLengths.append(dist(pts[i], pts[(i + 1) % n]))
+        }
+
         var tangents: [(tx: Float, ty: Float, w: Float)] = []
         tangents.reserveCapacity(n)
         for i in 0..<n {
@@ -114,8 +124,8 @@ public enum ConstellationArtwork {
             let pm = at(i - 1), p = at(i), pp = at(i + 1)
             let v1x = p.x - pm.x, v1y = p.y - pm.y
             let v2x = pp.x - p.x, v2y = pp.y - p.y
-            let l1 = max(1e-5, hypot(v1x, v1y))
-            let l2 = max(1e-5, hypot(v2x, v2y))
+            let l1 = max(1e-5, segLengths[(i + n - 1) % segCount])
+            let l2 = max(1e-5, segLengths[i % segCount])
             let cosTurn = (v1x * v2x + v1y * v2y) / (l1 * l2)
             // Keep sharp corners (>~84° turn) crisp on non-smooth outlines while smoothing organic bends.
             let w: Float = stroke.smooth ? 1.0 : smoothstep(0.10, 0.52, cosTurn)
@@ -136,9 +146,9 @@ public enum ConstellationArtwork {
                 out.append(p1)
                 continue
             }
-            let segL = dist(p1, p2)
-            let prevL = (stroke.closed || i > 0) ? dist(at(i - 1), p1) : segL
-            let nextL = (stroke.closed || i + 1 < n - 1) ? dist(p2, at(i + 2)) : segL
+            let segL = segLengths[i]
+            let prevL = (stroke.closed || i > 0) ? segLengths[(i + segCount - 1) % segCount] : segL
+            let nextL = (stroke.closed || i + 1 < n - 1) ? segLengths[(i + 1) % segCount] : segL
             let m1Scale = stroke.smooth ? segL * 0.36 : min(segL, prevL * 1.15) * 0.36 * t1.w
             let m2Scale = stroke.smooth ? segL * 0.36 : min(segL, nextL * 1.15) * 0.36 * t2.w
             let m1x = (!stroke.closed && i == 0) ? (p2.x - p1.x) * 0.33 * t2.w : t1.tx * m1Scale
@@ -161,13 +171,14 @@ public enum ConstellationArtwork {
     }
 
     /// Precomputes flat unit-sphere line-pair segments [a0, b0, a1, b1, ...] for Metal world-line rendering.
-    public static func unitSegmentsXYZ(for constellation: Constellation) -> [SIMD3<Float>] {
+    static func unitSegmentsXYZ(for constellation: Constellation, center: SIMD3<Float>, pointsXYZ: [SIMD3<Float>]) -> [SIMD3<Float>] {
         guard let strokes = catalog[constellation.id] else { return [] }
-        let frame = tangentFrame(for: constellation)
+        let frame = tangentFrame(center: center, pointsXYZ: pointsXYZ)
         var verts: [SIMD3<Float>] = []
         for stroke in strokes {
             let sampled = sampledPoints(for: stroke, subdivisions: 8)
             guard sampled.count >= 2 else { continue }
+            verts.reserveCapacity(verts.count + (sampled.count - 1) * 2)
             var prev = frame.unitXYZ(forNormalized: sampled[0])
             for idx in 1..<sampled.count {
                 let cur = frame.unitXYZ(forNormalized: sampled[idx])

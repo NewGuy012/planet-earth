@@ -32,10 +32,8 @@ struct BodyHitTestTests {
             (GeoPoint(lat: 41.9029, lon: 12.4534), "VAT")
         ]
         for (pt, iso) in checks {
-            let hit = repo.hitTest.countryIDWithMicrostateAssist(at: pt, microstates: repo.microstates)
-            #expect(hit.flatMap { repo.countryByID[$0] }?.isoA3 == iso)
             let fastHit = repo.hitTest.countryIDWithMicrostateAssist(at: pt, microstateVectors: repo.microstateVectors)
-            #expect(fastHit == hit)
+            #expect(fastHit.flatMap { repo.countryByID[$0] }?.isoA3 == iso)
         }
     }
 
@@ -66,8 +64,6 @@ struct BodyHitTestTests {
 
         let orion = repo.constellations.first { $0.id == "Ori" }!
         let ray = SphereMath.raDecToUnitXYZ(raDeg: Double(orion.segments[0]), decDeg: Double(orion.segments[1]))
-        let hit = BodyHitTest.hitConstellation(rayDir: ray, constellations: repo.constellations)
-        #expect(hit?.id == "Ori")
         let fastHit = BodyHitTest.hitConstellation(rayDir: ray, precomputed: repo.precomputedConstellations)
         #expect(fastHit?.id == "Ori")
         #expect(BodyHitTest.hitConstellation(rayDir: .zero, precomputed: repo.precomputedConstellations) == nil)

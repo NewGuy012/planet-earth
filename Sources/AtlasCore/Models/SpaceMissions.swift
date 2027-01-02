@@ -311,8 +311,21 @@ public enum SpaceMissionCatalog {
         )
     ]
 
+    private static let byID: [String: SpaceMission] = Dictionary(uniqueKeysWithValues: allMissions.map { ($0.id, $0) })
+    private static let visibleNeither: [SpaceMission] = filterVisible(plutoUnlocked: false, halleyUnlocked: false)
+    private static let visiblePluto: [SpaceMission] = filterVisible(plutoUnlocked: true, halleyUnlocked: false)
+    private static let visibleHalley: [SpaceMission] = filterVisible(plutoUnlocked: false, halleyUnlocked: true)
+
+    private static func filterVisible(plutoUnlocked: Bool, halleyUnlocked: Bool) -> [SpaceMission] {
+        allMissions.filter { m in
+            if m.bodyID == "pluto" && !plutoUnlocked { return false }
+            if m.bodyID == "halley" && !halleyUnlocked { return false }
+            return true
+        }
+    }
+
     public static func mission(id: String) -> SpaceMission? {
-        allMissions.first { $0.id == id }
+        byID[id]
     }
 
     public static func missions(for bodyID: String, includeSecondary: Bool = true) -> [SpaceMission] {
@@ -322,10 +335,11 @@ public enum SpaceMissionCatalog {
     }
 
     public static func visibleMissions(plutoUnlocked: Bool, halleyUnlocked: Bool) -> [SpaceMission] {
-        allMissions.filter { m in
-            if m.bodyID == "pluto" && !plutoUnlocked { return false }
-            if m.bodyID == "halley" && !halleyUnlocked { return false }
-            return true
+        switch (plutoUnlocked, halleyUnlocked) {
+        case (true, true): allMissions
+        case (true, false): visiblePluto
+        case (false, true): visibleHalley
+        case (false, false): visibleNeither
         }
     }
 }
