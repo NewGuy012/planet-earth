@@ -31,10 +31,14 @@ public struct PlanetaryLandmark: Identifiable, Hashable, Sendable {
     public let yearBuilt: String
     public let dimensions: String
     public let summary: String
-    public let highlightFact: String
+    public let signatureRecord: String
+    public let funFacts: [String]
     public let imageCredit: String
     public let imageLicense: String
     public let imageSourceURL: String
+
+    /// Lead fun fact, also used as Clue #3 in Wonder Quiz's 5-clue deduction mode.
+    public var highlightFact: String { funFacts.first ?? "" }
 }
 
 public enum LandmarkCatalog {
@@ -46,7 +50,13 @@ public enum LandmarkCatalog {
             lat: 29.9792, lon: 31.1342, elevationMeters: 62,
             yearBuilt: "c. 2560 BCE", dimensions: "146.6 m original height",
             summary: "The oldest and only surviving member of the original Seven Wonders of the Ancient World, built as a tomb for Pharaoh Khufu from ~2.3 million limestone and granite blocks.",
-            highlightFact: "Held the title of tallest human-made structure for over 3,800 years.",
+            signatureRecord: "Tallest structure for 3,800 years",
+            funFacts: [
+                "Held the title of tallest human-made structure for over 3,800 years.",
+                "Originally sheathed in gleaming white Tura limestone that reflected sunlight across the desert like a polished beacon.",
+                "Its base aligns with true north to within 3/60ths of a degree — tighter than the Royal Observatory in Greenwich.",
+                "Each of its four sides is subtly indented at the center, making the pyramid faintly eight-sided from directly above."
+            ],
             imageCredit: "Douwe C. van der Zee", imageLicense: "CC BY-SA 4.0",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:Great_Pyramid_of_Giza_-_Pyramid_of_Khufu.jpg"
         ),
@@ -56,7 +66,13 @@ public enum LandmarkCatalog {
             lat: 32.5364, lon: 44.4208, elevationMeters: 34,
             yearBuilt: "c. 600 BCE", dimensions: "Tiered irrigated terraces (est. 20–30 m)",
             summary: "Fabled lush terraced gardens ascending like an emerald mountain in ancient Mesopotamia, traditionally attributed to King Nebuchadnezzar II.",
-            highlightFact: "Its exact location remains one of archaeology's greatest unsolved mysteries.",
+            signatureRecord: "Mythic tiered desert oasis",
+            funFacts: [
+                "Its exact location remains one of archaeology's greatest unsolved mysteries.",
+                "Ancient writers claimed screw-like pumps lifted Euphrates River water continuously to keep rooftop trees lush.",
+                "Some scholars argue the gardens actually stood ~480 km north in Nineveh, built by Assyrian king Sennacherib.",
+                "No contemporary Babylonian cuneiform text mentions them — every surviving account was written centuries later by Greeks and Romans."
+            ],
             imageCredit: "Unknown author", imageLicense: "Public Domain",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:Hanging_Gardens_of_Babylon.jpg"
         ),
@@ -66,7 +82,13 @@ public enum LandmarkCatalog {
             lat: 37.9497, lon: 27.3639, elevationMeters: 15,
             yearBuilt: "c. 550 BCE", dimensions: "115 m × 55 m · 127 marble columns",
             summary: "A monumental Greek marble sanctuary dedicated to Artemis, rebuilt three times before its final destruction in late antiquity.",
-            highlightFact: "Only a single reconstructed column remains standing in the wetlands of Selçuk.",
+            signatureRecord: "First grand marble Greek temple",
+            funFacts: [
+                "Only a single reconstructed column remains standing in the wetlands of Selçuk.",
+                "In 356 BCE, Herostratus burned the temple solely to become famous — inspiring the English term \"herostratic fame.\"",
+                "Alexander the Great was reportedly born the very night it burned and later offered to fund its reconstruction.",
+                "Pilgrims bought silver souvenir shrines here, turning ancient Ephesus into a bustling Mediterranean pilgrimage center."
+            ],
             imageCredit: "FDV", imageLicense: "CC BY-SA 4.0",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:Templo-Artemisa-Efeso-2017.jpg"
         ),
@@ -76,7 +98,13 @@ public enum LandmarkCatalog {
             lat: 37.6386, lon: 21.6300, elevationMeters: 42,
             yearBuilt: "c. 435 BCE", dimensions: "12.4 m seated figure",
             summary: "Sculpted by Phidias from ivory plates and gold sheets draped over a cedar frame, filling the sanctuary of Olympia for eight centuries.",
-            highlightFact: "Destroyed in the 5th century CE; archaeologists later uncovered Phidias's workshop.",
+            signatureRecord: "12-meter gold-and-ivory icon",
+            funFacts: [
+                "Destroyed in the 5th century CE; archaeologists later uncovered Phidias's workshop.",
+                "Its proportions were so colossal that Zeus's head nearly scraped the ceiling — if he stood up, he'd smash the roof.",
+                "Priests rubbed olive oil across its ivory plates continually to prevent cracking in Olympia's humid summer air.",
+                "A shallow black-limestone reflecting pool in front magnified the golden glow while keeping the air gently moist."
+            ],
             imageCredit: "Quatremère de Quincy", imageLicense: "Public Domain",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:Le_Jupiter_Olympien_ou_l%27art_de_la_sculpture_antique.jpg"
         ),
@@ -86,7 +114,13 @@ public enum LandmarkCatalog {
             lat: 37.0379, lon: 27.4241, elevationMeters: 18,
             yearBuilt: "c. 351 BCE", dimensions: "45 m marble tomb",
             summary: "Built for Mausolus, ruler of Caria, uniting Greek, Lycian, and Egyptian architecture beneath a crowning four-horse marble chariot.",
-            highlightFact: "Gave the English language the word 'mausoleum'.",
+            signatureRecord: "Inspiration for the word \"mausoleum\"",
+            funFacts: [
+                "Gave the English language the word 'mausoleum'.",
+                "It stood intact for roughly 1,700 years before medieval earthquakes finally brought down its marble colonnade.",
+                "Knights of St. John later quarried its fallen marble blocks to reinforce nearby Bodrum Castle.",
+                "Its soaring pyramid roof was crowned by four galloping marble horses sculpted in larger-than-life scale."
+            ],
             imageCredit: "Jona Lendering", imageLicense: "CC0",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:Mausoleum_at_Halicarnassus_at_the_Bodrum_Museum_of_Underwater_Archaeology.jpg"
         ),
@@ -96,7 +130,13 @@ public enum LandmarkCatalog {
             lat: 36.4511, lon: 28.2278, elevationMeters: 8,
             yearBuilt: "280 BCE", dimensions: "33 m bronze statue",
             summary: "A towering bronze monument to the sun god Helios celebrating Rhodes's defense against siege, roughly matching the height of the Statue of Liberty without its pedestal.",
-            highlightFact: "Toppled by an earthquake in 226 BCE after standing for only 54 years.",
+            signatureRecord: "Ancient world's tallest bronze statue",
+            funFacts: [
+                "Toppled by an earthquake in 226 BCE after standing for only 54 years.",
+                "Despite famous Renaissance paintings, historians agree it never straddled the harbor entrance — its legs would have blocked ships.",
+                "Builders cast the hollow bronze skin around iron struts weighted with heavy stone blocks, recycling melted siege engines.",
+                "Its snapped remnants lay beside the harbor for nearly 800 years, drawing awestruck travelers like Pliny the Elder."
+            ],
             imageCredit: "Sidney Barclay", imageLicense: "Public Domain",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:Colosse_de_Rhodes_(Barclay).jpg"
         ),
@@ -106,7 +146,13 @@ public enum LandmarkCatalog {
             lat: 31.2140, lon: 29.8856, elevationMeters: 5,
             yearBuilt: "c. 280 BCE", dimensions: "100–137 m tall",
             summary: "Built by the Ptolemaic Kingdom on Pharos Island, its mirror-reflected beacon guided Mediterranean mariners safely into Alexandria for more than 1,500 years.",
-            highlightFact: "Submerged limestone blocks were rediscovered beneath Alexandria's harbor in 1994.",
+            signatureRecord: "Tallest ancient skyscraper beacon",
+            funFacts: [
+                "Submerged limestone blocks were rediscovered beneath Alexandria's harbor in 1994.",
+                "Its name comes from Pharos Island — spawning the word for \"lighthouse\" in French (phare), Spanish (faro), and Italian (faro).",
+                "Legend claims its curved bronze mirror could burn enemy ships or spot incoming sails over 50 km away.",
+                "After guiding mariners for over 1,500 years, its fallen stones were reused to build the 15th-century Citadel of Qaitbay."
+            ],
             imageCredit: "Prof. Hermann Thiersch (1874–1939)", imageLicense: "Public Domain",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:Lighthouse_-_Thiersch.png"
         ),
@@ -118,7 +164,13 @@ public enum LandmarkCatalog {
             lat: 40.4319, lon: 116.5704, elevationMeters: 740,
             yearBuilt: "7th c. BCE – 1644 CE", dimensions: "21,196 km total length",
             summary: "A vast network of stone walls, watchtowers, and fortified passes snaking across ridges and deserts to guard China's northern frontiers.",
-            highlightFact: "Contrary to myth, it is generally too narrow to spot unaided from low Earth orbit.",
+            signatureRecord: "Longest structure ever built",
+            funFacts: [
+                "Contrary to myth, it is generally too narrow to spot unaided from low Earth orbit.",
+                "Ming-era mortar blended sticky rice flour with slaked lime, locking bricks so tightly that weeds still struggle to grow between them.",
+                "Rather than one unbroken ribbon, it links overlapping walls, trenches, and ridges built over more than 2,000 years.",
+                "Beacon towers relayed approaching threats in hours using wolf-dung smoke by day and blazing fires by night."
+            ],
             imageCredit: "Severin.stalder", imageLicense: "CC BY-SA 3.0",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:The_Great_Wall_of_China_at_Jinshanling-edit.jpg"
         ),
@@ -128,7 +180,13 @@ public enum LandmarkCatalog {
             lat: 30.3285, lon: 35.4444, elevationMeters: 810,
             yearBuilt: "c. 312 BCE", dimensions: "264 km² archaeological park",
             summary: "The 'Rose City' of the Nabataeans, carved directly into glowing rose-red sandstone cliffs and engineered with sophisticated desert cisterns and flash-flood dams.",
-            highlightFact: "Its Treasury (Al-Khazneh) is revealed dramatically at the exit of the narrow Siq gorge.",
+            signatureRecord: "Rose-red city carved into cliffs",
+            funFacts: [
+                "Its Treasury (Al-Khazneh) is revealed dramatically at the exit of the narrow Siq gorge.",
+                "Terracotta pipes hidden along canyon walls fed gardens, fountains, and pools for ~30,000 desert residents.",
+                "Roughly 85% of the ancient city — including markets, temples, and homes — still lies buried beneath desert sand.",
+                "Al-Khazneh was carved from the top down as a royal tomb, not a treasury stuffed with a pharaoh's gold."
+            ],
             imageCredit: "Azurfrog", imageLicense: "CC BY-SA 3.0",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:Al_Deir_Petra.JPG"
         ),
@@ -138,7 +196,13 @@ public enum LandmarkCatalog {
             lat: -22.9519, lon: -43.2105, elevationMeters: 710,
             yearBuilt: "1931", dimensions: "30 m tall · 28 m arm span",
             summary: "An iconic Art Deco reinforced-concrete and soapstone statue crowning Mount Corcovado above Guanabara Bay, Sugarloaf Mountain, and Rio.",
-            highlightFact: "Struck by lightning an average of three to six times per year.",
+            signatureRecord: "World's largest Art Deco statue",
+            funFacts: [
+                "Struck by lightning an average of three to six times per year.",
+                "Its shimmering outer skin consists of thousands of tiny triangular soapstone tiles glued on by volunteers.",
+                "Engineered in France and shipped in pieces to Brazil, it rode up Corcovado Mountain on an electric cog railway.",
+                "Lightning chipped the tip of its right thumb in 2014, prompting repairs and upgraded lightning rods along the arms."
+            ],
             imageCredit: "PLBechly", imageLicense: "CC BY-SA 4.0",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:Christ_the_Redeemer_3.jpg"
         ),
@@ -148,7 +212,13 @@ public enum LandmarkCatalog {
             lat: -13.1631, lon: -72.5450, elevationMeters: 2_430,
             yearBuilt: "c. 1450 CE", dimensions: "32,592 ha sanctuary",
             summary: "An Inca mountain citadel perched between sheer Andean peaks using precision dry-stone masonry resilient to seismic tremors.",
-            highlightFact: "Its stones fit so tightly together that no mortar was needed.",
+            signatureRecord: "Seismic-proof Inca cloud citadel",
+            funFacts: [
+                "Its stones fit so tightly together that no mortar was needed.",
+                "Roughly 60% of the building effort went underground into deep stone foundations and layered storm-drainage channels.",
+                "During earthquakes, its interlocking blocks gently \"dance\" in place and resettle without collapsing.",
+                "Perched high above the Urubamba River, it receives nearly 2 meters of rain yearly yet rarely floods."
+            ],
             imageCredit: "Draceane", imageLicense: "CC BY-SA 4.0",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:Machu_Picchu,_2023_(012).jpg"
         ),
@@ -158,7 +228,13 @@ public enum LandmarkCatalog {
             lat: 20.6843, lon: -88.5678, elevationMeters: 30,
             yearBuilt: "c. 600–1200 CE", dimensions: "El Castillo: 30 m step pyramid",
             summary: "A major Maya astronomical and ceremonial city anchored by the Temple of Kukulcán, encoding calendar cycles directly into its architecture.",
-            highlightFact: "During equinoxes, sunset shadows form a serpent descending the northern balustrade.",
+            signatureRecord: "Stone pyramid built as a calendar",
+            funFacts: [
+                "During equinoxes, sunset shadows form a serpent descending the northern balustrade.",
+                "Each of its four staircases holds 91 steps — adding the top platform brings the total to exactly 365 days of the solar year.",
+                "Clapping your hands at the foot of El Castillo triggers an eerie chirp-like echo resembling the sacred quetzal bird.",
+                "A hidden older pyramid — complete with a red jaguar throne inlaid with jade — sits sealed right inside it."
+            ],
             imageCredit: "Daniel Schwen", imageLicense: "CC BY-SA 4.0",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:Chichen_Itza_3.jpg"
         ),
@@ -168,7 +244,13 @@ public enum LandmarkCatalog {
             lat: 41.8902, lon: 12.4922, elevationMeters: 26,
             yearBuilt: "70–80 CE", dimensions: "189 m × 156 m · 50,000–80,000 seats",
             summary: "The largest ancient amphitheater ever built, showcasing Roman travertine arches, retractable sun awnings, and a subterranean hypogeum elevator maze.",
-            highlightFact: "All spectators could reportedly exit through its 80 vaulted entrances in minutes.",
+            signatureRecord: "Largest ancient amphitheater",
+            funFacts: [
+                "All spectators could reportedly exit through its 80 vaulted entrances in minutes.",
+                "Its nickname comes from a 30-meter bronze Colossus statue of Emperor Nero that once stood nearby, not its size.",
+                "Underground trapdoors powered by wooden pulleys launched lions, scenery, and gladiators straight onto the sand floor.",
+                "Early emperors reportedly flooded the arena for mock naval battles before the hypogeum tunnels were built beneath it."
+            ],
             imageCredit: "FeaturedPics", imageLicense: "CC BY-SA 4.0",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:Colosseo_2020.jpg"
         ),
@@ -178,7 +260,13 @@ public enum LandmarkCatalog {
             lat: 27.1751, lon: 78.0421, elevationMeters: 171,
             yearBuilt: "1632–1653", dimensions: "73 m ivory-white marble dome",
             summary: "Commissioned by Mughal Emperor Shah Jahan along the Yamuna River, harmonizing Persian, Islamic, and Indian artistry with intricate semi-precious stone inlay.",
-            highlightFact: "Its four outer minarets tilt slightly outward to protect the tomb in an earthquake.",
+            signatureRecord: "Jewel-inlaid marble mausoleum",
+            funFacts: [
+                "Its four outer minarets tilt slightly outward to protect the tomb in an earthquake.",
+                "Over 28 types of semi-precious stones — lapis, jasper, jade, and turquoise — sit inlaid flush into white marble.",
+                "Roughly 20,000 artisans and 1,000 elephants labored over two decades to haul and carve materials from across Asia.",
+                "Its translucent stone shifts mood all day, glowing soft pink at dawn, ivory at noon, and silvery blue under a full moon."
+            ],
             imageCredit: "Yann / Jim Carter", imageLicense: "CC BY-SA 4.0",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:Taj_Mahal_(Edited).jpeg"
         ),
@@ -190,7 +278,13 @@ public enum LandmarkCatalog {
             lat: 27.9881, lon: 86.9250, elevationMeters: 8_849,
             yearBuilt: "~50M years ago", dimensions: "8,849 m above sea level",
             summary: "Earth's highest peak above sea level, pushed skyward along the Himalayan collision zone between the Indian and Eurasian tectonic plates.",
-            highlightFact: "Continues to rise a few millimeters each year and still holds marine fossils near its summit.",
+            signatureRecord: "Highest peak above sea level",
+            funFacts: [
+                "Continues to rise a few millimeters each year and still holds marine fossils near its summit.",
+                "Its Tibetan name, Chomolungma, translates as \"Goddess Mother of the World,\" while Nepal calls it Sagarmatha.",
+                "Because of Earth's equatorial bulge, Ecuador's Mount Chimborazo actually juts farther from Earth's center than Everest.",
+                "At 8,849 m, air pressure drops to one-third of sea level — making water boil at roughly 68 °C."
+            ],
             imageCredit: "Rdevany", imageLicense: "CC BY-SA 3.0",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:Mt._Everest_from_Gokyo_Ri_November_5,_2012.jpg"
         ),
@@ -200,7 +294,13 @@ public enum LandmarkCatalog {
             lat: 36.1069, lon: -112.1129, elevationMeters: 2_134,
             yearBuilt: "5–6M years ago", dimensions: "446 km long · 1.8 km deep",
             summary: "A steep-sided gorge carved by the Colorado River through nearly two billion years of exposed Proterozoic and Paleozoic rock strata.",
-            highlightFact: "Its rim-to-floor drop spans five distinct ecological life zones.",
+            signatureRecord: "Exposes ~2 billion years of rock",
+            funFacts: [
+                "Its rim-to-floor drop spans five distinct ecological life zones.",
+                "Temperatures routinely differ by over 15 °C between the snowy North Rim pines and the desert floor below.",
+                "The bottom Vishnu Schist predates complex life — the Colorado River slices rock far older than the canyon itself.",
+                "Despite its staggering scale, the canyon is actually younger than both the Himalayas and the Sierra Nevada."
+            ],
             imageCredit: "Lennart Sikkema", imageLicense: "CC BY 3.0",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:Canyon_River_Tree_(165872763).jpeg"
         ),
@@ -210,7 +310,13 @@ public enum LandmarkCatalog {
             lat: -18.2871, lon: 147.6992, elevationMeters: 0,
             yearBuilt: "~20,000 years (modern reef)", dimensions: "2,300+ km · ~344,400 km²",
             summary: "The world's largest coral reef system, made of roughly 3,000 individual reefs and 900 islands supporting immense marine biodiversity.",
-            highlightFact: "One of the few living structures clearly visible from low Earth orbit.",
+            signatureRecord: "World's largest living structure",
+            funFacts: [
+                "One of the few living structures clearly visible from low Earth orbit.",
+                "Constructed by trillions of microscopic coral polyps, it covers an area roughly the size of Italy, Germany, or Japan.",
+                "Once a year after a full moon, countless coral colonies synchronize a massive underwater spawning blizzard.",
+                "It shelters over 1,500 fish species, 400 coral species, and six of the world's seven sea turtle species."
+            ],
             imageCredit: "NASA/Kjell Lindgren", imageLicense: "Public Domain",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:ISS-45_StoryOfWater,_Great_Barrier_Reef,_Australia.jpg"
         ),
@@ -220,7 +326,13 @@ public enum LandmarkCatalog {
             lat: -17.9243, lon: 25.8572, elevationMeters: 885,
             yearBuilt: "Pleistocene era", dimensions: "1,708 m wide · 108 m drop",
             summary: "Known locally as Mosi-oa-Tunya ('The Smoke That Thunders'), where the Zambezi River plunges into a narrow basalt chasm.",
-            highlightFact: "Forms the largest single sheet of falling water on Earth.",
+            signatureRecord: "Largest single curtain of water",
+            funFacts: [
+                "Forms the largest single sheet of falling water on Earth.",
+                "Its roaring spray column shoots up to 400 meters high and can be spotted from over 40 km away.",
+                "During full moons, moonlight refracting through the mist paints rare, vivid nighttime \"moonbows.\"",
+                "David Livingstone named it for Queen Victoria in 1855, though the Kololo people already knew it as Mosi-oa-Tunya."
+            ],
             imageCredit: "lumoplank", imageLicense: "CC0",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:Victoria_Falls_-_VicFalls3464.jpg"
         ),
@@ -230,7 +342,13 @@ public enum LandmarkCatalog {
             lat: -3.0674, lon: 37.3556, elevationMeters: 5_895,
             yearBuilt: "~2.5M years ago", dimensions: "5,895 m · 3 volcanic cones",
             summary: "Africa's highest mountain and the world's tallest freestanding peak, rising dramatically above equatorial savanna to glacial summit fields.",
-            highlightFact: "Hikers pass from tropical farmland to arctic desert in under a week.",
+            signatureRecord: "Tallest freestanding mountain",
+            funFacts: [
+                "Hikers pass from tropical farmland to arctic desert in under a week.",
+                "Unlike Himalayan or Andean peaks, it rises straight from flat savanna without belonging to a mountain chain.",
+                "Sitting just 3° south of the equator, its summit glaciers are among the most famous tropical ice fields left on Earth.",
+                "Two of its three volcanic cones — Mawenzi and Shira — are extinct, while Kibo sleeps as a dormant giant."
+            ],
             imageCredit: "Sergey Pesterev", imageLicense: "CC BY-SA 4.0",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:Kilimanjaro_from_Amboseli.jpg"
         ),
@@ -240,7 +358,13 @@ public enum LandmarkCatalog {
             lat: -33.9628, lon: 18.4098, elevationMeters: 1_085,
             yearBuilt: "~260M years ago", dimensions: "~3 km flat sandstone plateau",
             summary: "A sheer, flat-topped massif overlooking Cape Town and the Atlantic Ocean, home to the exceptionally diverse Cape Floristic Kingdom.",
-            highlightFact: "Southeasterly winds routinely drape an orographic 'tablecloth' cloud over its summit.",
+            signatureRecord: "Flat-topped biodiversity hotspot",
+            funFacts: [
+                "Southeasterly winds routinely drape an orographic 'tablecloth' cloud over its summit.",
+                "The park packs over 2,200 plant species onto one massif — more than grow across the entire United Kingdom.",
+                "Its sandstone strata are roughly six times older than the Himalayas, originally laid down on an ancient seabed.",
+                "It is the only terrestrial landmark on Earth to lend its name to a star constellation — Mensa (\"The Table\")."
+            ],
             imageCredit: "Danie van der Merwe", imageLicense: "CC BY 2.0",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:Table_Mountain_DanieVDM.jpg"
         ),
@@ -250,7 +374,13 @@ public enum LandmarkCatalog {
             lat: -25.6953, lon: -54.4367, elevationMeters: 195,
             yearBuilt: "~130M years (basalt flows)", dimensions: "2.7 km wide · ~275 cascades",
             summary: "The world's largest waterfall system, spanning the Iguazú River in subtropical rainforest anchored by the roaring Devil's Throat chasm.",
-            highlightFact: "During peak rainy seasons, flow surges past 12 million liters per second.",
+            signatureRecord: "World's largest waterfall system",
+            funFacts: [
+                "During peak rainy seasons, flow surges past 12 million liters per second.",
+                "In Guaraní, Iguazú means \"Big Water\" — fitting for a horseshoe chain more than twice as wide as Niagara Falls.",
+                "Its cascades tumble into the Paraná Basin across stepping shelves of hardened prehistoric flood basalt.",
+                "Eleanor Roosevelt reportedly exclaimed \"Poor Niagara!\" on her very first glimpse of Iguazú."
+            ],
             imageCredit: "Dongmin03", imageLicense: "CC BY-SA 4.0",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:Iguazu_Falls_aerial_view_December_25_2026.jpg"
         ),
@@ -260,7 +390,13 @@ public enum LandmarkCatalog {
             lat: -20.1338, lon: -67.4891, elevationMeters: 3_656,
             yearBuilt: "~40,000 years ago", dimensions: "10,582 km² salt crust",
             summary: "Earth's largest salt flat, left behind by prehistoric Andean lakes and underlain by vast lithium-rich brine reservoirs.",
-            highlightFact: "A thin film of seasonal rain transforms it into a seamless sky mirror used to calibrate satellites.",
+            signatureRecord: "Earth's largest natural mirror",
+            funFacts: [
+                "A thin film of seasonal rain transforms it into a seamless sky mirror used to calibrate satellites.",
+                "Elevation across its entire 10,582 km² expanse varies by barely one meter — flatter than almost any city block.",
+                "Beneath its polygonal salt crust hides one of the largest lithium brine reserves on the planet.",
+                "Flamingos flock here seasonally to feed on hardy red algae thriving in icy, ultra-salty Andean lagoons."
+            ],
             imageCredit: "Anouchka Unel", imageLicense: "FAL",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:Salar_Uyuni_au01.jpg"
         ),
@@ -270,7 +406,13 @@ public enum LandmarkCatalog {
             lat: 35.3606, lon: 138.7274, elevationMeters: 3_776,
             yearBuilt: "Active stratovolcano", dimensions: "3,776 m symmetrical cone",
             summary: "Japan's highest peak and cultural symbol, formed by overlapping basaltic eruptions above the Pacific Ring of Fire.",
-            highlightFact: "Last erupted in 1707, blanketing Edo (modern Tokyo) in volcanic ash.",
+            signatureRecord: "Japan's tallest sacred volcano",
+            funFacts: [
+                "Last erupted in 1707, blanketing Edo (modern Tokyo) in volcanic ash.",
+                "Hidden beneath its graceful cone actually lie three stacked volcanoes: Komitake, Kofuji, and modern Fuji.",
+                "Its 1707 Hōei eruption blasted open a giant crater on its flank without releasing a single stream of lava.",
+                "On crisp winter mornings, its snowcap stands clearly visible from central Tokyo roughly 100 km away."
+            ],
             imageCredit: "Suicasmo", imageLicense: "CC BY-SA 4.0",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:View_of_Mount_Fuji_from_%C5%8Cwakudani_20211202.jpg"
         ),
@@ -280,7 +422,13 @@ public enum LandmarkCatalog {
             lat: 20.9101, lon: 107.1839, elevationMeters: 0,
             yearBuilt: "~500M years (karst formation)", dimensions: "~1,600+ limestone islands",
             summary: "An emerald bay studded with towering jungle-crowned limestone karst pillars, sea caves, and floating fishing communities.",
-            highlightFact: "Its name translates as 'Descending Dragon Bay' from Vietnamese folklore.",
+            signatureRecord: "1,600+ sea-carved limestone pillars",
+            funFacts: [
+                "Its name translates as 'Descending Dragon Bay' from Vietnamese folklore.",
+                "Half a billion years of tropical rain dissolved ancient seabed limestone into hollow arches, grottoes, and sea towers.",
+                "Several limestone islands conceal tranquil saltwater lakes entirely sealed off except through flooded caves.",
+                "Over 200 fish and 450 mollusk species thrive around its sheltered emerald channels."
+            ],
             imageCredit: "Taewangkorea", imageLicense: "CC BY-SA 4.0",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:Ha_Long_Bay_in_2019.jpg"
         ),
@@ -290,7 +438,13 @@ public enum LandmarkCatalog {
             lat: -25.3444, lon: 131.0369, elevationMeters: 863,
             yearBuilt: "~550M years ago", dimensions: "348 m high · 9.4 km perimeter",
             summary: "An immense arkose sandstone monolith rising from Australia's Red Centre, deeply sacred to the local Aṉangu people.",
-            highlightFact: "Iron oxidation shifts its surface from ochre to glowing crimson at sunrise and sunset.",
+            signatureRecord: "Massive single sandstone monolith",
+            funFacts: [
+                "Iron oxidation shifts its surface from ochre to glowing crimson at sunrise and sunset.",
+                "Most of the rock formation plunges underground — geologists estimate it extends kilometers beneath the desert sand.",
+                "Rare outback downpours turn its sheer channels into dozens of temporary silver waterfalls feeding pools below.",
+                "Its sister formation Kata Tjuta (\"Many Heads\") sits ~32 km west and rises even higher above the plain."
+            ],
             imageCredit: "Ek2030372672", imageLicense: "CC BY-SA 4.0",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:ULURU.jpg"
         ),
@@ -300,7 +454,13 @@ public enum LandmarkCatalog {
             lat: 11.3493, lon: 142.1996, elevationMeters: -10_984,
             yearBuilt: "Subduction trench", dimensions: "2,550 km long · 10.98 km deep",
             summary: "Earth's deepest oceanic trench, formed where the Pacific Plate dives beneath the Mariana Plate at Challenger Deep.",
-            highlightFact: "Water pressure at the bottom exceeds 1,000 times standard atmospheric pressure.",
+            signatureRecord: "Deepest known point on Earth",
+            funFacts: [
+                "Water pressure at the bottom exceeds 1,000 times standard atmospheric pressure.",
+                "If Mount Everest were dropped into Challenger Deep, its summit would still sit more than 2 km underwater.",
+                "Only a few dozen humans have ever reached the bottom — far fewer than have flown into space.",
+                "Despite pitch darkness and crushing pressure, pale snailfish and giant single-celled xenophyophores thrive here."
+            ],
             imageCredit: "wallace", imageLicense: "CC BY 2.5",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:Marianatrenchmap.png"
         ),
@@ -310,7 +470,13 @@ public enum LandmarkCatalog {
             lat: -0.9538, lon: -90.9656, elevationMeters: 1_707,
             yearBuilt: "0.5–4M years (hotspot)", dimensions: "13 major volcanic islands",
             summary: "An isolated Pacific archipelago where converging ocean currents sustain endemic giant tortoises, marine iguanas, and penguins on the equator.",
-            highlightFact: "Charles Darwin's observations here helped shape the theory of evolution by natural selection.",
+            signatureRecord: "Living lab of island evolution",
+            funFacts: [
+                "Charles Darwin's observations here helped shape the theory of evolution by natural selection.",
+                "Cold Humboldt upwelling lets Galápagos penguins live right on the equator — the only wild penguins touching the northern hemisphere.",
+                "Marine iguanas here are the only sea-going lizards on Earth, diving into chilly surf to graze on algae.",
+                "Galápagos giant tortoises can survive over a year without food or water and regularly live past 100 years."
+            ],
             imageCredit: "Diego Delso", imageLicense: "CC BY-SA 4.0",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:Lobo_marino_(Zalophus_californianus_wollebaeki),_Punta_Pitt,_isla_de_San_Crist%C3%B3bal,_islas_Gal%C3%A1pagos,_Ecuador,_2015-07-24,_DD_11.JPG"
         ),
@@ -320,7 +486,13 @@ public enum LandmarkCatalog {
             lat: 64.4000, lon: -16.8000, elevationMeters: 2_110,
             yearBuilt: "Holocene ice cap", dimensions: "~7,900 km² · up to 950 m thick",
             summary: "Europe's largest glacier by volume, blanketing active subglacial volcanoes and feeding dramatic glacial lagoons along Iceland's coast.",
-            highlightFact: "Volcanic eruptions beneath the ice trigger massive meltwater floods called jökulhlaups.",
+            signatureRecord: "Europe's largest glacier by volume",
+            funFacts: [
+                "Volcanic eruptions beneath the ice trigger massive meltwater floods called jökulhlaups.",
+                "It swallows roughly 8% of Iceland's entire land area, hiding seven active volcanoes beneath nearly a kilometer of ice.",
+                "Warm subglacial rivers carve gleaming blue crystal ice caves that reshape themselves every winter.",
+                "Calving blocks drift out of Jökulsárlón lagoon onto black volcanic sand nicknamed Diamond Beach."
+            ],
             imageCredit: "Wikimedia Commons", imageLicense: "Public Domain",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:Vatnaj%C3%B6kull.jpeg"
         ),
@@ -330,7 +502,13 @@ public enum LandmarkCatalog {
             lat: -77.5283, lon: 167.1533, elevationMeters: 3_794,
             yearBuilt: "~1.3M years ago", dimensions: "3,794 m active volcano",
             summary: "The southernmost active volcano on Earth, crowned by ice fumarole towers and one of the planet's few persistent phonolite lava lakes.",
-            highlightFact: "Named in 1841 after HMS Erebus during James Clark Ross's Antarctic expedition.",
+            signatureRecord: "Southernmost active volcano on Earth",
+            funFacts: [
+                "Named in 1841 after HMS Erebus during James Clark Ross's Antarctic expedition.",
+                "Volcanic steam freezing instantly in polar air sculpts hollow ice chimneys up to 20 meters tall around summit vents.",
+                "Its persistent lava lake puffs tiny flecks of metallic gold dust daily — worth mere dollars, scattered far by wind.",
+                "Its rare phonolite magma stays fluid and churning at ~1,000 °C inside the summit crater decade after decade."
+            ],
             imageCredit: "Richard Waitt, U.S. Geological Survey", imageLicense: "Public Domain",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:Mt_erebus.jpg"
         ),
@@ -340,7 +518,13 @@ public enum LandmarkCatalog {
             lat: 5.9701, lon: -62.5362, elevationMeters: 1283,
             yearBuilt: "Ancient tepui cliff", dimensions: "979 m total drop · 807 m uninterrupted",
             summary: "The world's tallest uninterrupted waterfall, plunging off the sheer sandstone plateau of Auyán-tepui deep inside Venezuela's Canaima rainforest.",
-            highlightFact: "Much of its falling water atomizes into mist before reaching the basin below.",
+            signatureRecord: "World's tallest uninterrupted fall",
+            funFacts: [
+                "Much of its falling water atomizes into mist before reaching the basin below.",
+                "It plunges 15× farther than Niagara Falls straight off a sheer ancient sandstone plateau (tepui).",
+                "Known locally as Kerepakupai Merú in Pemón, it sits inside roadless jungle reachable only by river or air.",
+                "Its cloud-shrouded plateau inspired Arthur Conan Doyle's 1912 dinosaur novel The Lost World."
+            ],
             imageCredit: "Nanygmardo1012", imageLicense: "CC BY-SA 4.0",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:Lacascadamasbelladelmunto.jpg"
         ),
@@ -350,7 +534,13 @@ public enum LandmarkCatalog {
             lat: -50.4957, lon: -73.1376, elevationMeters: 178,
             yearBuilt: "Ice age glacier", dimensions: "250 km² · 70 m ice wall above lake",
             summary: "One of Patagonia's most dynamic glaciers, surging into turquoise Lago Argentino where towering ice faces calve thunderously into the water.",
-            highlightFact: "Unlike most glaciers worldwide, it has remained largely in balance through cycles of advance and natural dam ruptures.",
+            signatureRecord: "Rare advancing Patagonian glacier",
+            funFacts: [
+                "Unlike most glaciers worldwide, it has remained largely in balance through cycles of advance and natural dam ruptures.",
+                "Every few years, its ice front dams an arm of Lago Argentino until rising water pressure blasts open a colossal collapsing arch.",
+                "Its front wall runs ~5 km wide — towering ~70 m above the water and plunging ~170 m below.",
+                "Dense compressed ice absorbs longer red wavelengths, making its jagged spires glow electric sapphire blue."
+            ],
             imageCredit: "Fernando", imageLicense: "CC BY-SA 4.0",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:Perito_Moreno_Glacier_2023.jpg"
         ),
@@ -360,7 +550,13 @@ public enum LandmarkCatalog {
             lat: 51.3217, lon: -116.186, elevationMeters: 1884,
             yearBuilt: "Post-glacial lake", dimensions: "0.5 km² · Valley of the Ten Peaks",
             summary: "A glacially fed alpine lake in Banff National Park framed by the jagged quartzite spires of the Valley of the Ten Peaks.",
-            highlightFact: "Suspended glacial rock flour refracts sunlight to create its vivid milky-turquoise color.",
+            signatureRecord: "Glacial rock-flour turquoise mirror",
+            funFacts: [
+                "Suspended glacial rock flour refracts sunlight to create its vivid milky-turquoise color.",
+                "The lake sits frozen or nearly dry in winter, hitting peak vivid color only as summer meltwater swells in June.",
+                "Its classic shoreline view once graced the back of Canada's $20 bill — earning the nickname \"Twenty Dollar View.\"",
+                "It sits naturally impounded behind rock avalanche debris fallen from the surrounding Ten Peaks."
+            ],
             imageCredit: "Gorgo", imageLicense: "Public Domain",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:Moraine_Lake_17092005.jpg"
         ),
@@ -370,7 +566,13 @@ public enum LandmarkCatalog {
             lat: 44.525, lon: -110.8382, elevationMeters: 2216,
             yearBuilt: "Active hydrothermal vent", dimensions: "110 m wide · 50 m deep",
             summary: "The largest hot spring in the United States, heated by Yellowstone's vast volcanic caldera beneath rainbow concentric mats of heat-loving microbes.",
-            highlightFact: "Its shifting blue, green, yellow, and orange rings mirror the spring's temperature gradient from 70°C at the center outward.",
+            signatureRecord: "Largest hot spring in the U.S.",
+            funFacts: [
+                "Its shifting blue, green, yellow, and orange rings mirror the spring's temperature gradient from 70°C at the center outward.",
+                "At 110 meters across, the entire spring spans wider than a football field and drops deeper than a 15-story building.",
+                "Heat-loving microbes tint the outer rings vivid orange with carotenoid pigments to shield against UV light.",
+                "Its blazing azure center comes from scattered light in sterile, ultra-clear mineral water too hot for algae."
+            ],
             imageCredit: "Carsten Steger", imageLicense: "CC BY-SA 4.0",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:Aerial_image_of_Grand_Prismatic_Spring_(view_from_the_south).jpg"
         ),
@@ -380,7 +582,13 @@ public enum LandmarkCatalog {
             lat: 55.2408, lon: -6.5116, elevationMeters: 12,
             yearBuilt: "50–60M years ago", dimensions: "~40,000 interlocking basalt columns",
             summary: "A coastal pavement of tightly packed hexagonal volcanic columns formed when thick Paleogene lava flows cooled and fractured rapidly.",
-            highlightFact: "According to Irish legend, the giant Finn MacCool built the stepping stones to reach Scotland.",
+            signatureRecord: "40,000 natural hexagonal columns",
+            funFacts: [
+                "According to Irish legend, the giant Finn MacCool built the stepping stones to reach Scotland.",
+                "Most columns have six sides, though four-, five-, seven-, and even eight-sided pillars lock tightly into the pavement.",
+                "Those same cooling lava flows continue across the sea to Fingal's Cave on Scotland's Isle of Staffa.",
+                "Contracting lava naturally cracks into hexagons because 120° joints release thermal tension with the least energy."
+            ],
             imageCredit: "code poet", imageLicense: "CC BY-SA 2.0",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:Causeway-code_poet-4.jpg"
         ),
@@ -390,7 +598,13 @@ public enum LandmarkCatalog {
             lat: 37.9204, lon: 29.1208, elevationMeters: 360,
             yearBuilt: "Active thermal springs", dimensions: "2.7 km limestone terrace cliff",
             summary: "Dazzling white calcite terraces cascaded over by mineral-rich thermal pools, crowned by the ancient Greco-Roman spa city of Hierapolis.",
-            highlightFact: "Its Turkish name literally means 'Cotton Castle' after the bright carbonate formations.",
+            signatureRecord: "Dazzling white calcite terraces",
+            funFacts: [
+                "Its Turkish name literally means 'Cotton Castle' after the bright carbonate formations.",
+                "Dissolved calcium bicarbonate forms a soft mineral gel in open air before hardening into crisp white stone.",
+                "Roman vacationers bathed beside its pools 2,000 years ago, and toppled marble columns still rest inside the Antique Pool.",
+                "Its thermal springs run between ~35 °C and 100 °C year-round, keeping terraces flowing even during winter frost."
+            ],
             imageCredit: "Biologg", imageLicense: "CC BY-SA 4.0",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:Pamukkale,_Denizli_2026_68.jpg"
         ),
@@ -400,7 +614,13 @@ public enum LandmarkCatalog {
             lat: 21.1244, lon: -11.4017, elevationMeters: 485,
             yearBuilt: "~100M years (eroded dome)", dimensions: "40 km diameter rings",
             summary: "An enormous concentric bullseye of eroded sedimentary and igneous rock rings rising out of the Mauritanian Sahara Desert.",
-            highlightFact: "Originally mistaken for an impact crater, it became an iconic landmark spotted by astronauts from orbit.",
+            signatureRecord: "40 km Sahara bullseye seen from space",
+            funFacts: [
+                "Originally mistaken for an impact crater, it became an iconic landmark spotted by astronauts from orbit.",
+                "Early Gemini astronauts used its unmistakable concentric rings as a visual checkpoint while circling Earth.",
+                "Geologists think rising magma domed the strata upward, and wind later sliced the top flat like a cut onion.",
+                "Hard quartzite ridges resist desert winds far better than softer rock between them, sharpening the rings over millennia."
+            ],
             imageCredit: "NASA", imageLicense: "Public Domain",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:Richat_Structure_ISS030-E-12516.jpg"
         ),
@@ -410,7 +630,13 @@ public enum LandmarkCatalog {
             lat: 29.3255, lon: 110.4343, elevationMeters: 1080,
             yearBuilt: "~380M years (quartzite)", dimensions: "3,000+ pillars up to 200 m tall",
             summary: "A misty labyrinth of towering quartz-sandstone spires sculpted by millennia of freeze-thaw erosion and subtropical rainfall.",
-            highlightFact: "Its floating-peak scenery inspired the Hallelujah Mountains in the film Avatar.",
+            signatureRecord: "3,000+ towering quartzite spires",
+            funFacts: [
+                "Its floating-peak scenery inspired the Hallelujah Mountains in the film Avatar.",
+                "One 150-meter spire formerly called the Southern Sky Column was nicknamed \"Avatar Hallelujah Mountain\" in 2010.",
+                "The Bailong glass elevator bolts straight up a sheer cliff for 326 meters — the world's tallest outdoor lift.",
+                "Frequent warm valley mist wraps only the lower bases of the spires, making rocky summits appear to float."
+            ],
             imageCredit: "chensiyuan", imageLicense: "CC BY-SA 4.0",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:1_tianzishan_wulingyuan_zhangjiajie_2012.jpg"
         ),
@@ -420,7 +646,13 @@ public enum LandmarkCatalog {
             lat: -44.6716, lon: 167.9256, elevationMeters: 0,
             yearBuilt: "Pleistocene glacial fiord", dimensions: "15 km inland · Mitre Peak 1,692 m",
             summary: "A dramatic ice-carved fiord along New Zealand's South Island where sheer rainforest cliffs and temporary waterfalls drop straight into dark Tasman waters.",
-            highlightFact: "Receiving roughly 6.8 meters of rain yearly, it is one of the wettest inhabited places on Earth.",
+            signatureRecord: "Wettest inhabited corner on Earth",
+            funFacts: [
+                "Receiving roughly 6.8 meters of rain yearly, it is one of the wettest inhabited places on Earth.",
+                "A dark top layer of tannin-rich rainwater blocks sunlight, letting deep-water black coral grow barely 10 meters down.",
+                "It isn't technically a sound — glaciers carved a true fiord, later misnamed by early European sealers.",
+                "After heavy rain, hundreds of temporary waterfalls sprout along its sheer walls and vanish within days."
+            ],
             imageCredit: "Maros Mraz", imageLicense: "CC BY-SA 3.0",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:Milford_Sound_(New_Zealand).JPG"
         ),
@@ -432,7 +664,13 @@ public enum LandmarkCatalog {
             lat: 48.8584, lon: 2.2945, elevationMeters: 35,
             yearBuilt: "1887–1889", dimensions: "330 m tall (incl. antennas)",
             summary: "Built by Gustave Eiffel's firm as the centerpiece of the 1889 World's Fair, turning exposed wrought-iron engineering into a global icon.",
-            highlightFact: "Thermal expansion makes the tower grow up to ~15 cm taller in summer heat.",
+            signatureRecord: "Grows ~15 cm taller in summer",
+            funFacts: [
+                "Thermal expansion makes the tower grow up to ~15 cm taller in summer heat.",
+                "Gustave Eiffel kept a private apartment near the very top where he once hosted Thomas Edison.",
+                "Originally slated for demolition after 20 years, it was saved by proving indispensable as a radio telegraph antenna.",
+                "Every seven years, painters brush roughly 60 metric tons of paint across its iron lattice to halt rust."
+            ],
             imageCredit: "Benh LIEU SONG", imageLicense: "Public Domain",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:Tour_Eiffel_Wikimedia_Commons_(cropped).jpg"
         ),
@@ -442,7 +680,13 @@ public enum LandmarkCatalog {
             lat: 40.6892, lon: -74.0445, elevationMeters: 10,
             yearBuilt: "1886", dimensions: "93 m tall (incl. pedestal)",
             summary: "A colossal neoclassical copper sculpture gifted by France to the United States, engineered internally with a steel-and-iron pylon frame.",
-            highlightFact: "Its blue-green patina is a protective oxidized copper layer barely thicker than a coin.",
+            signatureRecord: "Copper skin just 2.4 mm thick",
+            funFacts: [
+                "Its blue-green patina is a protective oxidized copper layer barely thicker than a coin.",
+                "Before turning sea-green around 1906, the statue gleamed shiny penny-brown for nearly two decades.",
+                "Her internal iron-and-steel skeleton was engineered by Gustave Eiffel — three years before his famous Parisian tower.",
+                "In 45 km/h harbor winds, the figure sways gently by ~8 cm, while her raised torch moves nearly 13 cm."
+            ],
             imageCredit: "AskALotl", imageLicense: "CC0",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:Front_view_of_Statue_of_Liberty_(cropped).jpg"
         ),
@@ -452,7 +696,13 @@ public enum LandmarkCatalog {
             lat: 37.8199, lon: -122.4783, elevationMeters: 67,
             yearBuilt: "1933–1937", dimensions: "2,737 m total · 227 m towers",
             summary: "An Art Deco suspension bridge spanning the Golden Gate strait, painted in 'International Orange' for coastal visibility and fog contrast.",
-            highlightFact: "Held the world record for longest suspension bridge main span (1,280 m) until 1964.",
+            signatureRecord: "Iconic International Orange span",
+            funFacts: [
+                "Held the world record for longest suspension bridge main span (1,280 m) until 1964.",
+                "The U.S. Navy favored black-and-yellow stripes; architect Irving Morrow championed International Orange instead.",
+                "Together, its two main cables pack ~129,000 km of steel wire — enough to circle Earth's equator over three times.",
+                "A pioneering safety net beneath the construction deck saved 19 workers, who formed the \"Half-Way-to-Hell Club.\""
+            ],
             imageCredit: "Frank Schulenburg", imageLicense: "CC BY-SA 4.0",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:Golden_Gate_Bridge_as_seen_from_Battery_East.jpg"
         ),
@@ -462,7 +712,13 @@ public enum LandmarkCatalog {
             lat: 51.1789, lon: -1.8262, elevationMeters: 100,
             yearBuilt: "c. 3000–2000 BCE", dimensions: "Outer ring ~33 m diameter",
             summary: "A prehistoric ring of standing sarsen and bluestone megaliths aligned precisely with the summer solstice sunrise and winter solstice sunset.",
-            highlightFact: "Smaller bluestones were hauled over 200 km from the Preseli Hills in Wales.",
+            signatureRecord: "Solstice-aligned 5,000-year circle",
+            funFacts: [
+                "Smaller bluestones were hauled over 200 km from the Preseli Hills in Wales.",
+                "Each towering upright sarsen stone weighs roughly 25 tons — rivaling a fully loaded city bus.",
+                "Horizontal lintels lock onto uprights with woodworking-style mortise-and-tenon joints carved straight into rock.",
+                "Built in phases over ~1,500 years, its earliest earthwork circle is older than the Great Pyramid of Giza."
+            ],
             imageCredit: "garethwiscombe", imageLicense: "CC BY 2.0",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:Stonehenge2007_07_30.jpg"
         ),
@@ -472,7 +728,13 @@ public enum LandmarkCatalog {
             lat: 55.7525, lon: 37.6231, elevationMeters: 156,
             yearBuilt: "1555–1561", dimensions: "47.5 m tall · 9 chapels",
             summary: "A vivid Red Square landmark composed of clustered brick chapels crowned by brightly patterned onion domes rising around a central tent spire.",
-            highlightFact: "Its iconic multicolor paint scheme was added in stages beginning in the late 17th century.",
+            signatureRecord: "Cluster of nine vibrant chapels",
+            funFacts: [
+                "Its iconic multicolor paint scheme was added in stages beginning in the late 17th century.",
+                "Commissioned by Ivan the Terrible to celebrate capturing Kazan, it originally shone white with golden domes.",
+                "Legend claims Ivan blinded its builders — yet records show architect Postnik Yakovlev kept working afterward.",
+                "Its fiery onion domes were shaped partly to shed heavy Moscow snow and echo flickering candle flames."
+            ],
             imageCredit: "Tsy1980", imageLicense: "CC BY-SA 4.0",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:Saint_Basil%27s_Cathedral_in_Moscow.jpg"
         ),
@@ -482,7 +744,13 @@ public enum LandmarkCatalog {
             lat: 13.4125, lon: 103.8670, elevationMeters: 65,
             yearBuilt: "Early 12th c. CE", dimensions: "162.6 ha · 65 m central tower",
             summary: "The largest religious monument on Earth, built by Khmer King Suryavarman II inside a vast rectangular moat with intricate sandstone bas-reliefs.",
-            highlightFact: "Unusually oriented toward the west, echoing Hindu temple symbolism of Vishnu and sunset.",
+            signatureRecord: "World's largest religious monument",
+            funFacts: [
+                "Unusually oriented toward the west, echoing Hindu temple symbolism of Vishnu and sunset.",
+                "Carved to represent Mount Meru — the sacred center of the cosmos — ringed by a moat echoing the cosmic ocean.",
+                "Builders hauled an estimated 5 million tons of sandstone from Phnom Kulen quarries tens of kilometers away.",
+                "Its silhouette has graced Cambodia's national flag continuously since 1863 — one of the rarest architectural emblems."
+            ],
             imageCredit: "Bjørn Christian Tørrissen", imageLicense: "CC BY-SA 4.0",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:Angkor_Wat.jpg"
         ),
@@ -492,7 +760,13 @@ public enum LandmarkCatalog {
             lat: -7.6079, lon: 110.2038, elevationMeters: 265,
             yearBuilt: "c. 800 CE", dimensions: "123 m × 123 m · 9 platforms",
             summary: "The world's largest Buddhist temple, stacked as a giant stone mandala of 2,672 relief panels and 504 Buddha statues overlooking volcanic plains.",
-            highlightFact: "Constructed from interlocking volcanic stone blocks without mortar.",
+            signatureRecord: "World's largest Buddhist temple",
+            funFacts: [
+                "Constructed from interlocking volcanic stone blocks without mortar.",
+                "Walking all nine terraces clockwise takes pilgrims roughly 5 km past narrative carvings ascending toward enlightenment.",
+                "Hidden beneath jungle growth and volcanic ash for centuries, it returned to world attention after 1814 surveys.",
+                "Its 72 latticed bell-shaped stupas crown the upper decks, each enclosing a serene seated Buddha silhouette."
+            ],
             imageCredit: "Heri nugroho", imageLicense: "CC BY-SA 4.0",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:Pradaksina.jpg"
         ),
@@ -502,7 +776,13 @@ public enum LandmarkCatalog {
             lat: -33.8568, lon: 151.2153, elevationMeters: 5,
             yearBuilt: "1959–1973", dimensions: "183 m × 120 m · 65 m roof peak",
             summary: "Jørn Utzon's modernist performing-arts centerpiece on Bennelong Point, clad in over one million self-cleaning matte and glossy ceramic tiles.",
-            highlightFact: "Every sail shell is derived geometrically from sections of a single sphere.",
+            signatureRecord: "Sails sculpted from a single sphere",
+            funFacts: [
+                "Every sail shell is derived geometrically from sections of a single sphere.",
+                "Over one million matte and glossy Swedish ceramic tiles coat the shells, designed to self-clean in the rain.",
+                "Originally budgeted at A$7 million and four years, it took 14 years and A$102 million — yet became Australia's icon.",
+                "Its Concert Hall organ packs over 10,000 pipes — once the largest mechanical tracker-action organ on Earth."
+            ],
             imageCredit: "Matthew Field", imageLicense: "CC BY-SA 3.0",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:Sydney_opera_house_side_view.jpg"
         ),
@@ -512,7 +792,13 @@ public enum LandmarkCatalog {
             lat: -27.1127, lon: -109.3497, elevationMeters: 160,
             yearBuilt: "c. 1250–1500 CE", dimensions: "~900 statues · up to ~10 m tall",
             summary: "Monolithic volcanic-tuff human figures carved by the Rapa Nui people across one of Earth's most isolated inhabited islands to honor ancestors.",
-            highlightFact: "Many statues were transported miles from the Rano Raraku quarry using rhythmic rope-rocking.",
+            signatureRecord: "~900 monolithic volcanic statues",
+            funFacts: [
+                "Many statues were transported miles from the Rano Raraku quarry using rhythmic rope-rocking.",
+                "Contrary to pop culture, moai aren't floating heads — most have full torsos buried deep beneath centuries of soil.",
+                "Finished statues once wore white coral eyes with dark obsidian pupils, gazing inland to watch over villages.",
+                "The largest unfinished moai still attached to the quarry stretches ~21 meters long and weighs over 150 tons."
+            ],
             imageCredit: "Ian Sewell", imageLicense: "CC BY 2.5",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:AhuTongariki.JPG"
         ),
@@ -522,7 +808,13 @@ public enum LandmarkCatalog {
             lat: 25.1972, lon: 55.2744, elevationMeters: 14,
             yearBuilt: "2004–2010", dimensions: "828 m tall · 163 floors",
             summary: "The world's tallest building, using a Y-shaped setback footprint inspired by the desert spider lily to confuse wind vortices.",
-            highlightFact: "The spire's tip can be seen from roughly 95 km away across clear desert air.",
+            signatureRecord: "World's tallest building · 828 m",
+            funFacts: [
+                "The spire's tip can be seen from roughly 95 km away across clear desert air.",
+                "On a clear evening you can watch the sun set twice — once from ground level, then again after riding the elevator up.",
+                "Its upper observation deck runs several degrees cooler than the humid street far below in Dubai.",
+                "Its cooling system condenses roughly 15 million gallons of water from desert air annually to irrigate surrounding gardens."
+            ],
             imageCredit: "imran shahabuddin", imageLicense: "CC BY 2.0",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:Burj_Khalifa_(worlds_tallest_building)_and_the_Dubai_skyline_(25781049892).jpg"
         ),
@@ -532,7 +824,13 @@ public enum LandmarkCatalog {
             lat: 9.0800, lon: -79.6800, elevationMeters: 26,
             yearBuilt: "1904–1914", dimensions: "82 km interoceanic waterway",
             summary: "A transformative lock-based engineering corridor cutting across the Isthmus of Panama to connect the Atlantic and Pacific oceans.",
-            highlightFact: "Saves ships roughly 13,000 km compared with sailing around Cape Horn.",
+            signatureRecord: "Links two oceans via water locks",
+            funFacts: [
+                "Saves ships roughly 13,000 km compared with sailing around Cape Horn.",
+                "Because of Panama's twisting S-curve, ships traveling from the Atlantic to the Pacific actually sail eastbound.",
+                "No ocean pumps fill the locks — pure gravity drains fresh water down from Gatún Lake 26 meters above sea level.",
+                "Expanded Neopanamax locks opened in 2016, letting container ships hauling over 13,000 containers squeeze through."
+            ],
             imageCredit: "Stan Shebs", imageLicense: "CC BY-SA 3.0",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:Panama_Canal_Miraflores_Locks.jpg"
         ),
@@ -542,7 +840,13 @@ public enum LandmarkCatalog {
             lat: 37.9715, lon: 23.7257, elevationMeters: 156,
             yearBuilt: "447–432 BCE", dimensions: "69.5 m × 30.9 m marble temple",
             summary: "The fortified limestone citadel towering over Athens, crowned by the Doric Parthenon dedicated to the goddess Athena.",
-            highlightFact: "Subtle optical refinements give its marble columns and steps a slight curve so the building appears perfectly straight.",
+            signatureRecord: "Optical-illusion marble temple",
+            funFacts: [
+                "Subtle optical refinements give its marble columns and steps a slight curve so the building appears perfectly straight.",
+                "Nearly 2,500 years ago, the Parthenon shone in vivid reds, blues, and gold — not stark white marble.",
+                "Over centuries it served as a Greek treasury, Christian church, Ottoman mosque, and tragically a gunpowder storehouse.",
+                "A 1687 Venetian cannonball ignited stored gunpowder inside, blowing off the roof and leaving the ruins seen today."
+            ],
             imageCredit: "Giles Laurent", imageLicense: "CC BY-SA 4.0",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:1029_Acropolis_of_Athens_in_Greece_at_night_Photo_by_Giles_Laurent.jpg"
         ),
@@ -552,7 +856,13 @@ public enum LandmarkCatalog {
             lat: 41.0086, lon: 28.9802, elevationMeters: 34,
             yearBuilt: "532–537 CE", dimensions: "55.6 m high · 31.8 m dome span",
             summary: "A monumental masterpiece overlooking the Bosphorus that transformed Byzantine engineering by suspending a colossal masonry dome on four pendentives.",
-            highlightFact: "Stood as the world's largest enclosed interior space for nearly a thousand years.",
+            signatureRecord: "Largest interior for 900+ years",
+            funFacts: [
+                "Stood as the world's largest enclosed interior space for nearly a thousand years.",
+                "Forty arched windows ring the dome's base, creating the illusion that it floats weightlessly on a halo of light.",
+                "Built in an astonishingly swift five years, its crushed-brick mortar flexes gently during Istanbul earthquakes.",
+                "A medieval Viking guard even carved faint runes — \"Halfdan was here\" — into a marble balcony parapet."
+            ],
             imageCredit: "Adli Wahid", imageLicense: "CC BY-SA 3.0",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:Hagia_Sophia_(228968325).jpeg"
         ),
@@ -562,7 +872,13 @@ public enum LandmarkCatalog {
             lat: 37.1761, lon: -3.5881, elevationMeters: 730,
             yearBuilt: "1238–1358 CE", dimensions: "142,000 m² palace complex",
             summary: "A fortified Nasrid palace and garden citadel set against the Sierra Nevada, celebrated for delicate carved stucco, geometric tilework, and reflecting courtyards.",
-            highlightFact: "Its name derives from Arabic al-qaṣr al-ḥamrāʾ ('the red fortress') for its sun-baked clay walls.",
+            signatureRecord: "Masterpiece of geometric stucco art",
+            funFacts: [
+                "Its name derives from Arabic al-qaṣr al-ḥamrāʾ ('the red fortress') for its sun-baked clay walls.",
+                "Its intricate ceramic mosaics mirror mathematical symmetry groups explored centuries later by Dutch artist M. C. Escher.",
+                "Engineers tapped Sierra Nevada snowmelt via a 6 km aqueduct, powering silent fountains that naturally cooled summer halls.",
+                "Its iconic marble Lion Fountain channels water neatly outward through the mouths of twelve carved stone lions."
+            ],
             imageCredit: "Diego Delso", imageLicense: "CC BY-SA 4.0",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:Granada_-_View_from_Mirador_de_San_Nicol%C3%A1s_-_02.jpg"
         ),
@@ -572,7 +888,13 @@ public enum LandmarkCatalog {
             lat: 48.6361, lon: -1.5115, elevationMeters: 92,
             yearBuilt: "8th–16th c. CE", dimensions: "157 m spire above tidal bay",
             summary: "A medieval Benedictine abbey and walled village crowning a rocky tidal islet surrounded by vast shifting sandbanks.",
-            highlightFact: "Europe's dramatic spring tides turn the landmass back into a true island in hours.",
+            signatureRecord: "Tidal island abbey of Normandy",
+            funFacts: [
+                "Europe's dramatic spring tides turn the landmass back into a true island in hours.",
+                "Spring tides here surge up to ~14 meters between low and high water — rushing inward swiftly across flat bay sands.",
+                "Its golden statue of Archangel Michael crowns the spire roughly 157 m above sea level, doubling as a lightning rod.",
+                "From the French Revolution until 1863, the soaring hilltop abbey operated as a notorious island prison."
+            ],
             imageCredit: "Amaustan", imageLicense: "CC BY-SA 4.0",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:Mont-Saint-Michel_vu_du_ciel.jpg"
         ),
@@ -582,7 +904,13 @@ public enum LandmarkCatalog {
             lat: 39.9163, lon: 116.3972, elevationMeters: 46,
             yearBuilt: "1406–1420 CE", dimensions: "72 ha · ~980 surviving buildings",
             summary: "The imperial palace complex of 24 Ming and Qing emperors, enclosed within a crimson wall and broad defensive moat at the heart of Beijing.",
-            highlightFact: "Built on a strict north–south cosmological axis representing the center of the heavenly realm.",
+            signatureRecord: "World's largest imperial palace",
+            funFacts: [
+                "Built on a strict north–south cosmological axis representing the center of the heavenly realm.",
+                "Legend claims it holds 9,999 rooms — stopping just one short of the mythical 10,000-room Palace of Heaven.",
+                "Its inner courtyards lack planted trees, keeping clear sightlines against assassins and limiting fuel for fires.",
+                "A single 200-ton marble slab was hauled ~70 km into the palace along an artificial ice road sprayed across winter ground."
+            ],
             imageCredit: "Pixelflake", imageLicense: "CC BY-SA 3.0",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:The_Forbidden_City_-_View_from_Coal_Hill.jpg"
         ),
@@ -592,7 +920,13 @@ public enum LandmarkCatalog {
             lat: 13.9051, lon: -4.5554, elevationMeters: 275,
             yearBuilt: "1907 (on 13th c. site)", dimensions: "75 m × 75 m · 16 m towers",
             summary: "The world's largest mud-brick building and the pinnacle of Sudano-Sahelian earthen architecture along the Bani River floodplain.",
-            highlightFact: "Every spring, the entire community replasters its sun-baked walls during the Crepissage festival.",
+            signatureRecord: "Largest mud-brick building on Earth",
+            funFacts: [
+                "Every spring, the entire community replasters its sun-baked walls during the Crepissage festival.",
+                "Bristling palm-wood beams (toron) act both as permanent scaffolding for plasterers and structural anchors against cracks.",
+                "Thick earthen walls absorb fierce daytime heat and release warmth at night, naturally cooling the prayer hall.",
+                "Ostrich eggs crown the three minaret spires as traditional Malian emblems of fertility and purity."
+            ],
             imageCredit: "Ruud Zwart", imageLicense: "CC BY-SA 3.0",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:Djenne_great_mud_mosque.jpg"
         ),
@@ -602,7 +936,13 @@ public enum LandmarkCatalog {
             lat: 12.0319, lon: 39.0412, elevationMeters: 2480,
             yearBuilt: "12th–13th c. CE", dimensions: "11 monolithic carved churches",
             summary: "Eleven medieval Ethiopian Orthodox churches chiseled downward directly out of solid red volcanic tuff, connected by subterranean trenches and tunnels.",
-            highlightFact: "Bete Giyorgis (Church of Saint George) is sculpted into a seamless 15-meter-tall stone cross.",
+            signatureRecord: "11 churches carved top-down in rock",
+            funFacts: [
+                "Bete Giyorgis (Church of Saint George) is sculpted into a seamless 15-meter-tall stone cross.",
+                "Builders didn't stack a single brick — they quarried downward into volcanic bedrock to shape roofs, pillars, and windows.",
+                "Legend says King Lalibela built them in the 12th century as a \"New Jerusalem\" accessible without crossing war zones.",
+                "Drainage channels cut into surrounding rock keep the sunken pits dry even during Ethiopia's heavy summer rains."
+            ],
             imageCredit: "Sailko", imageLicense: "CC BY 3.0",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:Lalibela,_san_giorgio,_esterno_24.jpg"
         ),
@@ -612,7 +952,13 @@ public enum LandmarkCatalog {
             lat: -20.2674, lon: 30.9338, elevationMeters: 1140,
             yearBuilt: "11th–15th c. CE", dimensions: "722 ha · 11 m mortarless walls",
             summary: "The monumental dry-stone capital of a medieval southern African trading kingdom, featuring sweeping curved granite enclosures and its iconic Conical Tower.",
-            highlightFact: "Its soaring granite walls stand without a single drop of mortar after nearly a millennium.",
+            signatureRecord: "Largest ancient sub-Saharan ruins",
+            funFacts: [
+                "Its soaring granite walls stand without a single drop of mortar after nearly a millennium.",
+                "Builders heated boulders with fire and splashed water to split flat granite blocks cleanly along natural grain.",
+                "Excavations uncovered Chinese porcelain, Persian pottery, and glass beads — proof of vast Indian Ocean trade ties.",
+                "The carved soapstone Zimbabwe Birds found here inspired the national emblem on Zimbabwe's flag today."
+            ],
             imageCredit: "Andrew Moore", imageLicense: "CC BY-SA 2.0",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:Conical_Tower_-_Great_Enclosure_III_(33736918448).jpg"
         ),
@@ -622,7 +968,13 @@ public enum LandmarkCatalog {
             lat: 19.6925, lon: -98.8438, elevationMeters: 2280,
             yearBuilt: "c. 100 BCE – 550 CE", dimensions: "Pyramid of the Sun: 65 m high",
             summary: "An ancient Mesoamerican metropolis aligned along the Avenue of the Dead, anchored by the massive Pyramids of the Sun and Moon.",
-            highlightFact: "At its peak around 450 CE, it housed over 100,000 residents—one of the largest cities in the world.",
+            signatureRecord: "Mysterious 100,000-person metropolis",
+            funFacts: [
+                "At its peak around 450 CE, it housed over 100,000 residents—one of the largest cities in the world.",
+                "Its builders' true name for the city is lost — \"Teotihuacán\" was coined centuries later by Aztecs (\"Birthplace of the Gods\").",
+                "A hidden tunnel beneath the Temple of the Feathered Serpent held pools of liquid mercury and sparkling pyrite \"stars.\"",
+                "Its grid twists ~15.5° east of true north, likely aligned with solar horizon markers and ceremonial peaks."
+            ],
             imageCredit: "Hdlrosa", imageLicense: "CC BY-SA 4.0",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:ZA77_Teotihuac%C3%A1n_edo_de_mex_Herberto_de_la_rosa.jpg"
         ),
@@ -634,7 +986,13 @@ public enum LandmarkCatalog {
             lat: 40.7484, lon: -73.9857, elevationMeters: 15,
             yearBuilt: "1930–1931", dimensions: "443 m tall · 102 floors",
             summary: "A limestone Art Deco skyscraper in Midtown Manhattan erected in a startling 410 days during the Great Depression.",
-            highlightFact: "Remained the world's tallest building for nearly 40 years until 1970.",
+            signatureRecord: "Erected in just 410 days",
+            funFacts: [
+                "Remained the world's tallest building for nearly 40 years until 1970.",
+                "Crews raised steel frames at a blistering average of four-and-a-half stories every week during peak construction.",
+                "Its spire was originally pitched as a mooring mast for transatlantic zeppelins — abandoned after fierce wind gusts.",
+                "Lightning strikes the tower roughly 25 times each year, making it Midtown Manhattan's favorite grounding rod."
+            ],
             imageCredit: "Dllu", imageLicense: "CC BY-SA 4.0",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:View_of_Empire_State_Building_from_Rockefeller_Center_New_York_City_dllu.jpg"
         ),
@@ -644,7 +1002,13 @@ public enum LandmarkCatalog {
             lat: 39.9061, lon: -79.4681, elevationMeters: 415,
             yearBuilt: "1936–1939", dimensions: "Cantilevered concrete terraces",
             summary: "Frank Lloyd Wright's organic modernist house cantilevered directly over a live mountain waterfall along Bear Run.",
-            highlightFact: "The residents listened to the waterfall beneath their living room floor rather than merely looking at it.",
+            signatureRecord: "Cantilevered over a live waterfall",
+            funFacts: [
+                "The residents listened to the waterfall beneath their living room floor rather than merely looking at it.",
+                "Wright reportedly drew the entire house design in just two hours while client Edgar Kaufmann drove over for a meeting.",
+                "An interior stair hatch lets swimmers step straight down from the living room into the cool mountain stream below.",
+                "Its dramatic concrete decks began sagging slightly over decades until hidden steel tension cables reinforced them in 2002."
+            ],
             imageCredit: "lachrimae72", imageLicense: "CC0",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:Fallingwater3.jpg"
         ),
@@ -654,7 +1018,13 @@ public enum LandmarkCatalog {
             lat: 51.4995, lon: -0.1248, elevationMeters: 8,
             yearBuilt: "1840–1870", dimensions: "Elizabeth Tower: 96 m tall",
             summary: "The Gothic Revival seat of the UK Parliament lining the River Thames, anchored by the iconic four-faced Great Clock tower.",
-            highlightFact: "'Big Ben' strictly names the 13.7-tonne Great Bell hanging inside Elizabeth Tower.",
+            signatureRecord: "Iconic Gothic Revival clock tower",
+            funFacts: [
+                "'Big Ben' strictly names the 13.7-tonne Great Bell hanging inside Elizabeth Tower.",
+                "Engineers famously fine-tune the giant pendulum by adding or removing old pre-decimal British pennies.",
+                "Each of its four illuminated clock dials spans 7 meters wide, with minute hands longer than a London double-decker bus.",
+                "A faint crack developed in the Great Bell in 1859, giving Big Ben its unmistakable slightly buzzing chime."
+            ],
             imageCredit: "ThatsTheBoss", imageLicense: "CC0",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:Palace_of_Westminster_as_seen_from_Westminster_Bridge.jpg"
         ),
@@ -664,7 +1034,13 @@ public enum LandmarkCatalog {
             lat: 41.4036, lon: 2.1744, elevationMeters: 38,
             yearBuilt: "1882–present", dimensions: "172.5 m planned central tower",
             summary: "Antoni Gaudí's soaring basilica fusing Gothic structure with organic geometry, forest-like branching columns, and stained-glass light.",
-            highlightFact: "Has been under continuous construction for more than 140 years—longer than the Great Pyramid took to build.",
+            signatureRecord: "140+ years in continuous build",
+            funFacts: [
+                "Has been under continuous construction for more than 140 years—longer than the Great Pyramid took to build.",
+                "Gaudí modeled its soaring arches using upside-down hanging strings weighted with tiny bags of lead shot.",
+                "Its central Tower of Jesus Christ stops at 172.5 m — just shy of Barcelona's 177 m Montjuïc hill — to honor nature.",
+                "Cool blues and greens flood its eastern windows at sunrise, shifting to fiery oranges and reds by sunset."
+            ],
             imageCredit: "Matti Blume", imageLicense: "CC BY-SA 4.0",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:Sagrada_Familia,_Barcelona_(P1170702-RR).jpg"
         ),
@@ -674,7 +1050,13 @@ public enum LandmarkCatalog {
             lat: 43.7731, lon: 11.256, elevationMeters: 50,
             yearBuilt: "1296–1436", dimensions: "45.5 m wide · 114.5 m high",
             summary: "Santa Maria del Fiore dominates the Florentine skyline with Filippo Brunelleschi's groundbreaking octagonal double-shell brick dome.",
-            highlightFact: "Over four million herringbone bricks hold the dome aloft with no interior timber scaffolding.",
+            signatureRecord: "Largest masonry dome ever built",
+            funFacts: [
+                "Over four million herringbone bricks hold the dome aloft with no interior timber scaffolding.",
+                "Brunelleschi invented a reversible ox-powered hoist so beasts never had to turn around while hauling massive blocks up.",
+                "He kept his construction blueprints mostly in his head to stop rivals from stealing the design.",
+                "A larger protective outer shell wraps the inner dome, hiding narrow stairways that wind between both brick walls."
+            ],
             imageCredit: "Gary Campbell-Hall", imageLicense: "CC BY 2.0",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:Cattedrale_di_Santa_Maria_del_Fiore_%E2%80%93_Il_Duomo_di_Firenze.jpg"
         ),
@@ -684,7 +1066,13 @@ public enum LandmarkCatalog {
             lat: 47.5576, lon: 10.7498, elevationMeters: 965,
             yearBuilt: "1869–1886", dimensions: "65 m keep on Alpine crag",
             summary: "A Romanesque Revival hillside palace built by King Ludwig II of Bavaria overlooking the dramatic Alps and Alpsee Lake.",
-            highlightFact: "Served as the architectural inspiration for Disneyland's Sleeping Beauty Castle.",
+            signatureRecord: "Model for Disney's fairy-tale castle",
+            funFacts: [
+                "Served as the architectural inspiration for Disneyland's Sleeping Beauty Castle.",
+                "Despite its medieval silhouette, it featured 1880s luxuries including central heating, flush toilets, and telephone lines.",
+                "Eccentric King Ludwig II slept inside his dream palace for only 11 nights before his mysterious death in 1886.",
+                "Nearly two-thirds of the planned interior rooms remain unfinished; it opened to visitors just seven weeks after Ludwig died."
+            ],
             imageCredit: "AuHaidhausen", imageLicense: "CC BY 4.0",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:Schloss_Neuschwanstein_(45_mm).jpg"
         ),
@@ -694,7 +1082,13 @@ public enum LandmarkCatalog {
             lat: 3.1579, lon: 101.7116, elevationMeters: 48,
             yearBuilt: "1993–1998", dimensions: "451.9 m tall · 88 floors",
             summary: "The world's tallest twin skyscrapers, patterned on an eight-pointed Islamic Rub el Hizb star and linked by a double-decker skybridge.",
-            highlightFact: "The 58-meter skybridge on floors 41–42 slides freely to accommodate wind sway in each tower.",
+            signatureRecord: "World's tallest twin skyscrapers",
+            funFacts: [
+                "The 58-meter skybridge on floors 41–42 slides freely to accommodate wind sway in each tower.",
+                "Because bedrock sloped sharply beneath one footprint, workers shifted the entire pair ~61 meters onto solid rock.",
+                "Rival construction teams raced simultaneously — a Japanese consortium built Tower 1 while South Korea's raised Tower 2.",
+                "Its steel-and-glass skin packs roughly 33,000 stainless-steel panels designed to glint gently in tropical sun."
+            ],
             imageCredit: "Someformofhuman", imageLicense: "CC BY-SA 4.0",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:Petronas_Panorama_II_(4to3).jpg"
         ),
@@ -704,7 +1098,13 @@ public enum LandmarkCatalog {
             lat: 1.2834, lon: 103.8607, elevationMeters: 4,
             yearBuilt: "2006–2010", dimensions: "340 m SkyPark · 57 floors",
             summary: "Three curving hotel towers crowned by a ship-shaped cantilevered SkyPark terrace overlooking Singapore's harbor skyline.",
-            highlightFact: "Its rooftop infinity pool spans 146 meters, the world's highest at that length.",
+            signatureRecord: "World's highest 146 m infinity pool",
+            funFacts: [
+                "Its rooftop infinity pool spans 146 meters, the world's highest at that length.",
+                "Its curved SkyPark deck hangs longer than the Eiffel Tower is tall — cantilevering ~66.5 meters into open air.",
+                "Its sloping legs tilt as steeply as 26°, braced by hidden steel cables to keep all three towers rock-steady.",
+                "Expansion joints beneath the rooftop pool let the deck flex softly in coastal gusts without cracking the basin."
+            ],
             imageCredit: "Supanut Arunoprayote", imageLicense: "CC BY 4.0",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:Marina_Bay_Sands_(I).jpg"
         ),
@@ -714,7 +1114,13 @@ public enum LandmarkCatalog {
             lat: 25.0339, lon: 121.5645, elevationMeters: 16,
             yearBuilt: "1999–2004", dimensions: "508 m tall · 101 floors",
             summary: "A bamboo-segmented supertall tower engineered to withstand fierce Pacific typhoons and earthquakes.",
-            highlightFact: "A 660-metric-tonne golden steel pendulum hangs visibly inside floors 87–92 to damp sway.",
+            signatureRecord: "Visible 660-tonne damper sphere",
+            funFacts: [
+                "A 660-metric-tonne golden steel pendulum hangs visibly inside floors 87–92 to damp sway.",
+                "During 2015's Typhoon Soudelor, the giant sphere swung a record ~100 cm to steady the skyscraper against fierce gusts.",
+                "Its eight outward-flaring stacked modules celebrate the number eight — a traditional emblem of prosperity and renewal.",
+                "Double-deck pressurized elevators whisk riders from floor 5 to 89 in under 40 seconds while easing ear-popping shifts."
+            ],
             imageCredit: "Sinsyuan", imageLicense: "CC BY-SA 4.0",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:Taipei_101_from_Xiangshan_20260927_(cropped).jpg"
         ),
@@ -724,7 +1130,13 @@ public enum LandmarkCatalog {
             lat: 31.2335, lon: 121.5056, elevationMeters: 4,
             yearBuilt: "2008–2015", dimensions: "632 m tall · 128 floors",
             summary: "A twisting double-skin glass megatall skyscraper spiraling 120 degrees skyward over Pudong's Lujiazui district.",
-            highlightFact: "Its aerodynamic twist cuts wind loads by roughly 24 percent, saving tens of thousands of tonnes of steel.",
+            signatureRecord: "China's tallest twisting megatower",
+            funFacts: [
+                "Its aerodynamic twist cuts wind loads by roughly 24 percent, saving tens of thousands of tonnes of steel.",
+                "Its double-skin facade acts like a giant thermos, wrapping nine indoor sky-garden atriums to save heating and cooling energy.",
+                "Its high-speed elevators shoot riders upward at up to 20.5 meters per second — roughly 74 km/h straight up.",
+                "Its rising spiral balances Pudong's neighboring skyline towers while softening fierce typhoon crosswinds."
+            ],
             imageCredit: "Daniel Lu", imageLicense: "CC BY-SA 4.0",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:Lujiazui_skyline_across_the_Huangpu_River_at_night_Shanghai_dllu.jpg"
         ),
@@ -736,7 +1148,13 @@ public enum LandmarkCatalog {
             lat: 18.65, lon: -133.8, elevationMeters: 21_900,
             yearBuilt: "Ancient shield volcano", dimensions: "600 km wide · 21.9 km tall",
             summary: "The largest volcano in the Solar System — roughly the footprint of France and almost 2.5 times taller than Mount Everest.",
-            highlightFact: "Its gentle slope means an observer standing on its flank wouldn't notice it's a mountain.",
+            signatureRecord: "Largest volcano in the Solar System",
+            funFacts: [
+                "Its gentle slope means an observer standing on its flank wouldn't notice it's a mountain.",
+                "Rising 21.9 km high, its base spans ~600 km — roughly the footprint of France or Arizona.",
+                "Without shifting tectonic plates on Mars, one magma plume piled lava in the same spot for billions of years.",
+                "A sheer cliff scarp up to 8 km tall rings its outer edge — nearly matching Mount Everest's height on its own."
+            ],
             imageCredit: "ESA/DLR/FUBerlin/AndreaLuck", imageLicense: "CC BY 2.0",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:Olympus_Mons_-_ESA_Mars_Express_-_Flickr_-_Andrea_Luck.png"
         ),
@@ -746,7 +1164,13 @@ public enum LandmarkCatalog {
             lat: -13.9, lon: -59.2, elevationMeters: -7_000,
             yearBuilt: "Tectonic rift system", dimensions: "4,000 km long · up to 7 km deep",
             summary: "A colossal canyon system spanning one-fifth of Mars's circumference, dwarfing Earth's Grand Canyon in length, width, and depth.",
-            highlightFact: "Discovered by NASA's Mariner 9 orbiter in 1971.",
+            signatureRecord: "Longest canyon in the Solar System",
+            funFacts: [
+                "Discovered by NASA's Mariner 9 orbiter in 1971.",
+                "Stretched across the United States, it would run virtually coast to coast from New York to Los Angeles.",
+                "Unlike the river-carved Grand Canyon, this rift tore open when Mars's crust cracked under the weight of the Tharsis volcanoes.",
+                "Its deepest troughs hold slightly thicker air, letting thin morning clouds pool along the canyon floor."
+            ],
             imageCredit: "NASA/USGS", imageLicense: "Public Domain",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:PlanetMars-VallesMarineris-VikingOrbiter-1980.jpg"
         ),
@@ -756,7 +1180,13 @@ public enum LandmarkCatalog {
             lat: 18.38, lon: 77.58, elevationMeters: -2_500,
             yearBuilt: "Landed Feb 18, 2021", dimensions: "45 km ancient lake delta",
             summary: "An ancient river-delta lakebed explored by NASA's Perseverance rover and the Ingenuity Mars Helicopter (72 historic powered flights).",
-            highlightFact: "Perseverance is sealing core samples for future Mars Sample Return.",
+            signatureRecord: "First site of powered alien flight",
+            funFacts: [
+                "Perseverance is sealing core samples for future Mars Sample Return.",
+                "Its name means \"lake\" in several Slavic languages — fitting a bowl fed by ancient Martian rivers over 3.5 billion years ago.",
+                "NASA's tiny Ingenuity helicopter completed 72 flights here — topping its original five-flight goal by over 14×.",
+                "Fan-shaped clay delta deposits preserve ideal mineral traps where microscopic fossils could endure for billions of years."
+            ],
             imageCredit: "NASA/JPL-Caltech", imageLicense: "Public Domain",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:Perseverance%27s_First_Full-Color_Look_at_Mars.png"
         ),
@@ -766,7 +1196,13 @@ public enum LandmarkCatalog {
             lat: -4.59, lon: 137.44, elevationMeters: -4_500,
             yearBuilt: "Landed Aug 6, 2012", dimensions: "154 km crater · 5.5 km Mount Sharp",
             summary: "Home to NASA's nuclear-powered Curiosity rover, climbing layered sedimentary rock strata that preserve evidence of ancient habitable lakes.",
-            highlightFact: "Has driven over 30 km on Martian bedrock.",
+            signatureRecord: "10+ year climb up Mount Sharp",
+            funFacts: [
+                "Has driven over 30 km on Martian bedrock.",
+                "Mount Sharp towers ~5.5 km from Gale's floor — taller than Mount Rainier rises above its surrounding lowlands.",
+                "Curiosity's wheels intentionally stamp Morse code for \"JPL\" into Martian sand so orbiters can track wheel slip.",
+                "It landed inside a former lakebed whose clay minerals point to fresh, habitable water billions of years ago."
+            ],
             imageCredit: "NASA/JPL-Caltech", imageLicense: "Public Domain",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:Curiosity_-_Robot_Geologist_and_Chemist_in_One!.jpg"
         ),
@@ -776,7 +1212,13 @@ public enum LandmarkCatalog {
             lat: 47.0, lon: -172.0, elevationMeters: -4_000,
             yearBuilt: "Proposed Starship Base", dimensions: "Flat mid-latitude plains",
             summary: "A smooth, low-elevation volcanic plain rich in shallow buried water ice — ideal for in-situ propellant production (methalox Sabatier synthesis) and Starship landing safety.",
-            highlightFact: "Click the SpaceX Easter Egg (⌥⇧X) to view the Mars Landing Plan!",
+            signatureRecord: "Shallow buried water-ice plain",
+            funFacts: [
+                "Click the SpaceX Easter Egg (⌥⇧X) to view the Mars Landing Plan!",
+                "Radar maps reveal broad sheets of clean water ice hiding just centimeters to a few meters beneath smooth dusty plains.",
+                "Sitting ~4 km below Martian datum gives thicker air overhead — helping incoming spacecraft brake harder before touchdown.",
+                "Its flat volcanic terrain minimizes boulders, making it one of the smoothest mid-latitude landing zones mapped on Mars."
+            ],
             imageCredit: "Chmee2", imageLicense: "CC BY-SA 3.0",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:Arcadia_Planitia_-_topography_map.jpg"
         ),
@@ -788,7 +1230,13 @@ public enum LandmarkCatalog {
             lat: 0.674, lon: 23.473, elevationMeters: -1_900,
             yearBuilt: "July 20, 1969", dimensions: "Tranquility Base",
             summary: "The historic basaltic plain where Neil Armstrong and Buzz Aldrin made humanity's first footsteps on another celestial body.",
-            highlightFact: "Their footprints remain preserved in the airless lunar regolith.",
+            signatureRecord: "First human footsteps off Earth",
+            funFacts: [
+                "Their footprints remain preserved in the airless lunar regolith.",
+                "Eagle landed with fewer than 30 seconds of hover propellant left after Armstrong steered past a boulder-strewn crater.",
+                "Armstrong's first bootprint sank barely a few millimeters into dusty regolith that behaved like damp charcoal powder.",
+                "Nearly 650 million people — roughly a fifth of humanity in 1969 — watched the live broadcast flicker down from the Moon."
+            ],
             imageCredit: "Neil A. Armstrong", imageLicense: "Public Domain",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:A_Man_on_the_Moon,_AS11-40-5903_(cropped).jpg"
         ),
@@ -798,7 +1246,13 @@ public enum LandmarkCatalog {
             lat: 20.191, lon: 30.772, elevationMeters: -2_500,
             yearBuilt: "December 11, 1972", dimensions: "Deep highland valley",
             summary: "Site of the final Apollo Moon landing, returning 110.5 kg of lunar rocks including ancient orange volcanic glass beads.",
-            highlightFact: "Eugene Cernan remains the most recent human to walk on the Moon.",
+            signatureRecord: "Heaviest Apollo rock haul · 110.5 kg",
+            funFacts: [
+                "Eugene Cernan remains the most recent human to walk on the Moon.",
+                "Harrison Schmitt became the first — and so far only — professional geologist to swing a hammer on another world.",
+                "Its electric Lunar Roving Vehicle logged ~35.9 km across the valley, the longest human drive on another body.",
+                "Schmitt spotted vivid orange volcanic glass beads ~3.6 billion years old, forged by fiery lava fountains."
+            ],
             imageCredit: "Harrison Schmitt / Apollo 17", imageLicense: "Public Domain",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:Eugene_Cernan_at_the_LM,_Apollo_17,_AS17-134-20378.jpg"
         ),
@@ -808,7 +1262,13 @@ public enum LandmarkCatalog {
             lat: -89.9, lon: 0.0, elevationMeters: 4_200,
             yearBuilt: "Artemis III Region", dimensions: "21 km wide · 4.2 km deep",
             summary: "A south-polar crater whose sunlit rim provides near-continuous solar power right beside a permanently shadowed floor trapping water ice.",
-            highlightFact: "Temperatures inside the shadowed floor plunge below -180°C.",
+            signatureRecord: "Sunlit rim above eternal ice trap",
+            funFacts: [
+                "Temperatures inside the shadowed floor plunge below -180°C.",
+                "Parts of its jagged rim catch sunlight over 80–90% of the lunar year — prime real estate for solar-powered Artemis bases.",
+                "Its pitch-black interior hasn't seen a single ray of direct sunlight for over two billion years.",
+                "Named after Antarctic explorer Ernest Shackleton, whose polar expeditions echo Artemis's south-polar quest."
+            ],
             imageCredit: "NASA / Goddard Space Flight Center", imageLicense: "Public Domain",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:LRO_Shackleton_Center.jpg"
         ),
@@ -820,7 +1280,13 @@ public enum LandmarkCatalog {
             lat: 30.5, lon: -170.2, elevationMeters: -1_000,
             yearBuilt: "~3.9B years ago", dimensions: "1,550 km diameter",
             summary: "One of the largest known impact basins in the Solar System, ringed by mountains rising 2 km high and filled with smooth ancient volcanic plains.",
-            highlightFact: "Shockwaves from the impact created chaotic terrain on the exact opposite side of Mercury.",
+            signatureRecord: "1,550 km ancient mega-impact basin",
+            funFacts: [
+                "Shockwaves from the impact created chaotic terrain on the exact opposite side of Mercury.",
+                "Its Latin name means \"Heat\" because it faces directly under the Sun every other time Mercury passes closest to it.",
+                "An asteroid likely >100 km wide carved this basin — roughly wide enough to fit the state of Texas twice over.",
+                "Later lava flows flooded its floor, smoothing it bright enough to stand out starkly across global color maps."
+            ],
             imageCredit: "NASA", imageLicense: "Public Domain",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:The_Mighty_Caloris_(PIA19213).png"
         ),
@@ -830,7 +1296,13 @@ public enum LandmarkCatalog {
             lat: -22.0, lon: -45.0, elevationMeters: 0,
             yearBuilt: "Observed since 1665+", dimensions: "~16,000 km wide",
             summary: "A colossal persistent anticyclonic storm spinning counterclockwise roughly every six Earth days with outer wind gusts exceeding 430 km/h.",
-            highlightFact: "Wide enough to swallow Earth whole.",
+            signatureRecord: "Solar System's largest known storm",
+            funFacts: [
+                "Wide enough to swallow Earth whole.",
+                "Since the late 1800s, the storm has shrunk dramatically from ~40,000 km wide to nearly half that length today.",
+                "Its brick-red hue likely comes from sunlight breaking apart ammonia and sulfur compounds high above the cloud tops.",
+                "Juno's microwave instruments showed the vortex plunges ~300–500 km deep — dozens of times deeper than Earth's hurricanes."
+            ],
             imageCredit: "Kevin Gill", imageLicense: "CC BY 2.0",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:Jupiter_-_Great_Red_Spot_-_PJ7-60_61_62_-_Balanced_(49803032983).png"
         ),
@@ -840,7 +1312,13 @@ public enum LandmarkCatalog {
             lat: 18.0, lon: 15.0, elevationMeters: -3_000,
             yearBuilt: "Mapped Jul 14, 2015", dimensions: "~1,590 km wide nitrogen-ice heart",
             summary: "A dazzling heart-shaped basin whose western lobe, Sputnik Planitia, is a churning glacier of solid nitrogen, methane, and carbon-monoxide ice constantly erasing craters via slow convection.",
-            highlightFact: "Discovered in New Horizons' iconic 2015 flyby portrait, named after Clyde Tombaugh.",
+            signatureRecord: "Convecting 1,000 km nitrogen glacier",
+            funFacts: [
+                "Discovered in New Horizons' iconic 2015 flyby portrait, named after Clyde Tombaugh.",
+                "Sputnik Planitia spans ~1,000 km across — large enough to stretch over the heart of Texas.",
+                "Its polygonal cells churn gently like slow boiling soup, pulling fresh bright nitrogen ice upward every few million years.",
+                "That heavy ice heart literally tipped Pluto on its axis, locking itself opposite Charon forever."
+            ],
             imageCredit: "NASA / JHUAPL / SwRI", imageLicense: "Public Domain",
             imageSourceURL: "https://commons.wikimedia.org/wiki/File:Pluto_in_True_Color_-_High-Res.jpg"
         )
