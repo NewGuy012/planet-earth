@@ -38,41 +38,21 @@ struct LineRenderParams {
 }
 
 struct SurfacePinInstance {
-    var latLonAlphaScale: SIMD4<Float>
+    var posOrLatLon: SIMD4<Float>
+    var modeAlphaScale: SIMD4<Float>
     var uvRect: SIMD4<Float>
     var sizeAnchor: SIMD4<Float>
     var tintHighlight: SIMD4<Float>
 }
 
-public struct ProjectedMarker: Identifiable, Sendable {
-    public let id: String
-    public let label: String
-    public let screenPoint: CGPoint
-    public let kind: Kind
-    public let labelOffsetY: CGFloat
-    public let opacity: Double
-
-    public init(id: String, label: String, screenPoint: CGPoint, kind: Kind, labelOffsetY: CGFloat = 0, opacity: Double = 1.0) {
-        self.id = id
-        self.label = label
-        self.screenPoint = screenPoint
-        self.kind = kind
-        self.labelOffsetY = labelOffsetY
-        self.opacity = opacity
-    }
-
-    public enum Kind: Equatable, Sendable {
-        case moon(PlanetaryBody)
-        case mission(SpaceMission)
-        case solarBody(PlanetaryBody)
-        case solarZone(SolarSystemZone)
-        case halleyComet
-        case transferProbe(day: Int)
-        case hiddenSignal(id: String)
-        case constellation(Constellation)
-        case spaceXPad(missionID: String)
-        case measurePoint(index: Int)
-    }
+public enum InteractiveBillboardTarget: Equatable, Sendable {
+    case solarBody(PlanetaryBody)
+    case solarZone(SolarSystemZone)
+    case halleyComet
+    case hiddenSignal(id: String)
+    case mission(SpaceMission)
+    case spaceXPad(name: String, missionID: String)
+    case constellation(Constellation)
 }
 
 @MainActor
@@ -220,6 +200,13 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
     public var hoveredSolarBodyID: String?
     public var selectedSolarBodyID: String?
     public var selectedMissionID: String?
+    public var hoveredMissionID: String?
+    public var hoveredSpaceXPadKey: String?
+    public var hoveredSolarZoneID: String?
+    public var selectedSolarZoneID: String?
+    public var hoveredHalley: Bool = false
+    public var isHalleySelected: Bool = false
+    public var hoveredHiddenSignalID: String?
     public var highlightedInteriorLayerIndex: Int32 = -1
     public var plutoUnlocked: Bool = false
     public var halleyUnlocked: Bool = false
@@ -261,20 +248,6 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
     private var lastLineupByID: (pluto: Bool, map: [String: SizeLineupEntry])?
     private var lastInteriorKey: (bodyID: String, highlighted: Int32)?
     private var lastInteriorUniforms: InteriorUniforms = InteriorUniforms()
-    private var lastPinCacheKey: PinInstanceCacheKey?
-    private var lastPinBuffer: MTLBuffer?
-    private var lastPinCount: Int = 0
-    private var lastPinAtlasTex: MTLTexture?
-    private struct PinInstanceCacheKey: Equatable {
-        let bodyID: String
-        let showLandmarks: Bool
-        let labelBlendQ: Int
-        let microAlphaQ: Int
-        let hoveredLandmarkID: String?
-        let selectedLandmarkID: String?
-        let hoveredMicrostateID: UInt8?
-        let atlasKey: PinAtlasKey?
-    }
     private static let earthOrreryIndex: Int? = SolarSystemCatalog.orrerySpecs.firstIndex { $0.bodyID == "earth" }
     private static let rockyStaggerOffsets: [String: CGFloat] = [
         "mercury": -34, "venus": 18, "earth": -16, "mars": 36
@@ -286,7 +259,6 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
     private var bodySpinDeg: Float = 0
     private var bodySpinRad: Float { bodySpinDeg * Float(SphereMath.degToRad) }
     private var frameCounter: Int = 0
-    public var onMarkersUpdated: (@MainActor ([ProjectedMarker]) -> Void)?
     public var onMarsTransferUpdated: (@MainActor (MarsTransferState) -> Void)?
     public var onSolarEventUpdated: (@MainActor (SolarEventState) -> Void)?
     private var lastConstellationKey: ConstellationBufferKey?
@@ -294,10 +266,20 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
     private var lastExtraOrbitsKey: ExtraOrbitsBufferKey?
     private var lastMissionOrbitsKey: MissionOrbitsBufferKey?
     private var lastSpaceXArcKey: SpaceXArcBufferKey?
-    private var lastEmittedMarkers: [ProjectedMarker] = []
+    private var skyPinInstanceBuffers: [MTLBuffer?] = [nil, nil, nil]
     private var pinInstanceBuffers: [MTLBuffer?] = [nil, nil, nil]
+    private var probePinInstanceBuffers: [MTLBuffer?] = [nil, nil, nil]
     private var pinAtlas: SurfacePinAtlas?
+    private var transferProbeCache: (day: Int, fontScalePercent: Int, atlasScaleInt: Int, texture: MTLTexture, entry: PinSpriteEntry)?
+    private var lastInteractiveHitBoxes: [InteractiveHitBox] = []
     private static let pinSpritePadPt: CGFloat = 2.0
+
+    private struct InteractiveHitBox {
+        let target: InteractiveBillboardTarget
+        let centerPt: CGPoint
+        let halfSizePt: CGSize
+        let isSky: Bool
+    }
 
     private struct PinSpriteEntry {
         let uvRect: SIMD4<Float>
@@ -307,9 +289,12 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
     }
 
     private struct PinAtlasKey: Equatable {
+        let isSolarSystemView: Bool
         let bodyID: String
         let fontScalePercent: Int
         let atlasScaleInt: Int
+        let extraConstellationID: String?
+        let measureWaypointCount: Int
     }
 
     private struct SurfacePinAtlas {
@@ -317,6 +302,7 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
         let texture: MTLTexture
         let iconOnly: [WonderEra: PinSpriteEntry]
         let labeled: [String: PinSpriteEntry]
+        let sprites: [String: PinSpriteEntry]
     }
 
     private struct ConstellationBufferKey: Equatable {
@@ -369,7 +355,7 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
     public init(repository: AtlasRepository) throws {
         precondition(MemoryLayout<GlobeUniforms>.stride == 288, "GlobeUniforms stride must match Metal (288)")
         precondition(MemoryLayout<LineRenderParams>.stride == 32, "LineRenderParams stride must match Metal (32)")
-        precondition(MemoryLayout<SurfacePinInstance>.stride == 64, "SurfacePinInstance stride must match Metal (64)")
+        precondition(MemoryLayout<SurfacePinInstance>.stride == 80, "SurfacePinInstance stride must match Metal (80)")
         guard let dev = MTLCreateSystemDefaultDevice(),
               let queue = dev.makeCommandQueue() else {
             throw NSError(domain: "GlobeRenderer", code: 1, userInfo: [NSLocalizedDescriptionKey: "Metal device unavailable"])
@@ -670,6 +656,13 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
         hoveredMicrostateID = nil
         hoveredSolarBodyID = nil
         selectedSolarBodyID = nil
+        hoveredMissionID = nil
+        hoveredSpaceXPadKey = nil
+        hoveredSolarZoneID = nil
+        selectedSolarZoneID = nil
+        hoveredHalley = false
+        isHalleySelected = false
+        hoveredHiddenSignalID = nil
         projection = .globe3D
         morphT = 1.0
         for body in SolarSystemCatalog.primaryBodies {
@@ -963,6 +956,13 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
         hoveredLandmarkID = nil
         selectedLandmarkID = nil
         hoveredMicrostateID = nil
+        hoveredMissionID = nil
+        hoveredSpaceXPadKey = nil
+        hoveredSolarZoneID = nil
+        selectedSolarZoneID = nil
+        hoveredHalley = false
+        isHalleySelected = false
+        hoveredHiddenSignalID = nil
         bodySpinDeg = 0
         activeBody = body
         if let day = body.dayTextureName { preloadTexture(named: day) }
@@ -1084,23 +1084,38 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
         return atan2(max(0.0, localDir.x), max(0.0, localDir.z)) < cutAngle
     }
 
-    private func projectedSurfacePinPoint(lat: Double, lon: Double, viewSize: CGSize, minDot: Float = 0.08) -> CGPoint? {
+    private func projectedSurfacePinPoint(lat: Double, lon: Double, viewSize: CGSize, minDot: Float = 0.04, altitudeOffset: Float = 0.0015) -> CGPoint? {
         if isPointInCutaway(lat: lat, lon: lon) { return nil }
         let spinRad = projection == .globe3D ? bodySpinRad : 0
         let raw = MapProjections.project3D(
             point: GeoPoint(lat: lat, lon: lon),
             projection: projection,
             azimuthalOrigin: azimuthalOrigin,
-            altitudeOffset: 0.0015
+            altitudeOffset: altitudeOffset
         )
         let worldPos = projection == .globe3D
             ? SphereMath.rotateY(raw, radians: spinRad)
-            : SIMD3<Float>(raw.x, raw.y, 0.004)
+            : SIMD3<Float>(raw.x, raw.y, max(0.004, altitudeOffset + 0.0025))
         if projection == .globe3D {
-            let cameraDir = simd_normalize(lastEye)
-            if simd_dot(simd_normalize(worldPos), cameraDir) <= minDot { return nil }
+            let toEye = lastEye - worldPos
+            let toEyeLen = simd_length(toEye)
+            guard toEyeLen > 1e-4 else { return nil }
+            let viewDir = toEye / toEyeLen
+            if simd_dot(simd_normalize(worldPos), viewDir) <= minDot { return nil }
         }
         return projectToScreen(worldPos, viewSize: viewSize)
+    }
+
+    public func billboardAtViewPoint(_ pt: CGPoint, viewSize: CGSize, includeSky: Bool) -> InteractiveBillboardTarget? {
+        guard viewSize.width > 1 && viewSize.height > 1 else { return nil }
+        let cursor = CGPoint(x: pt.x, y: viewSize.height - pt.y)
+        for box in lastInteractiveHitBoxes.reversed() where box.isSky == includeSky {
+            if abs(cursor.x - box.centerPt.x) <= box.halfSizePt.width
+                && abs(cursor.y - box.centerPt.y) <= box.halfSizePt.height {
+                return box.target
+            }
+        }
+        return nil
     }
 
     public func landmarkAtViewPoint(_ pt: CGPoint, viewSize: CGSize) -> PlanetaryLandmark? {
@@ -1116,7 +1131,7 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
         var bestPriority = -1
 
         for lm in landmarks {
-            guard let sp = projectedSurfacePinPoint(lat: lm.lat, lon: lm.lon, viewSize: viewSize, minDot: 0.08) else { continue }
+            guard let sp = projectedSurfacePinPoint(lat: lm.lat, lon: lm.lon, viewSize: viewSize, minDot: 0.04) else { continue }
             let entry = (showLabeled ? atlas.labeled[lm.id] : nil) ?? atlas.iconOnly[lm.era]
             let pillSize = entry?.pillSizePt ?? CGSize(width: 18, height: 18)
             let anchor = entry?.anchorOffsetPt ?? .zero
@@ -1146,7 +1161,7 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
         var bestDistSq = maxR2
 
         for ms in repository.microstates {
-            guard let sp = projectedSurfacePinPoint(lat: ms.centroidLat, lon: ms.centroidLon, viewSize: viewSize, minDot: 0.10) else { continue }
+            guard let sp = projectedSurfacePinPoint(lat: ms.centroidLat, lon: ms.centroidLon, viewSize: viewSize, minDot: 0.04) else { continue }
             let dx = cursor.x - sp.x
             let dy = cursor.y - sp.y
             let d2 = dx * dx + dy * dy
@@ -1188,11 +1203,20 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
         let clip = lastViewProj * SIMD4(world.x, world.y, world.z, 1.0)
         guard clip.w > 0.05 else { return nil }
         let ndc = SIMD3(clip.x, clip.y, clip.z) / clip.w
-        guard abs(ndc.x) <= 1.08, abs(ndc.y) <= 1.08, ndc.z >= 0.0, ndc.z <= 1.0 else { return nil }
+        guard abs(ndc.x) <= 1.35, abs(ndc.y) <= 1.35, ndc.z >= 0.0, ndc.z <= 1.0 else { return nil }
         // Convert to SwiftUI top-left origin coordinate space
         let sx = Double((ndc.x + 1.0) * 0.5) * Double(viewSize.width)
         let sy = Double((1.0 - ndc.y) * 0.5) * Double(viewSize.height)
         return CGPoint(x: sx, y: sy)
+    }
+
+    private func projectedRadiusPt(center: SIMD3<Float>, radius: Float, viewSize: CGSize) -> CGFloat {
+        let clipC = lastViewProj * SIMD4(center.x, center.y, center.z, 1.0)
+        let clipT = lastViewProj * SIMD4(center.x, center.y + radius, center.z, 1.0)
+        guard clipC.w > 0.05, clipT.w > 0.05 else { return 12.0 }
+        let ndcCy = clipC.y / clipC.w
+        let ndcTy = clipT.y / clipT.w
+        return CGFloat(abs(ndcTy - ndcCy) * 0.5) * viewSize.height
     }
 
     // MARK: - MTKViewDelegate
@@ -1249,8 +1273,12 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
                 weatherPrecipTex = tex
             }
         }
-        if !isSolarSystemView && (overlays.wonders || showWondersForQuiz) && !LandmarkCatalog.landmarks(for: activeBody.id).isEmpty {
-            _ = ensurePinAtlas()
+        let preparedAtlas = ensurePinAtlas()
+        if isSolarSystemView && !isSizeLineupActive && overlays.marsLaunchWindow,
+           marsLaunchEarthAngle != nil, let startT = marsLaunchStartTime {
+            let rawFrac = marsTransferLockedProgress ?? min(1.0, max(0.0, (solarSystemTime - startT) / Self.marsTransferDurationSec))
+            let day = Int((rawFrac * Double(MarsTransferState.cruiseDays)).rounded())
+            _ = ensureTransferProbeSprite(day: day)
         }
         let preparedDayTex = isSolarSystemView ? whiteFallbackTex : (activeBody.dayTextureName.flatMap { texture(named: $0) } ?? whiteFallbackTex)
         let preparedNightTex = isSolarSystemView ? whiteFallbackTex : (activeBody.nightTextureName.flatMap { texture(named: $0) } ?? whiteFallbackTex)
@@ -1457,8 +1485,9 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
 
         // Rebuild only the specific dynamic GPU buffers whose inputs actually changed
         rebuildDynamicBuffers()
+        lastInteractiveHitBoxes.removeAll(keepingCapacity: true)
 
-        // 1. Starfield & Constellations (3D Space view only)
+        // 1. Starfield & Constellations (3D Space view only; constellation labels sit in sky behind planets)
         if cameraFlatFade < 0.9 {
             enc.setDepthStencilState(depthAlwaysState)
             enc.setRenderPipelineState(starPipeline)
@@ -1470,6 +1499,9 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
                 enc.setRenderPipelineState(worldLinePipeline)
                 enc.setVertexBytes(&u, length: MemoryLayout<GlobeUniforms>.stride, index: 1)
                 drawWorldLines(enc: enc, buffer: cb, vertexCount: constellationVertexCount, widthPt: 1.05)
+                if isSolarSystemView || cameraFlatFade < 0.3 {
+                    drawSkyConstellationBillboards(enc: enc, uniforms: u, atlas: preparedAtlas, flatFade: cameraFlatFade)
+                }
             }
         }
 
@@ -1728,30 +1760,24 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
                 enc.setCullMode(.none)
             }
 
-            // 8. GPU Instanced Surface Pins (Landmarks & Microstates — locked 1:1 to globe frame with subpixel AA)
-            drawSurfacePins(enc: enc, uniforms: u)
         }
+
+        // 8. Unified GPU Instanced Billboards (all surface pins, SpaceX pads, moons, missions, measure & orrery labels — locked 1:1 to Metal frame)
+        drawForegroundBillboards(
+            enc: enc,
+            uniforms: u,
+            atlas: preparedAtlas,
+            timeSec: elapsed,
+            flatFade: cameraFlatFade,
+            solarDir: solarDir,
+            orrerySnapshot: orrerySnapshot
+        )
 
         enc.endEncoding()
         cmd.present(drawable)
         cmd.commit()
-        updateRenderLoopMode()
-
-        // Emit remaining sparse projected 2D overlay markers every frame whenever positions or opacity change
         frameCounter += 1
-        if currentViewSize.width > 1 && currentViewSize.height > 1, let cb = onMarkersUpdated {
-            let markers = computeProjectedMarkers(
-                viewSize: currentViewSize,
-                timeSec: elapsed,
-                flatFade: cameraFlatFade,
-                solarDir: solarDir,
-                orrerySnapshot: orrerySnapshot
-            )
-            if Self.markersDifferSignificantly(lastEmittedMarkers, markers) {
-                lastEmittedMarkers = markers
-                cb(markers)
-            }
-        }
+        updateRenderLoopMode()
     }
 
     // MARK: - Full Solar System Orrery Render Passes
@@ -2220,7 +2246,7 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
         enc.setCullMode(.none)
     }
 
-    // MARK: - GPU Surface Pin Atlas & Instanced Pass (Landmarks & Microstates)
+    // MARK: - Unified GPU Billboard Atlas & Instanced Pass (All Globe & Solar System Labels)
 
     private func landmarkLabelBlend() -> Float {
         if hideWonderLabels { return 0.0 }
@@ -2235,53 +2261,74 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
         return t * t * (3.0 - 2.0 * t)
     }
 
-    private func ensurePinAtlas() -> SurfacePinAtlas {
-        let fontPercent = Int((max(0.8, min(1.4, uiFontScale)) * 100.0).rounded())
-        let atlasScale = max(2, min(3, Int(currentBackingScale.rounded())))
-        let key = PinAtlasKey(bodyID: activeBody.id, fontScalePercent: fontPercent, atlasScaleInt: atlasScale)
-        if let cached = pinAtlas, cached.key == key {
-            return cached
-        }
-
-        let built = buildPinAtlas(key: key)
-        pinAtlas = built
-        return built
+    private func spaceXPadVisibilityAlpha() -> Float {
+        if overlays.spaceXEasterEgg { return 1.0 }
+        let t = max(0.0, min(1.0, (2.22 - distance) / 0.16))
+        return t * t * (3.0 - 2.0 * t)
     }
 
-    private func buildPinAtlas(key: PinAtlasKey) -> SurfacePinAtlas {
-        let fScale = CGFloat(key.fontScalePercent) / 100.0
-        let scale = CGFloat(key.atlasScaleInt)
-        let padPt = Self.pinSpritePadPt
-        let gutterPx = 4
-        let landmarks = LandmarkCatalog.landmarks(for: key.bodyID)
+    private static func roundedFont(size: CGFloat, weight: NSFont.Weight) -> NSFont {
+        let base = NSFont.systemFont(ofSize: size, weight: weight)
+        if let desc = base.fontDescriptor.withDesign(.rounded), let f = NSFont(descriptor: desc, size: size) {
+            return f
+        }
+        return base
+    }
 
-        // Pre-configure monochrome knockout SF Symbols tinted with exact sRGB era colors (matches SwiftUI foregroundStyle)
-        var eraImages: [WonderEra: NSImage] = [:]
-        var eraSizes: [WonderEra: CGSize] = [:]
-        let monoCfg = NSImage.SymbolConfiguration(pointSize: 8.5 * fScale, weight: .medium)
+    private static func srgb(_ rgb: SIMD3<Float>, alpha: CGFloat = 1.0) -> NSColor {
+        NSColor(srgbRed: CGFloat(rgb.x), green: CGFloat(rgb.y), blue: CGFloat(rgb.z), alpha: alpha)
+    }
+
+    private static func monochromeSymbol(name: String, pointSize: CGFloat, weight: NSFont.Weight, color: NSColor) -> (image: NSImage, size: CGSize, color: NSColor)? {
+        let cfg = NSImage.SymbolConfiguration(pointSize: pointSize, weight: weight)
             .applying(.preferringMonochrome())
-        for era in WonderEra.allCases {
-            let rgb = era.markerRGB
-            let nsCol = NSColor(srgbRed: CGFloat(rgb.x), green: CGFloat(rgb.y), blue: CGFloat(rgb.z), alpha: 1.0)
-            if let base = NSImage(systemSymbolName: era.markerIcon, accessibilityDescription: nil)?
-                .withSymbolConfiguration(monoCfg) {
-                let sz = base.size
-                let tinted = NSImage(size: sz, flipped: false) { rect in
-                    base.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1.0)
-                    nsCol.setFill()
-                    rect.fill(using: .sourceIn)
-                    return true
-                }
-                eraImages[era] = tinted
-                eraSizes[era] = sz
-            } else {
-                eraSizes[era] = CGSize(width: 10 * fScale, height: 10 * fScale)
+        guard let img = NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(cfg) else {
+            return nil
+        }
+        return (img, img.size, color)
+    }
+
+    private enum SpriteLeading {
+        case none
+        case symbol(NSImage, CGSize, NSColor)
+        case dot(CGFloat, NSColor)
+
+        var size: CGSize {
+            switch self {
+            case .none: .zero
+            case .symbol(_, let sz, _): sz
+            case .dot(let d, _): CGSize(width: d, height: d)
             }
         }
+    }
 
-        struct PendingSprite {
-            enum Kind { case icon(WonderEra), labeled(PlanetaryLandmark, NSAttributedString, CGSize) }
-            let kind: Kind
+    private struct SpriteSpec {
+        let key: String
+        let eraIcon: WonderEra?
+        let landmarkID: String?
+        let leading: SpriteLeading
+        let text: (NSAttributedString, CGSize)?
+        let fill: NSColor?
+        let stroke: NSColor?
+        let strokeWidth: CGFloat
+        let padH: CGFloat
+        let padV: CGFloat
+        let gap: CGFloat
+        let minHeight: CGFloat
+        let circleDiameter: CGFloat?
+        let anchorToLeading: Bool
+    }
+
+    private func packAndRasterizeSprites(
+        _ specs: [SpriteSpec],
+        scale: CGFloat,
+        widthHint: Int
+    ) -> (texture: MTLTexture, iconOnly: [WonderEra: PinSpriteEntry], labeled: [String: PinSpriteEntry], sprites: [String: PinSpriteEntry]) {
+        let padPt = Self.pinSpritePadPt
+        let gutterPx = max(4, Int(scale) * 2)
+
+        struct PackedSprite {
+            let spec: SpriteSpec
             let pillSizePt: CGSize
             let quadSizePt: CGSize
             let anchorOffsetPt: CGPoint
@@ -2291,57 +2338,56 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
             var pxY: Int = 0
         }
 
-        var items: [PendingSprite] = []
-        items.reserveCapacity(WonderEra.allCases.count + landmarks.count)
+        var items: [PackedSprite] = []
+        items.reserveCapacity(specs.count)
 
-        let iconPadH = 3.8 * fScale
-        let iconPadV = 3.0 * fScale
-        var iconPillHeights: [WonderEra: CGFloat] = [:]
-        for era in WonderEra.allCases {
-            let symSz = eraSizes[era] ?? CGSize(width: 10 * fScale, height: 10 * fScale)
-            let pillH = ceil(max(symSz.height + iconPadV * 2.0, 16.5 * fScale))
-            let pillW = ceil(max(pillH, symSz.width + iconPadH * 2.0))
-            iconPillHeights[era] = pillH
-            let quadSz = CGSize(width: pillW + padPt * 2.0, height: pillH + padPt * 2.0)
-            items.append(PendingSprite(
-                kind: .icon(era),
+        for spec in specs {
+            let leadSz = spec.leading.size
+            let textSz = spec.text?.1 ?? .zero
+            let hasLead = leadSz.width > 0
+            let hasText = spec.text != nil
+            let pillW: CGFloat
+            let pillH: CGFloat
+            let anchorPt: CGPoint
+
+            if let d = spec.circleDiameter {
+                let sz = ceil(d)
+                pillW = sz
+                pillH = sz
+                anchorPt = .zero
+            } else if !hasText {
+                pillH = ceil(max(leadSz.height + spec.padV * 2.0, spec.minHeight))
+                pillW = ceil(max(pillH, leadSz.width + spec.padH * 2.0))
+                anchorPt = .zero
+            } else if !hasLead {
+                pillH = ceil(max(textSz.height + spec.padV * 2.0, spec.minHeight))
+                pillW = ceil(textSz.width + spec.padH * 2.0)
+                anchorPt = .zero
+            } else {
+                pillH = ceil(max(max(leadSz.height, textSz.height) + spec.padV * 2.0, spec.minHeight))
+                pillW = ceil(spec.padH + leadSz.width + spec.gap + textSz.width + spec.padH)
+                if spec.anchorToLeading {
+                    let leadCenterX = spec.padH + leadSz.width * 0.5
+                    anchorPt = CGPoint(x: pillW * 0.5 - leadCenterX, y: 0)
+                } else {
+                    anchorPt = .zero
+                }
+            }
+
+            let cellW = Int(ceil((pillW + padPt * 2.0) * scale))
+            let cellH = Int(ceil((pillH + padPt * 2.0) * scale))
+            let quadSz = CGSize(width: CGFloat(cellW) / scale, height: CGFloat(cellH) / scale)
+            items.append(PackedSprite(
+                spec: spec,
                 pillSizePt: CGSize(width: pillW, height: pillH),
                 quadSizePt: quadSz,
-                anchorOffsetPt: .zero,
-                cellW: Int(ceil(quadSz.width * scale)),
-                cellH: Int(ceil(quadSz.height * scale))
+                anchorOffsetPt: anchorPt,
+                cellW: cellW,
+                cellH: cellH
             ))
         }
 
-        let labelFont = NSFont.systemFont(ofSize: 9.0 * fScale, weight: .semibold)
-        let labelAttrs: [NSAttributedString.Key: Any] = [
-            .font: labelFont,
-            .foregroundColor: NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.94)
-        ]
-        let labelPadH = 5.0 * fScale
-        let labelGap = 3.2 * fScale
-
-        for lm in landmarks {
-            let symSz = eraSizes[lm.era] ?? CGSize(width: 10 * fScale, height: 10 * fScale)
-            let shortName = lm.name.components(separatedBy: " (").first ?? lm.name
-            let attrStr = NSAttributedString(string: shortName, attributes: labelAttrs)
-            let textSz = attrStr.size()
-            let pillH = ceil(max(iconPillHeights[lm.era] ?? (16.5 * fScale), textSz.height + 4.4 * fScale))
-            let pillW = ceil(labelPadH + symSz.width + labelGap + textSz.width + labelPadH)
-            let iconCenterX = labelPadH + symSz.width * 0.5
-            let quadSz = CGSize(width: pillW + padPt * 2.0, height: pillH + padPt * 2.0)
-            items.append(PendingSprite(
-                kind: .labeled(lm, attrStr, textSz),
-                pillSizePt: CGSize(width: pillW, height: pillH),
-                quadSizePt: quadSz,
-                anchorOffsetPt: CGPoint(x: pillW * 0.5 - iconCenterX, y: 0),
-                cellW: Int(ceil(quadSz.width * scale)),
-                cellH: Int(ceil(quadSz.height * scale))
-            ))
-        }
-
-        // Shelf-pack all sprites into a single power-of-2 premultiplied RGBA8 mipmapped texture
-        let atlasW = landmarks.count > 12 ? 2048 : 1024
+        let atlasW = max(128, min(4096, widthHint))
         var curX = gutterPx
         var curY = gutterPx
         var rowH = 0
@@ -2357,8 +2403,8 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
             rowH = max(rowH, items[i].cellH)
         }
         let neededH = curY + rowH + gutterPx
-        var atlasH = 128
-        while atlasH < neededH && atlasH < 4096 { atlasH *= 2 }
+        var atlasH = 64
+        while atlasH < neededH && atlasH < 8192 { atlasH *= 2 }
 
         var rgba = [UInt8](repeating: 0, count: atlasW * atlasH * 4)
         let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
@@ -2384,64 +2430,80 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
             NSGraphicsContext.current = nsCtx
             defer { NSGraphicsContext.restoreGraphicsState() }
 
-            let pillFill = NSColor(srgbRed: 0.0, green: 0.0, blue: 0.0, alpha: 0.70)
-            let pillStroke = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.12)
-
             for item in items {
+                guard item.pxY + item.cellH <= atlasH && item.pxX + item.cellW <= atlasW else { continue }
+                let spec = item.spec
                 let ox = CGFloat(item.pxX) / scale
                 let oy = CGFloat(item.pxY) / scale
-                let pillRect = CGRect(x: ox + padPt, y: oy + padPt, width: item.pillSizePt.width, height: item.pillSizePt.height)
-                let radius = pillRect.height * 0.5
-                let bgPath = NSBezierPath(roundedRect: pillRect, xRadius: radius, yRadius: radius)
-                pillFill.setFill()
-                bgPath.fill()
+                let pillRect = CGRect(
+                    x: ox + (item.quadSizePt.width - item.pillSizePt.width) * 0.5,
+                    y: oy + (item.quadSizePt.height - item.pillSizePt.height) * 0.5,
+                    width: item.pillSizePt.width,
+                    height: item.pillSizePt.height
+                )
 
-                let strokeRect = pillRect.insetBy(dx: 0.25, dy: 0.25)
-                let strokePath = NSBezierPath(roundedRect: strokeRect, xRadius: strokeRect.height * 0.5, yRadius: strokeRect.height * 0.5)
-                strokePath.lineWidth = 0.5
-                pillStroke.setStroke()
-                strokePath.stroke()
+                if let fill = spec.fill {
+                    let radius = pillRect.height * 0.5
+                    let bgPath = NSBezierPath(roundedRect: pillRect, xRadius: radius, yRadius: radius)
+                    fill.setFill()
+                    bgPath.fill()
+                }
+                if let stroke = spec.stroke, spec.strokeWidth > 0 {
+                    let inset = spec.strokeWidth * 0.5
+                    let strokeRect = pillRect.insetBy(dx: inset, dy: inset)
+                    let strokePath = NSBezierPath(roundedRect: strokeRect, xRadius: strokeRect.height * 0.5, yRadius: strokeRect.height * 0.5)
+                    strokePath.lineWidth = spec.strokeWidth
+                    stroke.setStroke()
+                    strokePath.stroke()
+                }
 
-                switch item.kind {
-                case .icon(let era):
-                    let symSz = eraSizes[era] ?? CGSize(width: 10 * fScale, height: 10 * fScale)
-                    let symRect = CGRect(
-                        x: pillRect.minX + (pillRect.width - symSz.width) * 0.5,
-                        y: pillRect.minY + (pillRect.height - symSz.height) * 0.5,
-                        width: symSz.width,
-                        height: symSz.height
-                    )
-                    eraImages[era]?.draw(in: symRect, from: .zero, operation: .sourceOver, fraction: 1.0, respectFlipped: true, hints: nil)
+                let leadSz = spec.leading.size
+                let hasLead = leadSz.width > 0
+                let hasText = spec.text != nil
 
-                case .labeled(let lm, let attrStr, let textSz):
-                    let symSz = eraSizes[lm.era] ?? CGSize(width: 10 * fScale, height: 10 * fScale)
-                    let symRect = CGRect(
-                        x: pillRect.minX + labelPadH,
-                        y: pillRect.minY + (pillRect.height - symSz.height) * 0.5,
-                        width: symSz.width,
-                        height: symSz.height
-                    )
-                    eraImages[lm.era]?.draw(in: symRect, from: .zero, operation: .sourceOver, fraction: 1.0, respectFlipped: true, hints: nil)
+                if hasLead {
+                    let leadX = hasText
+                        ? (pillRect.minX + spec.padH)
+                        : (pillRect.minX + (pillRect.width - leadSz.width) * 0.5)
+                    let leadY = pillRect.minY + (pillRect.height - leadSz.height) * 0.5
+                    let leadRect = CGRect(x: leadX, y: leadY, width: leadSz.width, height: leadSz.height)
+                    switch spec.leading {
+                    case .none:
+                        break
+                    case .symbol(let img, _, let col):
+                        let layerRect = leadRect.insetBy(dx: -1, dy: -1)
+                        ctx.beginTransparencyLayer(in: layerRect, auxiliaryInfo: nil)
+                        img.draw(in: leadRect, from: .zero, operation: .sourceOver, fraction: 1.0, respectFlipped: true, hints: nil)
+                        col.setFill()
+                        layerRect.fill(using: .sourceIn)
+                        ctx.endTransparencyLayer()
+                    case .dot(_, let col):
+                        col.setFill()
+                        NSBezierPath(ovalIn: leadRect).fill()
+                    }
+                }
 
-                    let textOrigin = CGPoint(
-                        x: pillRect.minX + labelPadH + symSz.width + labelGap,
-                        y: pillRect.minY + (pillRect.height - textSz.height) * 0.5
-                    )
-                    attrStr.draw(at: textOrigin)
+                if let (attrStr, textSz) = spec.text {
+                    let textX: CGFloat
+                    if hasLead {
+                        textX = pillRect.minX + spec.padH + leadSz.width + spec.gap
+                    } else {
+                        textX = pillRect.minX + (pillRect.width - textSz.width) * 0.5
+                    }
+                    let textY = pillRect.minY + (pillRect.height - textSz.height) * 0.5
+                    attrStr.draw(at: CGPoint(x: textX, y: textY))
                 }
             }
         }
 
-        let tex = Self.makeRGBA8Texture(
-            device: device, bytes: rgba, width: atlasW, height: atlasH,
-            mipmapped: true, commandQueue: commandQueue
-        )
+        let tex = Self.makeRGBA8Texture(device: device, bytes: rgba, width: atlasW, height: atlasH, mipmapped: false)
 
         var iconOnly: [WonderEra: PinSpriteEntry] = [:]
         var labeled: [String: PinSpriteEntry] = [:]
+        var sprites: [String: PinSpriteEntry] = [:]
         let invW = 1.0 / Float(atlasW)
         let invH = 1.0 / Float(atlasH)
-        for item in items {
+        for item in items where item.pxY + item.cellH <= atlasH && item.pxX + item.cellW <= atlasW {
             let uv = SIMD4<Float>(
                 Float(item.pxX) * invW,
                 Float(item.pxY) * invH,
@@ -2454,12 +2516,310 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
                 pillSizePt: item.pillSizePt,
                 anchorOffsetPt: item.anchorOffsetPt
             )
-            switch item.kind {
-            case .icon(let era): iconOnly[era] = entry
-            case .labeled(let lm, _, _): labeled[lm.id] = entry
+            if let era = item.spec.eraIcon {
+                iconOnly[era] = entry
+            } else if let lmID = item.spec.landmarkID {
+                labeled[lmID] = entry
+            } else {
+                sprites[item.spec.key] = entry
             }
         }
-        return SurfacePinAtlas(key: key, texture: tex, iconOnly: iconOnly, labeled: labeled)
+        return (tex, iconOnly, labeled, sprites)
+    }
+
+    private func ensurePinAtlas() -> SurfacePinAtlas {
+        let fontPercent = Int((max(0.8, min(1.4, uiFontScale)) * 100.0).rounded())
+        // 2× supersampled relative to display backing scale so 2×2 shader integration eliminates subpixel shimmer
+        let atlasScale = max(2, min(4, Int((currentBackingScale * 2.0).rounded())))
+        let extraCon = selectedConstellationID.flatMap { Self.majorConstellationIDs.contains($0) ? nil : $0 }
+        let key = PinAtlasKey(
+            isSolarSystemView: isSolarSystemView,
+            bodyID: activeBody.id,
+            fontScalePercent: fontPercent,
+            atlasScaleInt: atlasScale,
+            extraConstellationID: extraCon,
+            measureWaypointCount: isSolarSystemView ? 0 : measureWaypoints.count
+        )
+        if let cached = pinAtlas, cached.key == key {
+            return cached
+        }
+        let built = buildPinAtlas(key: key)
+        pinAtlas = built
+        return built
+    }
+
+    private func buildPinAtlas(key: PinAtlasKey) -> SurfacePinAtlas {
+        let fScale = CGFloat(key.fontScalePercent) / 100.0
+        let upScale = max(1.0, fScale)
+        let scale = CGFloat(key.atlasScaleInt)
+        var specs: [SpriteSpec] = []
+        specs.reserveCapacity(96)
+
+        // Shared colors & fonts
+        let cyanCol = NSColor(srgbRed: 0.24, green: 0.86, blue: 1.0, alpha: 1.0)
+        let cyanStroke = NSColor(srgbRed: 0.24, green: 0.86, blue: 1.0, alpha: 0.45)
+
+        // 1. Constellations (subtle tracked uppercase labels in both single-body and Solar System views)
+        let conAttrs: [NSAttributedString.Key: Any] = [
+            .font: Self.roundedFont(size: 8.5 * fScale, weight: .medium),
+            .foregroundColor: NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.46),
+            .kern: 1.6 * fScale
+        ]
+        for entry in majorConstellationCache
+        where Self.majorConstellationIDs.contains(entry.constellation.id) || entry.constellation.id == key.extraConstellationID {
+            let attr = NSAttributedString(string: entry.upperName, attributes: conAttrs)
+            specs.append(SpriteSpec(
+                key: "con-\(entry.constellation.id)", eraIcon: nil, landmarkID: nil,
+                leading: .none, text: (attr, attr.size()),
+                fill: nil, stroke: nil, strokeWidth: 0,
+                padH: 3.0 * fScale, padV: 2.0 * fScale, gap: 0, minHeight: 0,
+                circleDiameter: nil, anchorToLeading: false
+            ))
+        }
+
+        // Reusable mission leading icons
+        let missionOrbitSym = Self.monochromeSymbol(name: "antenna.radiowaves.left.and.right", pointSize: 8.5 * fScale, weight: .semibold, color: cyanCol)
+        let missionSurfaceSym = Self.monochromeSymbol(name: "figure.walk", pointSize: 8.5 * fScale, weight: .semibold, color: cyanCol)
+        let missionAttrs: [NSAttributedString.Key: Any] = [
+            .font: Self.roundedFont(size: 8.5 * fScale, weight: .semibold),
+            .foregroundColor: NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.90)
+        ]
+
+        func appendMissionSprite(_ m: SpaceMission) {
+            let attr = NSAttributedString(string: m.shortLabel, attributes: missionAttrs)
+            let sym = m.surfaceCoord != nil ? missionSurfaceSym : missionOrbitSym
+            let leading: SpriteLeading = sym.map { .symbol($0.image, $0.size, $0.color) } ?? .dot(5.0 * fScale, cyanCol)
+            specs.append(SpriteSpec(
+                key: "mis-\(m.id)", eraIcon: nil, landmarkID: nil,
+                leading: leading, text: (attr, attr.size()),
+                fill: NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.64),
+                stroke: cyanStroke, strokeWidth: 0.7,
+                padH: 6.0 * fScale, padV: 2.5 * fScale, gap: 3.5 * fScale, minHeight: 16.0 * fScale,
+                circleDiameter: nil, anchorToLeading: false
+            ))
+        }
+
+        if key.isSolarSystemView {
+            // 2. Solar System planet / Moon / Pluto labels
+            let bodyAttrs: [NSAttributedString.Key: Any] = [
+                .font: Self.roundedFont(size: 9.5 * fScale, weight: .medium),
+                .foregroundColor: NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.86)
+            ]
+            var ssBodies = SolarSystemCatalog.orrerySpecs.map { SolarSystemCatalog.body(id: $0.bodyID) }
+            ssBodies.append(SolarSystemCatalog.body(id: "moon"))
+            ssBodies.append(SolarSystemCatalog.pluto)
+            for body in ssBodies {
+                let attr = NSAttributedString(string: body.name, attributes: bodyAttrs)
+                specs.append(SpriteSpec(
+                    key: "ss-\(body.id)", eraIcon: nil, landmarkID: nil,
+                    leading: .dot(5.5 * fScale, Self.srgb(body.accentTint)),
+                    text: (attr, attr.size()),
+                    fill: NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.50),
+                    stroke: NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.16), strokeWidth: 0.6,
+                    padH: 6.0 * fScale, padV: 2.0 * fScale, gap: 4.0 * fScale, minHeight: 16.0 * fScale,
+                    circleDiameter: nil, anchorToLeading: false
+                ))
+            }
+
+            // 3. Solar System Zones
+            for zone in SolarSystemPhenomenaCatalog.zones {
+                let attrs: [NSAttributedString.Key: Any] = [
+                    .font: Self.roundedFont(size: 8.5 * fScale, weight: .semibold),
+                    .foregroundColor: Self.srgb(zone.accentColor, alpha: 0.95)
+                ]
+                let attr = NSAttributedString(string: zone.name, attributes: attrs)
+                specs.append(SpriteSpec(
+                    key: "zone-\(zone.id)", eraIcon: nil, landmarkID: nil,
+                    leading: .dot(5.0 * fScale, Self.srgb(zone.accentColor)),
+                    text: (attr, attr.size()),
+                    fill: NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.52),
+                    stroke: Self.srgb(zone.accentColor, alpha: 0.35), strokeWidth: 0.5,
+                    padH: 6.0 * fScale, padV: 2.0 * fScale, gap: 3.5 * fScale, minHeight: 15.0 * fScale,
+                    circleDiameter: nil, anchorToLeading: false
+                ))
+            }
+
+            // 4. Halley's Comet
+            let halleySym = Self.monochromeSymbol(name: "sparkle", pointSize: 8.5 * fScale, weight: .bold, color: cyanCol)
+            let halleyAttr = NSAttributedString(string: "1P/Halley", attributes: [
+                .font: Self.roundedFont(size: 9.0 * fScale, weight: .semibold),
+                .foregroundColor: NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 1.0)
+            ])
+            specs.append(SpriteSpec(
+                key: "halley", eraIcon: nil, landmarkID: nil,
+                leading: halleySym.map { .symbol($0.image, $0.size, $0.color) } ?? .dot(5.0 * fScale, cyanCol),
+                text: (halleyAttr, halleyAttr.size()),
+                fill: NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.62),
+                stroke: NSColor(srgbRed: 0.24, green: 0.86, blue: 1.0, alpha: 0.52), strokeWidth: 0.7,
+                padH: 6.0 * fScale, padV: 2.5 * fScale, gap: 3.5 * fScale, minHeight: 16.0 * fScale,
+                circleDiameter: nil, anchorToLeading: false
+            ))
+
+            // 5. Hidden deep-space signal ("???")
+            let purpleCol = NSColor(srgbRed: 0.70, green: 0.42, blue: 0.96, alpha: 0.92)
+            let hiddenAttr = NSAttributedString(string: "???", attributes: [
+                .font: NSFont.monospacedSystemFont(ofSize: 9.0 * fScale, weight: .bold),
+                .foregroundColor: NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.90)
+            ])
+            specs.append(SpriteSpec(
+                key: "hidden", eraIcon: nil, landmarkID: nil,
+                leading: .dot(5.0 * fScale, purpleCol),
+                text: (hiddenAttr, hiddenAttr.size()),
+                fill: NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.66),
+                stroke: NSColor(srgbRed: 0.70, green: 0.42, blue: 0.96, alpha: 0.65), strokeWidth: 0.7,
+                padH: 6.0 * fScale, padV: 2.0 * fScale, gap: 3.0 * fScale, minHeight: 15.5 * fScale,
+                circleDiameter: nil, anchorToLeading: false
+            ))
+
+            // 6. Orrery missions
+            for m in SpaceMissionCatalog.allMissions where m.showInOrrery {
+                appendMissionSprite(m)
+            }
+        } else {
+            // 2. Landmark icon-only & icon+label pills
+            let landmarks = LandmarkCatalog.landmarks(for: key.bodyID)
+            let pillFill = NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.70)
+            let pillStroke = NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.12)
+            var eraSymbols: [WonderEra: (image: NSImage, size: CGSize, color: NSColor)] = [:]
+            var iconPillHeights: [WonderEra: CGFloat] = [:]
+
+            for era in WonderEra.allCases {
+                let sym = Self.monochromeSymbol(name: era.markerIcon, pointSize: 8.5 * fScale, weight: .medium, color: Self.srgb(era.markerRGB))
+                if let sym { eraSymbols[era] = sym }
+                let symH = sym?.size.height ?? (10 * fScale)
+                let minH = ceil(max(symH + 6.0 * fScale, 16.5 * fScale))
+                iconPillHeights[era] = minH
+                let leading: SpriteLeading = sym.map { .symbol($0.image, $0.size, $0.color) } ?? .dot(6.0 * fScale, Self.srgb(era.markerRGB))
+                specs.append(SpriteSpec(
+                    key: "era-\(era.rawValue)", eraIcon: era, landmarkID: nil,
+                    leading: leading, text: nil,
+                    fill: pillFill, stroke: pillStroke, strokeWidth: 0.5,
+                    padH: 3.8 * fScale, padV: 3.0 * fScale, gap: 0, minHeight: minH,
+                    circleDiameter: nil, anchorToLeading: false
+                ))
+            }
+
+            let landmarkAttrs: [NSAttributedString.Key: Any] = [
+                .font: NSFont.systemFont(ofSize: 9.0 * fScale, weight: .semibold),
+                .foregroundColor: NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.94)
+            ]
+            for lm in landmarks {
+                let shortName = lm.name.components(separatedBy: " (").first ?? lm.name
+                let attr = NSAttributedString(string: shortName, attributes: landmarkAttrs)
+                let leading: SpriteLeading = eraSymbols[lm.era].map { .symbol($0.image, $0.size, $0.color) } ?? .dot(6.0 * fScale, Self.srgb(lm.era.markerRGB))
+                specs.append(SpriteSpec(
+                    key: "lm-\(lm.id)", eraIcon: nil, landmarkID: lm.id,
+                    leading: leading, text: (attr, attr.size()),
+                    fill: pillFill, stroke: pillStroke, strokeWidth: 0.5,
+                    padH: 5.0 * fScale, padV: 2.2 * fScale, gap: 3.2 * fScale,
+                    minHeight: iconPillHeights[lm.era] ?? (16.5 * fScale),
+                    circleDiameter: nil, anchorToLeading: true
+                ))
+            }
+
+            // 3. SpaceX Hidden Launch / Landing Pads
+            let sxCol = NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.94)
+            let sxArrow = Self.monochromeSymbol(name: "arrow.up.forward", pointSize: 8.0 * fScale, weight: .bold, color: sxCol)
+            let sxAttrs: [NSAttributedString.Key: Any] = [
+                .font: NSFont.monospacedSystemFont(ofSize: 8.5 * fScale, weight: .bold),
+                .foregroundColor: sxCol
+            ]
+            for pad in SpaceXCatalog.hiddenPads where pad.bodyID == key.bodyID {
+                let attr = NSAttributedString(string: pad.name, attributes: sxAttrs)
+                let leading: SpriteLeading = sxArrow.map { .symbol($0.image, $0.size, $0.color) } ?? .dot(4.5 * fScale, sxCol)
+                specs.append(SpriteSpec(
+                    key: "sx-\(pad.missionID)-\(pad.name)", eraIcon: nil, landmarkID: nil,
+                    leading: leading, text: (attr, attr.size()),
+                    fill: NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.76),
+                    stroke: NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.45), strokeWidth: 0.6,
+                    padH: 5.5 * fScale, padV: 2.2 * fScale, gap: 3.0 * fScale, minHeight: 16.0 * fScale,
+                    circleDiameter: nil, anchorToLeading: false
+                ))
+            }
+
+            // 4. Orbiting Moons & Parent Body labels
+            let moonAttrs: [NSAttributedString.Key: Any] = [
+                .font: NSFont.systemFont(ofSize: 10.0 * fScale, weight: .semibold),
+                .foregroundColor: NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.92)
+            ]
+            var moonTargets = SolarSystemCatalog.moons(of: key.bodyID)
+            if let parent = activeParentBody { moonTargets.append(parent) }
+            for mBody in moonTargets {
+                let attr = NSAttributedString(string: mBody.name, attributes: moonAttrs)
+                specs.append(SpriteSpec(
+                    key: "moon-\(mBody.id)", eraIcon: nil, landmarkID: nil,
+                    leading: .dot(6.0 * fScale, Self.srgb(mBody.accentTint)),
+                    text: (attr, attr.size()),
+                    fill: NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.64),
+                    stroke: NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.18), strokeWidth: 0.5,
+                    padH: 6.0 * fScale, padV: 2.5 * fScale, gap: 4.0 * fScale, minHeight: 17.0 * fScale,
+                    circleDiameter: nil, anchorToLeading: false
+                ))
+            }
+
+            // 5. Primary NASA Missions for active body
+            for m in SpaceMissionCatalog.allMissions where m.bodyID == key.bodyID {
+                if case .escaping = m.orbitSpec { continue }
+                appendMissionSprite(m)
+            }
+
+            // 6. Measurement Waypoints (numbered cyan circles)
+            if key.measureWaypointCount > 0 {
+                let mpAttrs: [NSAttributedString.Key: Any] = [
+                    .font: NSFont.monospacedSystemFont(ofSize: 9.5 * fScale, weight: .bold),
+                    .foregroundColor: NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 1.0)
+                ]
+                for idx in 0..<key.measureWaypointCount {
+                    let attr = NSAttributedString(string: "\(idx + 1)", attributes: mpAttrs)
+                    specs.append(SpriteSpec(
+                        key: "mp-\(idx)", eraIcon: nil, landmarkID: nil,
+                        leading: .none, text: (attr, attr.size()),
+                        fill: cyanCol,
+                        stroke: NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 1.0), strokeWidth: 1.0,
+                        padH: 0, padV: 0, gap: 0, minHeight: 0,
+                        circleDiameter: 18.0 * upScale, anchorToLeading: false
+                    ))
+                }
+            }
+        }
+
+        let widthHint = (key.atlasScaleInt >= 3 || specs.count > 24) ? 4096 : 2048
+        let packed = packAndRasterizeSprites(specs, scale: scale, widthHint: widthHint)
+        return SurfacePinAtlas(
+            key: key,
+            texture: packed.texture,
+            iconOnly: packed.iconOnly,
+            labeled: packed.labeled,
+            sprites: packed.sprites
+        )
+    }
+
+    private func ensureTransferProbeSprite(day: Int) -> (texture: MTLTexture, entry: PinSpriteEntry)? {
+        let fontPercent = Int((max(0.8, min(1.4, uiFontScale)) * 100.0).rounded())
+        let atlasScale = max(2, min(4, Int((currentBackingScale * 2.0).rounded())))
+        if let c = transferProbeCache, c.day == day, c.fontScalePercent == fontPercent, c.atlasScaleInt == atlasScale {
+            return (c.texture, c.entry)
+        }
+        let fScale = CGFloat(fontPercent) / 100.0
+        let mintCol = NSColor(srgbRed: 0.25, green: 0.90, blue: 0.72, alpha: 1.0)
+        let sym = Self.monochromeSymbol(name: "paperplane.fill", pointSize: 8.0 * fScale, weight: .bold, color: mintCol)
+        let attr = NSAttributedString(string: "Day \(day)", attributes: [
+            .font: NSFont.monospacedSystemFont(ofSize: 8.5 * fScale, weight: .bold),
+            .foregroundColor: NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 1.0)
+        ])
+        let spec = SpriteSpec(
+            key: "probe", eraIcon: nil, landmarkID: nil,
+            leading: sym.map { .symbol($0.image, $0.size, $0.color) } ?? .dot(5.0 * fScale, mintCol),
+            text: (attr, attr.size()),
+            fill: NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.76),
+            stroke: NSColor(srgbRed: 0.25, green: 0.90, blue: 0.72, alpha: 0.72), strokeWidth: 0.7,
+            padH: 6.0 * fScale, padV: 2.0 * fScale, gap: 3.5 * fScale, minHeight: 16.0 * fScale,
+            circleDiameter: nil, anchorToLeading: false
+        )
+        let packed = packAndRasterizeSprites([spec], scale: CGFloat(atlasScale), widthHint: 512)
+        guard let entry = packed.sprites["probe"] else { return nil }
+        transferProbeCache = (day, fontPercent, atlasScale, packed.texture, entry)
+        return (packed.texture, entry)
     }
 
     private func uploadToRingBuffer<T>(_ items: [T], pool: inout [MTLBuffer?], minBytes: Int) -> MTLBuffer? {
@@ -2478,69 +2838,333 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
         return buf
     }
 
-    private func drawSurfacePins(enc: MTLRenderCommandEncoder, uniforms: GlobeUniforms) {
-        let microAlpha = microstateVisibilityAlpha()
-        let showLandmarks = overlays.wonders || showWondersForQuiz
-        guard microAlpha > 0.004 || showLandmarks else { return }
+    private func encodeBillboardInstances(
+        enc: MTLRenderCommandEncoder,
+        uniforms: GlobeUniforms,
+        instances: [SurfacePinInstance],
+        texture: MTLTexture,
+        pool: inout [MTLBuffer?],
+        minSlots: Int
+    ) {
+        guard !instances.isEmpty,
+              let buf = uploadToRingBuffer(instances, pool: &pool, minBytes: minSlots * MemoryLayout<SurfacePinInstance>.stride) else {
+            return
+        }
+        var uCopy = uniforms
+        var pinVP = SIMD4<Float>(currentDrawableSize.x, currentDrawableSize.y, currentBackingScale, Float(Self.pinSpritePadPt))
+        enc.setDepthStencilState(depthAlwaysState)
+        enc.setRenderPipelineState(surfacePinPipeline)
+        enc.setVertexBuffer(buf, offset: 0, index: 0)
+        enc.setVertexBytes(&uCopy, length: MemoryLayout<GlobeUniforms>.stride, index: 1)
+        enc.setVertexBytes(&pinVP, length: MemoryLayout<SIMD4<Float>>.stride, index: 2)
+        enc.setFragmentTexture(texture, index: 0)
+        enc.setFragmentBytes(&pinVP, length: MemoryLayout<SIMD4<Float>>.stride, index: 2)
+        enc.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: instances.count)
+    }
 
-        let landmarks = showLandmarks ? LandmarkCatalog.landmarks(for: activeBody.id) : []
-        let atlas: SurfacePinAtlas? = landmarks.isEmpty ? nil : ensurePinAtlas()
-        let labelBlend = landmarks.isEmpty ? 0.0 : landmarkLabelBlend()
-        let cacheKey = PinInstanceCacheKey(
-            bodyID: activeBody.id,
-            showLandmarks: showLandmarks,
-            labelBlendQ: Int((labelBlend * 255.0).rounded()),
-            microAlphaQ: Int((microAlpha * 255.0).rounded()),
-            hoveredLandmarkID: hoveredLandmarkID,
-            selectedLandmarkID: selectedLandmarkID,
-            hoveredMicrostateID: hoveredMicrostateID,
-            atlasKey: atlas?.key
-        )
+    private func recordHitBox(
+        target: InteractiveBillboardTarget,
+        screenPoint: CGPoint,
+        entry: PinSpriteEntry,
+        anchorOverride: CGPoint? = nil,
+        isSky: Bool = false
+    ) {
+        let anchor = anchorOverride ?? entry.anchorOffsetPt
+        let cx = screenPoint.x + anchor.x
+        let cy = screenPoint.y - anchor.y
+        lastInteractiveHitBoxes.append(InteractiveHitBox(
+            target: target,
+            centerPt: CGPoint(x: cx, y: cy),
+            halfSizePt: CGSize(
+                width: max(12.0, entry.pillSizePt.width * 0.5 + 3.0),
+                height: max(11.0, entry.pillSizePt.height * 0.5 + 3.0)
+            ),
+            isSky: isSky
+        ))
+    }
 
-        let buf: MTLBuffer
-        let count: Int
-        let atlasTexture: MTLTexture
-        if cacheKey == lastPinCacheKey, let cachedBuf = lastPinBuffer, lastPinCount > 0, let cachedTex = lastPinAtlasTex {
-            buf = cachedBuf
-            count = lastPinCount
-            atlasTexture = cachedTex
-        } else {
-            var instances: [SurfacePinInstance] = []
-            instances.reserveCapacity(120)
+    private func drawSkyConstellationBillboards(
+        enc: MTLRenderCommandEncoder,
+        uniforms: GlobeUniforms,
+        atlas: SurfacePinAtlas,
+        flatFade: Float
+    ) {
+        let alpha: Float = isSolarSystemView ? 1.0 : max(0.0, min(1.0, (0.3 - flatFade) / 0.18))
+        guard alpha > 0.004 else { return }
 
-            // 1. Microstate analytical AA dots (hovered drawn on top)
-            if microAlpha > 0.004 {
-                var hoveredMS: Country?
-                for ms in repository.microstates {
-                    if ms.id == hoveredMicrostateID {
-                        hoveredMS = ms
+        var instances: [SurfacePinInstance] = []
+        instances.reserveCapacity(16)
+        let goldTint = SIMD3<Float>(1.0, 0.86, 0.46)
+        let viewSize = currentViewSize
+
+        for entry in majorConstellationCache
+        where Self.majorConstellationIDs.contains(entry.constellation.id) || entry.constellation.id == selectedConstellationID {
+            guard let sprite = atlas.sprites["con-\(entry.constellation.id)"] else { continue }
+            let isSelected = entry.constellation.id == selectedConstellationID
+            let isHovered = entry.constellation.id == hoveredConstellationID
+            let highlight: Float = isSelected ? 1.0 : (isHovered ? 0.85 : 0.0)
+            instances.append(SurfacePinInstance(
+                posOrLatLon: SIMD4(entry.pos.x, entry.pos.y, entry.pos.z, 0),
+                modeAlphaScale: SIMD4(1.0, alpha, 1.0, 0.0),
+                uvRect: sprite.uvRect,
+                sizeAnchor: SIMD4(Float(sprite.quadSizePt.width), Float(sprite.quadSizePt.height), 0, 0),
+                tintHighlight: SIMD4(goldTint.x, goldTint.y, goldTint.z, highlight)
+            ))
+            if viewSize.width > 1 && viewSize.height > 1,
+               let sp = projectToScreen(entry.pos, viewSize: viewSize) {
+                recordHitBox(target: .constellation(entry.constellation), screenPoint: sp, entry: sprite, isSky: true)
+            }
+        }
+        encodeBillboardInstances(enc: enc, uniforms: uniforms, instances: instances, texture: atlas.texture, pool: &skyPinInstanceBuffers, minSlots: 24)
+    }
+
+    private func drawForegroundBillboards(
+        enc: MTLRenderCommandEncoder,
+        uniforms: GlobeUniforms,
+        atlas: SurfacePinAtlas,
+        timeSec: Double,
+        flatFade: Float,
+        solarDir: SIMD3<Float>,
+        orrerySnapshot: OrreryFrameSnapshot?
+    ) {
+        var instances: [SurfacePinInstance] = []
+        instances.reserveCapacity(140)
+        let viewSize = currentViewSize
+        let hasValidView = viewSize.width > 1 && viewSize.height > 1
+
+        func appendWorldSprite(
+            _ pos: SIMD3<Float>,
+            entry: PinSpriteEntry,
+            anchorY: Float = 0,
+            alpha: Float = 1.0,
+            scaleMul: Float = 1.0,
+            tint: SIMD3<Float> = SIMD3(1, 1, 1),
+            highlight: Float = 0.0,
+            hasRing: Bool = true,
+            hitTarget: InteractiveBillboardTarget? = nil
+        ) {
+            instances.append(SurfacePinInstance(
+                posOrLatLon: SIMD4(pos.x, pos.y, pos.z, 0),
+                modeAlphaScale: SIMD4(1.0, alpha, scaleMul, hasRing ? 1.0 : 0.0),
+                uvRect: entry.uvRect,
+                sizeAnchor: SIMD4(Float(entry.quadSizePt.width), Float(entry.quadSizePt.height), Float(entry.anchorOffsetPt.x), anchorY),
+                tintHighlight: SIMD4(tint.x, tint.y, tint.z, highlight)
+            ))
+            if let hitTarget, hasValidView, let sp = projectToScreen(pos, viewSize: viewSize) {
+                recordHitBox(target: hitTarget, screenPoint: sp, entry: entry, anchorOverride: CGPoint(x: entry.anchorOffsetPt.x, y: CGFloat(anchorY)))
+            }
+        }
+
+        if isSolarSystemView {
+            let snap = orrerySnapshot ?? computeOrreryFrameSnapshot()
+            let sunPos = snap.bodyPositions.first ?? .zero
+            let sunRadius = snap.bodyRadii.first ?? 1.4
+            let rockyStaggerOffsets = Self.rockyStaggerOffsets
+
+            // 1. Solar System Zones (back-to-front, hovered/selected on top)
+            if !isSizeLineupActive && overlays.solarZones {
+                var hotZones: [SolarSystemZone] = []
+                for zone in SolarSystemPhenomenaCatalog.zones {
+                    if zone.id == hoveredSolarZoneID || zone.id == selectedSolarZoneID {
+                        hotZones.append(zone)
                         continue
                     }
-                    instances.append(SurfacePinInstance(
-                        latLonAlphaScale: SIMD4(Float(ms.centroidLat), Float(ms.centroidLon), microAlpha, 1.0),
-                        uvRect: SIMD4(0, 0, 0, 2.75),
-                        sizeAnchor: SIMD4(14.0, 14.0, 0, 0),
-                        tintHighlight: SIMD4(0.35, 0.86, 1.0, 0.0)
-                    ))
+                    guard let entry = atlas.sprites["zone-\(zone.id)"] else { continue }
+                    let r = (zone.innerRadius + zone.outerRadius) * 0.5
+                    let zp = SIMD3<Float>(cos(zone.labelAngleRad) * r, 0.25, sin(zone.labelAngleRad) * r)
+                    appendWorldSprite(zp, entry: entry, tint: zone.accentColor, highlight: 0.0, hitTarget: .solarZone(zone))
                 }
-                if let ms = hoveredMS {
-                    instances.append(SurfacePinInstance(
-                        latLonAlphaScale: SIMD4(Float(ms.centroidLat), Float(ms.centroidLon), microAlpha, 1.18),
-                        uvRect: SIMD4(0, 0, 0, 2.75),
-                        sizeAnchor: SIMD4(16.0, 16.0, 0, 0),
-                        tintHighlight: SIMD4(0.35, 0.86, 1.0, 1.0)
-                    ))
+                for zone in hotZones {
+                    guard let entry = atlas.sprites["zone-\(zone.id)"] else { continue }
+                    let r = (zone.innerRadius + zone.outerRadius) * 0.5
+                    let zp = SIMD3<Float>(cos(zone.labelAngleRad) * r, 0.25, sin(zone.labelAngleRad) * r)
+                    appendWorldSprite(zp, entry: entry, scaleMul: 1.04, tint: zone.accentColor, highlight: 0.95, hitTarget: .solarZone(zone))
                 }
             }
 
-            // 2. Landmark icon / icon+label sprites from premultiplied mipmapped atlas
-            atlasTexture = atlas?.texture ?? transparentFallbackTex
-            if let atlas {
+            // 2. Hidden Deep-Space Signals ("???")
+            if !isSizeLineupActive && !isSolarEventActive, let entry = atlas.sprites["hidden"] {
+                let purpleTint = SIMD3<Float>(0.76, 0.48, 1.0)
+                if !plutoUnlocked && (overlays.solarZones || distance > 29.0), let pPos = snap.plutoPos {
+                    let hot = hoveredHiddenSignalID == "pluto"
+                    appendWorldSprite(pPos, entry: entry, scaleMul: hot ? 1.06 : 1.0, tint: purpleTint, highlight: hot ? 1.0 : 0.0, hitTarget: .hiddenSignal(id: "pluto"))
+                }
+                if !halleyUnlocked && distance > 29.0, let hPos = snap.halleyPos {
+                    let hot = hoveredHiddenSignalID == "halley"
+                    appendWorldSprite(hPos, entry: entry, scaleMul: hot ? 1.06 : 1.0, tint: purpleTint, highlight: hot ? 1.0 : 0.0, hitTarget: .hiddenSignal(id: "halley"))
+                }
+            }
+
+            // 3. Solar System Bodies (Sun + 8 Planets + Eclipse Moon + Unlocked Pluto; selected/hovered on top)
+            struct PendingBodyLabel {
+                let body: PlanetaryBody
+                let pos: SIMD3<Float>
+                let anchorY: Float
+                let entry: PinSpriteEntry
+                let isHot: Bool
+            }
+            var bodyLabels: [PendingBodyLabel] = []
+            bodyLabels.reserveCapacity(12)
+
+            for (idx, spec) in SolarSystemCatalog.orrerySpecs.enumerated() {
+                let pos = snap.bodyPositions[idx]
+                let radius = snap.bodyRadii[idx]
+                let body = SolarSystemCatalog.body(id: spec.bodyID)
+                guard let entry = atlas.sprites["ss-\(body.id)"] else { continue }
+
+                // In Size Lineup mode, pin the Sun's label onto its visible right limb since its giant center sits off-left
+                let anchorPos: SIMD3<Float> = (isSizeLineupActive && body.isStar)
+                    ? pos + SIMD3<Float>(radius * 0.96, 0, 0)
+                    : pos
+                if !isSizeLineupActive && spec.orbitRadius > 0
+                    && SphereMath.isOccludedByUnitSphere(point: pos - sunPos, from: lastEye - sunPos, sphereRadius: sunRadius) {
+                    continue
+                }
+                let radiusPx = hasValidView ? projectedRadiusPt(center: anchorPos, radius: radius, viewSize: viewSize) : 12.0
+                let offsetY: CGFloat
+                if isSizeLineupActive {
+                    if body.isStar {
+                        offsetY = 0
+                    } else if sizeLineupFocus != .rockyWorlds, let stagger = rockyStaggerOffsets[body.id] {
+                        offsetY = stagger
+                    } else {
+                        offsetY = min(130, max(18, radiusPx + 14))
+                    }
+                } else {
+                    offsetY = body.isStar ? 38 : min(210, max(18, radiusPx + 14))
+                }
+                let isHot = (body.id == selectedSolarBodyID || body.id == hoveredSolarBodyID)
+                bodyLabels.append(PendingBodyLabel(body: body, pos: anchorPos, anchorY: Float(-offsetY), entry: entry, isHot: isHot))
+            }
+
+            if let mPos = snap.moonPos, let entry = atlas.sprites["ss-moon"] {
+                let moon = SolarSystemCatalog.body(id: "moon")
+                let radiusPx = hasValidView ? projectedRadiusPt(center: mPos, radius: snap.moonRadius, viewSize: viewSize) : 10.0
+                let offsetY = -max(18, radiusPx + 12)
+                let isHot = (moon.id == selectedSolarBodyID || moon.id == hoveredSolarBodyID)
+                bodyLabels.append(PendingBodyLabel(body: moon, pos: mPos, anchorY: Float(-offsetY), entry: entry, isHot: isHot))
+            }
+
+            if plutoUnlocked, let pPos = snap.plutoPos, let entry = atlas.sprites["ss-pluto"] {
+                let offsetY: CGFloat = isSizeLineupActive ? -20 : 20
+                let isHot = ("pluto" == selectedSolarBodyID || "pluto" == hoveredSolarBodyID)
+                bodyLabels.append(PendingBodyLabel(body: SolarSystemCatalog.pluto, pos: pPos, anchorY: Float(-offsetY), entry: entry, isHot: isHot))
+            }
+
+            let cyanTint = SIMD3<Float>(0.24, 0.86, 1.0)
+            for item in bodyLabels where !item.isHot {
+                appendWorldSprite(item.pos, entry: item.entry, anchorY: item.anchorY, tint: cyanTint, highlight: 0.0, hitTarget: .solarBody(item.body))
+            }
+            for item in bodyLabels where item.isHot {
+                appendWorldSprite(item.pos, entry: item.entry, anchorY: item.anchorY, tint: cyanTint, highlight: 0.95, hitTarget: .solarBody(item.body))
+            }
+
+            // 4. Halley's Comet
+            if !isSizeLineupActive && halleyUnlocked, let hPos = snap.halleyPos, let entry = atlas.sprites["halley"] {
+                let hot = isHalleySelected || hoveredHalley
+                appendWorldSprite(hPos, entry: entry, scaleMul: hot ? 1.05 : 1.0, tint: cyanTint, highlight: hot ? 0.95 : 0.0, hitTarget: .halleyComet)
+            }
+
+            // 5. Orrery Missions
+            if !isSizeLineupActive && overlays.missions {
+                let earthIdx = Self.earthOrreryIndex
+                var hotMissions: [(SpaceMission, SIMD3<Float>, PinSpriteEntry)] = []
+                for mission in SpaceMissionCatalog.visibleMissions(plutoUnlocked: plutoUnlocked, halleyUnlocked: halleyUnlocked) where mission.showInOrrery {
+                    guard let entry = atlas.sprites["mis-\(mission.id)"] else { continue }
+                    let mp: SIMD3<Float>
+                    if case .escaping = mission.orbitSpec {
+                        mp = SphereMath.missionWorldPosition(mission.orbitSpec, timeSec: solarSystemTime, solarDir: SIMD3(0, 0, 1))
+                    } else if mission.bodyID == "sun" {
+                        mp = SphereMath.missionWorldPosition(.orbiting(radius: 1.92, inclinationDeg: 14, speed: 0.55, initialPhaseRad: 1.1, eccentricity: 0.2), timeSec: solarSystemTime, solarDir: SIMD3(0, 0, 1))
+                    } else if mission.bodyID == "earth", let eIdx = earthIdx {
+                        let ePos = snap.bodyPositions[eIdx]
+                        mp = ePos + simd_normalize(ePos) * 0.72
+                    } else if mission.bodyID == "pluto", let pPos = snap.plutoPos {
+                        mp = pPos + SIMD3(0.45, 0.28, 0.0)
+                    } else if mission.bodyID == "halley", let hPos = snap.halleyPos {
+                        mp = hPos + SIMD3(0.35, 0.30, 0.0)
+                    } else {
+                        continue
+                    }
+                    if mission.id == selectedMissionID || mission.id == hoveredMissionID {
+                        hotMissions.append((mission, mp, entry))
+                    } else {
+                        appendWorldSprite(mp, entry: entry, tint: cyanTint, highlight: 0.0, hitTarget: .mission(mission))
+                    }
+                }
+                for (mission, mp, entry) in hotMissions {
+                    let isSel = mission.id == selectedMissionID
+                    let tint = isSel ? SIMD3<Float>(1.0, 0.84, 0.18) : cyanTint
+                    appendWorldSprite(mp, entry: entry, scaleMul: 1.05, tint: tint, highlight: 0.95, hitTarget: .mission(mission))
+                }
+            }
+
+            encodeBillboardInstances(enc: enc, uniforms: uniforms, instances: instances, texture: atlas.texture, pool: &pinInstanceBuffers, minSlots: 64)
+
+            // 6. Dynamic Mars Transfer Probe ("Day N") using dedicated single-sprite texture
+            if !isSizeLineupActive && overlays.marsLaunchWindow,
+               let launchAngle = marsLaunchEarthAngle, let startT = marsLaunchStartTime {
+                let rawFrac = marsTransferLockedProgress ?? min(1.0, max(0.0, (solarSystemTime - startT) / Self.marsTransferDurationSec))
+                let day = Int((rawFrac * Double(MarsTransferState.cruiseDays)).rounded())
+                if let probe = ensureTransferProbeSprite(day: day),
+                   let rE = SolarSystemCatalog.orrerySpecByID["earth"]?.orbitRadius,
+                   let rM = SolarSystemCatalog.orrerySpecByID["mars"]?.orbitRadius {
+                    let pp = SphereMath.hohmannTransferPosition(launchEarthAngle: launchAngle, r1: rE, r2: rM, fraction: Float(rawFrac))
+                    let probeInst = SurfacePinInstance(
+                        posOrLatLon: SIMD4(pp.x, pp.y, pp.z, 0),
+                        modeAlphaScale: SIMD4(1.0, 1.0, 1.0, 1.0),
+                        uvRect: probe.entry.uvRect,
+                        sizeAnchor: SIMD4(Float(probe.entry.quadSizePt.width), Float(probe.entry.quadSizePt.height), 0, 0),
+                        tintHighlight: SIMD4(0.25, 0.90, 0.72, 0.0)
+                    )
+                    encodeBillboardInstances(enc: enc, uniforms: uniforms, instances: [probeInst], texture: probe.texture, pool: &probePinInstanceBuffers, minSlots: 4)
+                }
+            }
+            return
+        }
+
+        // MARK: Single-Body View Billboards
+
+        // 1. Microstate analytical AA dots (hovered drawn on top)
+        let microAlpha = microstateVisibilityAlpha()
+        if microAlpha > 0.004 {
+            var hoveredMS: Country?
+            for ms in repository.microstates {
+                if ms.id == hoveredMicrostateID {
+                    hoveredMS = ms
+                    continue
+                }
+                instances.append(SurfacePinInstance(
+                    posOrLatLon: SIMD4(Float(ms.centroidLat), Float(ms.centroidLon), 0.0015, 0.02),
+                    modeAlphaScale: SIMD4(0.0, microAlpha, 1.0, 0.0),
+                    uvRect: SIMD4(0, 0, 0, 2.75),
+                    sizeAnchor: SIMD4(14.0, 14.0, 0, 0),
+                    tintHighlight: SIMD4(0.35, 0.86, 1.0, 0.0)
+                ))
+            }
+            if let ms = hoveredMS {
+                instances.append(SurfacePinInstance(
+                    posOrLatLon: SIMD4(Float(ms.centroidLat), Float(ms.centroidLon), 0.0015, 0.02),
+                    modeAlphaScale: SIMD4(0.0, microAlpha, 1.18, 0.0),
+                    uvRect: SIMD4(0, 0, 0, 2.75),
+                    sizeAnchor: SIMD4(16.0, 16.0, 0, 0),
+                    tintHighlight: SIMD4(0.35, 0.86, 1.0, 1.0)
+                ))
+            }
+        }
+
+        // 2. Landmark icon / icon+label sprites (selected & hovered drawn on top)
+        let showLandmarks = overlays.wonders || showWondersForQuiz
+        if showLandmarks {
+            let landmarks = LandmarkCatalog.landmarks(for: activeBody.id)
+            if !landmarks.isEmpty {
+                let labelBlend = landmarkLabelBlend()
                 func appendLandmark(_ lm: PlanetaryLandmark, highlight: Float, scaleMul: Float) {
                     let rgb = lm.era.markerRGB
                     if labelBlend < 0.996, let entry = atlas.iconOnly[lm.era] {
                         instances.append(SurfacePinInstance(
-                            latLonAlphaScale: SIMD4(Float(lm.lat), Float(lm.lon), 1.0 - labelBlend, scaleMul),
+                            posOrLatLon: SIMD4(Float(lm.lat), Float(lm.lon), 0.0015, 0.02),
+                            modeAlphaScale: SIMD4(0.0, 1.0 - labelBlend, scaleMul, 1.0),
                             uvRect: entry.uvRect,
                             sizeAnchor: SIMD4(Float(entry.quadSizePt.width), Float(entry.quadSizePt.height), Float(entry.anchorOffsetPt.x), Float(entry.anchorOffsetPt.y)),
                             tintHighlight: SIMD4(rgb.x, rgb.y, rgb.z, highlight)
@@ -2548,7 +3172,8 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
                     }
                     if labelBlend > 0.004, let entry = atlas.labeled[lm.id] {
                         instances.append(SurfacePinInstance(
-                            latLonAlphaScale: SIMD4(Float(lm.lat), Float(lm.lon), labelBlend, scaleMul),
+                            posOrLatLon: SIMD4(Float(lm.lat), Float(lm.lon), 0.0015, 0.02),
+                            modeAlphaScale: SIMD4(0.0, labelBlend, scaleMul, 1.0),
                             uvRect: entry.uvRect,
                             sizeAnchor: SIMD4(Float(entry.quadSizePt.width), Float(entry.quadSizePt.height), Float(entry.anchorOffsetPt.x), Float(entry.anchorOffsetPt.y)),
                             tintHighlight: SIMD4(rgb.x, rgb.y, rgb.z, highlight)
@@ -2566,268 +3191,126 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
                 if let lm = selectedLM { appendLandmark(lm, highlight: 0.85, scaleMul: 1.08) }
                 if let lm = hoveredLM { appendLandmark(lm, highlight: 1.0, scaleMul: 1.12) }
             }
-
-            guard let uploaded = uploadToRingBuffer(instances, pool: &pinInstanceBuffers, minBytes: 256 * MemoryLayout<SurfacePinInstance>.stride) else { return }
-            buf = uploaded
-            count = instances.count
-            lastPinCacheKey = cacheKey
-            lastPinBuffer = uploaded
-            lastPinCount = count
-            lastPinAtlasTex = atlasTexture
         }
 
-        var uCopy = uniforms
-        var pinVP = SIMD4<Float>(currentDrawableSize.x, currentDrawableSize.y, currentBackingScale, Float(Self.pinSpritePadPt))
-        enc.setDepthStencilState(depthAlwaysState)
-        enc.setRenderPipelineState(surfacePinPipeline)
-        enc.setVertexBuffer(buf, offset: 0, index: 0)
-        enc.setVertexBytes(&uCopy, length: MemoryLayout<GlobeUniforms>.stride, index: 1)
-        enc.setVertexBytes(&pinVP, length: MemoryLayout<SIMD4<Float>>.stride, index: 2)
-        enc.setFragmentTexture(atlasTexture, index: 0)
-        enc.setFragmentBytes(&pinVP, length: MemoryLayout<SIMD4<Float>>.stride, index: 2)
-        enc.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: count)
-    }
-
-    // MARK: - Projected Floating Beacons
-
-    private static func markersDifferSignificantly(_ a: [ProjectedMarker], _ b: [ProjectedMarker]) -> Bool {
-        guard a.count == b.count else { return true }
-        for (x, y) in zip(a, b) {
-            if x.id != y.id || x.label != y.label || x.kind != y.kind { return true }
-            if abs(x.screenPoint.x - y.screenPoint.x) > 0.35 || abs(x.screenPoint.y - y.screenPoint.y) > 0.35 { return true }
-            if abs(x.labelOffsetY - y.labelOffsetY) > 0.5 { return true }
-            if abs(x.opacity - y.opacity) > 0.015 { return true }
-        }
-        return false
-    }
-
-    private func computeProjectedMarkers(
-        viewSize: CGSize,
-        timeSec: Double,
-        flatFade: Float,
-        solarDir: SIMD3<Float>,
-        orrerySnapshot: OrreryFrameSnapshot?
-    ) -> [ProjectedMarker] {
-        var list: [ProjectedMarker] = []
-
-        if isSolarSystemView {
-            let snap = orrerySnapshot ?? computeOrreryFrameSnapshot()
-            let sunPos = snap.bodyPositions.first ?? .zero
-            let sunRadius = snap.bodyRadii.first ?? 1.4
-            let rockyStaggerOffsets = Self.rockyStaggerOffsets
-
-            for (idx, spec) in SolarSystemCatalog.orrerySpecs.enumerated() {
-                let pos = snap.bodyPositions[idx]
-                let radius = snap.bodyRadii[idx]
-                let body = SolarSystemCatalog.body(id: spec.bodyID)
-
-                // In Size Lineup mode, pin the Sun's label onto its visible right limb since its giant center sits off-left
-                let anchorPos: SIMD3<Float> = (isSizeLineupActive && body.isStar)
-                    ? pos + SIMD3<Float>(radius * 0.96, 0, 0)
-                    : pos
-                if !isSizeLineupActive && spec.orbitRadius > 0
-                    && SphereMath.isOccludedByUnitSphere(point: pos - sunPos, from: lastEye - sunPos, sphereRadius: sunRadius) {
-                    continue
-                }
-                if let sp = projectToScreen(anchorPos, viewSize: viewSize) {
-                    let topPt = projectToScreen(anchorPos + SIMD3<Float>(0, radius, 0), viewSize: viewSize)
-                    let radiusPx = topPt.map { CGFloat(abs($0.y - sp.y)) } ?? 12.0
-                    let offsetY: CGFloat
-                    if isSizeLineupActive {
-                        if body.isStar {
-                            offsetY = 0
-                        } else if sizeLineupFocus != .rockyWorlds, let stagger = rockyStaggerOffsets[body.id] {
-                            offsetY = stagger
-                        } else {
-                            offsetY = min(130, max(18, radiusPx + 14))
-                        }
-                    } else {
-                        offsetY = body.isStar ? 38 : min(210, max(18, radiusPx + 14))
-                    }
-                    list.append(ProjectedMarker(id: "ss-\(body.id)", label: body.name, screenPoint: sp, kind: .solarBody(body), labelOffsetY: offsetY))
-                }
-            }
-
-            if let mPos = snap.moonPos, let sp = projectToScreen(mPos, viewSize: viewSize) {
-                let moon = SolarSystemCatalog.body(id: "moon")
-                let topPt = projectToScreen(mPos + SIMD3<Float>(0, snap.moonRadius, 0), viewSize: viewSize)
-                let radiusPx = topPt.map { CGFloat(abs($0.y - sp.y)) } ?? 10.0
-                list.append(ProjectedMarker(
-                    id: "ss-moon",
-                    label: moon.name,
-                    screenPoint: sp,
-                    kind: .solarBody(moon),
-                    labelOffsetY: -max(18, radiusPx + 12)
-                ))
-            }
-
-            if plutoUnlocked, let pPos = snap.plutoPos {
-                if let sp = projectToScreen(pPos, viewSize: viewSize) {
-                    list.append(ProjectedMarker(
-                        id: "ss-pluto",
-                        label: "Pluto",
-                        screenPoint: sp,
-                        kind: .solarBody(SolarSystemCatalog.pluto),
-                        labelOffsetY: isSizeLineupActive ? -20 : 20
-                    ))
-                }
-            } else if !isSizeLineupActive && !isSolarEventActive && (overlays.solarZones || distance > 29.0), let pPos = snap.plutoPos {
-                if let sp = projectToScreen(pPos, viewSize: viewSize) {
-                    list.append(ProjectedMarker(id: "hidden-pluto", label: "???", screenPoint: sp, kind: .hiddenSignal(id: "pluto")))
-                }
-            }
-            if !isSizeLineupActive {
-                if halleyUnlocked, let hPos = snap.halleyPos {
-                    if let sp = projectToScreen(hPos, viewSize: viewSize) {
-                        list.append(ProjectedMarker(id: "ss-halley", label: "1P/Halley", screenPoint: sp, kind: .halleyComet))
-                    }
-                } else if !isSolarEventActive && distance > 29.0, let hPos = snap.halleyPos {
-                    if let sp = projectToScreen(hPos, viewSize: viewSize) {
-                        list.append(ProjectedMarker(id: "hidden-halley", label: "???", screenPoint: sp, kind: .hiddenSignal(id: "halley")))
-                    }
-                }
-                if overlays.solarZones {
-                    for zone in SolarSystemPhenomenaCatalog.zones {
-                        let r = (zone.innerRadius + zone.outerRadius) * 0.5
-                        let zp = SIMD3<Float>(cos(zone.labelAngleRad) * r, 0.25, sin(zone.labelAngleRad) * r)
-                        if let sp = projectToScreen(zp, viewSize: viewSize) {
-                            list.append(ProjectedMarker(id: "zone-\(zone.id)", label: zone.name, screenPoint: sp, kind: .solarZone(zone)))
-                        }
-                    }
-                }
-                if overlays.missions {
-                    let earthIdx = Self.earthOrreryIndex
-                    for mission in SpaceMissionCatalog.visibleMissions(plutoUnlocked: plutoUnlocked, halleyUnlocked: halleyUnlocked) where mission.showInOrrery {
-                        let mp: SIMD3<Float>
-                        if case .escaping = mission.orbitSpec {
-                            mp = SphereMath.missionWorldPosition(mission.orbitSpec, timeSec: solarSystemTime, solarDir: SIMD3(0, 0, 1))
-                        } else if mission.bodyID == "sun" {
-                            mp = SphereMath.missionWorldPosition(.orbiting(radius: 1.92, inclinationDeg: 14, speed: 0.55, initialPhaseRad: 1.1, eccentricity: 0.2), timeSec: solarSystemTime, solarDir: SIMD3(0, 0, 1))
-                        } else if mission.bodyID == "earth", let eIdx = earthIdx {
-                            let ePos = snap.bodyPositions[eIdx]
-                            mp = ePos + simd_normalize(ePos) * 0.72
-                        } else if mission.bodyID == "pluto", let pPos = snap.plutoPos {
-                            mp = pPos + SIMD3(0.45, 0.28, 0.0)
-                        } else if mission.bodyID == "halley", let hPos = snap.halleyPos {
-                            mp = hPos + SIMD3(0.35, 0.30, 0.0)
-                        } else {
-                            continue
-                        }
-                        if let sp = projectToScreen(mp, viewSize: viewSize) {
-                            list.append(ProjectedMarker(id: "mis-\(mission.id)", label: mission.shortLabel, screenPoint: sp, kind: .mission(mission)))
-                        }
-                    }
-                }
-                if overlays.marsLaunchWindow, let launchAngle = marsLaunchEarthAngle, let startT = marsLaunchStartTime {
-                    let rawFrac = marsTransferLockedProgress ?? min(1.0, max(0.0, (solarSystemTime - startT) / Self.marsTransferDurationSec))
-                    let rE = SolarSystemCatalog.orrerySpecByID["earth"]!.orbitRadius
-                    let rM = SolarSystemCatalog.orrerySpecByID["mars"]!.orbitRadius
-                    let pp = SphereMath.hohmannTransferPosition(launchEarthAngle: launchAngle, r1: rE, r2: rM, fraction: Float(rawFrac))
-                    if let sp = projectToScreen(pp, viewSize: viewSize) {
-                        list.append(ProjectedMarker(id: "mars-probe", label: "Day \(Int((rawFrac * Double(MarsTransferState.cruiseDays)).rounded()))", screenPoint: sp, kind: .transferProbe(day: Int((rawFrac * Double(MarsTransferState.cruiseDays)).rounded()))))
-                    }
-                }
-            }
-            if overlays.constellations {
-                appendConstellationMarkers(to: &list, viewSize: viewSize)
-            }
-            return list
+        // 3. Measurement Waypoints (numbered cyan badges, surface-locked)
+        for (idx, pt) in measureWaypoints.enumerated() {
+            guard let entry = atlas.sprites["mp-\(idx)"] else { continue }
+            instances.append(SurfacePinInstance(
+                posOrLatLon: SIMD4(Float(pt.lat), Float(pt.lon), 0.003, 0.02),
+                modeAlphaScale: SIMD4(0.0, 1.0, 1.0, 0.0),
+                uvRect: entry.uvRect,
+                sizeAnchor: SIMD4(Float(entry.quadSizePt.width), Float(entry.quadSizePt.height), 0, 0),
+                tintHighlight: SIMD4(1, 1, 1, 0)
+            ))
         }
 
-        let cameraDir = simd_normalize(lastEye)
+        // 4. Orbiting Moons & Parent Body labels (3D space, smooth fade on flat morph)
+        let spaceAlpha = max(0.0, min(1.0, (0.5 - flatFade) / 0.22))
         let spinRad = projection == .globe3D ? bodySpinRad : 0
+        if spaceAlpha > 0.004 {
+            let upScale = max(1.0, uiFontScale)
+            if (overlays.moons || isEarthEclipseActive) && activeBody.capabilities.contains(.moons) {
+                for moon in SolarSystemCatalog.moons(of: activeBody.id)
+                where (overlays.moons && overlays.moonLabels) || moon.id == hoveredMoonID {
+                    guard let entry = atlas.sprites["moon-\(moon.id)"] else { continue }
+                    let mp = activeMoonPosition(moon, timeSec: timeSec, solarDir: solarDir)
+                    if !SphereMath.isOccludedByUnitSphere(point: mp, from: lastEye) {
+                        appendWorldSprite(mp, entry: entry, anchorY: 24.0 * upScale, alpha: spaceAlpha)
+                    }
+                }
+            }
 
-        func surfaceWorldPoint(_ p: SIMD3<Float>) -> SIMD3<Float> {
-            projection == .globe3D ? SphereMath.rotateY(p, radians: spinRad) : p
-        }
-
-        func horizonOpacity(_ worldDir: SIMD3<Float>, fadeStart: Float = 0.05, fadeEnd: Float = 0.20) -> Double {
-            if projection != .globe3D { return 1.0 }
-            let d = simd_dot(simd_normalize(worldDir), cameraDir)
-            if d <= fadeStart { return 0.0 }
-            if d >= fadeEnd { return 1.0 }
-            let t = Double((d - fadeStart) / (fadeEnd - fadeStart))
-            return t * t * (3.0 - 2.0 * t)
-        }
-
-        // Orbiting Moon labels: shown for all unoccluded moons when toggled on, otherwise only on hover
-        if (overlays.moons || isEarthEclipseActive) && flatFade < 0.5 && activeBody.capabilities.contains(.moons) {
-            for moon in SolarSystemCatalog.moons(of: activeBody.id)
-            where (overlays.moons && overlays.moonLabels) || moon.id == hoveredMoonID {
-                let mp = activeMoonPosition(moon, timeSec: timeSec, solarDir: solarDir)
-                if !SphereMath.isOccludedByUnitSphere(point: mp, from: lastEye),
-                   let sp = projectToScreen(mp, viewSize: viewSize) {
-                    list.append(ProjectedMarker(id: "moon-\(moon.id)", label: moon.name, screenPoint: sp, kind: .moon(moon)))
+            if overlays.parentBody, let parent = activeParentBody,
+               overlays.moonLabels || parent.id == hoveredMoonID,
+               let entry = atlas.sprites["moon-\(parent.id)"] {
+                let layout = SphereMath.parentWorldLayout(for: activeBody, parent: parent)
+                let pPos = SphereMath.parentWorldPosition(distance: layout.distance, bodySpinRad: spinRad)
+                if !isSphereFullyOccludedByUnitSphere(center: pPos, radius: layout.radius, from: lastEye) {
+                    let radiusPx = hasValidView ? projectedRadiusPt(center: pPos, radius: layout.radius, viewSize: viewSize) : 24.0
+                    let anchorY = Float(min(180.0, max(24.0, radiusPx + 14.0)))
+                    appendWorldSprite(pPos, entry: entry, anchorY: anchorY, alpha: spaceAlpha)
                 }
             }
         }
 
-        // Parent planet label when viewing a moon (shown when toggled on or hovered)
-        if overlays.parentBody && flatFade < 0.5, let parent = activeParentBody,
-           overlays.moonLabels || parent.id == hoveredMoonID {
-            let layout = SphereMath.parentWorldLayout(for: activeBody, parent: parent)
-            let pPos = SphereMath.parentWorldPosition(distance: layout.distance, bodySpinRad: spinRad)
-            if !isSphereFullyOccludedByUnitSphere(center: pPos, radius: layout.radius, from: lastEye),
-               let sp = projectToScreen(pPos, viewSize: viewSize) {
-                let topPt = projectToScreen(pPos + SIMD3<Float>(0, layout.radius, 0), viewSize: viewSize)
-                let radiusPx = topPt.map { CGFloat(abs($0.y - sp.y)) } ?? 24.0
-                let offsetY = -min(180, max(24, radiusPx + 14))
-                list.append(ProjectedMarker(id: "parent-\(parent.id)", label: parent.name, screenPoint: sp, kind: .moon(parent), labelOffsetY: offsetY))
+        // 5. SpaceX Launch / Landing Pads (GPU surface-locked, smooth horizon + zoom fade)
+        let padAlpha = spaceXPadVisibilityAlpha()
+        if padAlpha > 0.004 {
+            var hoveredPad: (name: String, bodyID: String, point: GeoPoint, missionID: String)?
+            func appendSpaceXPad(_ pad: (name: String, bodyID: String, point: GeoPoint, missionID: String), highlight: Float, scaleMul: Float) {
+                let key = "sx-\(pad.missionID)-\(pad.name)"
+                guard let entry = atlas.sprites[key] else { return }
+                instances.append(SurfacePinInstance(
+                    posOrLatLon: SIMD4(Float(pad.point.lat), Float(pad.point.lon), 0.003, 0.03),
+                    modeAlphaScale: SIMD4(0.0, padAlpha, scaleMul, 1.0),
+                    uvRect: entry.uvRect,
+                    sizeAnchor: SIMD4(Float(entry.quadSizePt.width), Float(entry.quadSizePt.height), 0, 0),
+                    tintHighlight: SIMD4(1.0, 1.0, 1.0, highlight)
+                ))
+                if padAlpha > 0.15 && hasValidView,
+                   let sp = projectedSurfacePinPoint(lat: pad.point.lat, lon: pad.point.lon, viewSize: viewSize, minDot: 0.04, altitudeOffset: 0.003) {
+                    recordHitBox(target: .spaceXPad(name: pad.name, missionID: pad.missionID), screenPoint: sp, entry: entry)
+                }
+            }
+            for pad in SpaceXCatalog.hiddenPads where pad.bodyID == activeBody.id {
+                let padKey = "\(pad.missionID)-\(pad.name)"
+                if padKey == hoveredSpaceXPadKey { hoveredPad = pad }
+                else { appendSpaceXPad(pad, highlight: 0.0, scaleMul: 1.0) }
+            }
+            if let pad = hoveredPad {
+                appendSpaceXPad(pad, highlight: 0.90, scaleMul: 1.06)
             }
         }
 
-        // Constellations (subtle labels in 3D space when toggled ON)
-        if overlays.constellations && flatFade < 0.3 {
-            appendConstellationMarkers(to: &list, viewSize: viewSize)
-        }
-
-        // 3D Orbiting & Surface NASA Missions (primary missions for the active world)
-        if overlays.missions && flatFade < 0.5 && !overlays.interiorCutaway {
+        // 6. Primary NASA Missions (surface rovers use smooth horizon fade; orbital/L2 probes use 3D occlusion)
+        if spaceAlpha > 0.004 && overlays.missions && !overlays.interiorCutaway {
+            let cyanTint = SIMD3<Float>(0.24, 0.86, 1.0)
+            let yellowTint = SIMD3<Float>(1.0, 0.84, 0.18)
             let primaryMissions = SpaceMissionCatalog.visibleMissions(plutoUnlocked: plutoUnlocked, halleyUnlocked: halleyUnlocked)
                 .filter { m in
                     guard m.bodyID == activeBody.id else { return false }
                     if case .escaping = m.orbitSpec { return false }
                     return true
                 }
+
+            func appendBodyMission(_ mission: SpaceMission, highlight: Float, scaleMul: Float, tint: SIMD3<Float>) {
+                guard let entry = atlas.sprites["mis-\(mission.id)"] else { return }
+                if case .surface(let pt) = mission.orbitSpec {
+                    instances.append(SurfacePinInstance(
+                        posOrLatLon: SIMD4(Float(pt.lat), Float(pt.lon), 0.008, 0.02),
+                        modeAlphaScale: SIMD4(0.0, spaceAlpha, scaleMul, 1.0),
+                        uvRect: entry.uvRect,
+                        sizeAnchor: SIMD4(Float(entry.quadSizePt.width), Float(entry.quadSizePt.height), 0, 0),
+                        tintHighlight: SIMD4(tint.x, tint.y, tint.z, highlight)
+                    ))
+                    if hasValidView,
+                       let sp = projectedSurfacePinPoint(lat: pt.lat, lon: pt.lon, viewSize: viewSize, minDot: 0.03, altitudeOffset: 0.008) {
+                        recordHitBox(target: .mission(mission), screenPoint: sp, entry: entry)
+                    }
+                } else {
+                    let mp = SphereMath.missionWorldPosition(mission.orbitSpec, timeSec: timeSec, solarDir: solarDir, bodySpinRad: spinRad)
+                    if !SphereMath.isOccludedByUnitSphere(point: mp, from: lastEye) {
+                        appendWorldSprite(mp, entry: entry, alpha: spaceAlpha, scaleMul: scaleMul, tint: tint, highlight: highlight, hitTarget: .mission(mission))
+                    }
+                }
+            }
+
+            var hotMissions: [SpaceMission] = []
             for mission in primaryMissions {
-                let mp = SphereMath.missionWorldPosition(mission.orbitSpec, timeSec: timeSec, solarDir: solarDir, bodySpinRad: spinRad)
-                if SphereMath.isOccludedByUnitSphere(point: mp, from: lastEye) { continue }
-                if let sp = projectToScreen(mp, viewSize: viewSize) {
-                    list.append(ProjectedMarker(id: "mis-\(mission.id)", label: mission.shortLabel, screenPoint: sp, kind: .mission(mission)))
+                if mission.id == selectedMissionID || mission.id == hoveredMissionID {
+                    hotMissions.append(mission)
+                } else {
+                    appendBodyMission(mission, highlight: 0.0, scaleMul: 1.0, tint: cyanTint)
                 }
             }
-        }
-
-        // Subtle SpaceX Hidden Pad Beacons (when zoomed in or easter egg unlocked)
-        if overlays.spaceXEasterEgg || distance < 2.15 {
-            for pad in SpaceXCatalog.hiddenPads where pad.bodyID == activeBody.id {
-                let p = surfaceWorldPoint(MapProjections.project3D(point: pad.point, projection: projection, azimuthalOrigin: azimuthalOrigin, altitudeOffset: 0.003))
-                let op = horizonOpacity(p, fadeStart: 0.06, fadeEnd: 0.20)
-                if op <= 0.01 { continue }
-                if let sp = projectToScreen(p, viewSize: viewSize) {
-                    list.append(ProjectedMarker(id: "sx-\(pad.missionID)-\(pad.name)", label: pad.name, screenPoint: sp, kind: .spaceXPad(missionID: pad.missionID), opacity: op))
-                }
+            for mission in hotMissions {
+                let isSel = mission.id == selectedMissionID
+                appendBodyMission(mission, highlight: 0.95, scaleMul: 1.06, tint: isSel ? yellowTint : cyanTint)
             }
         }
 
-        // Measurement waypoints
-        for (idx, pt) in measureWaypoints.enumerated() {
-            let p = surfaceWorldPoint(MapProjections.project3D(point: pt, projection: projection, azimuthalOrigin: azimuthalOrigin, altitudeOffset: 0.003))
-            let op = horizonOpacity(p, fadeStart: 0.04, fadeEnd: 0.16)
-            if op <= 0.01 { continue }
-            if let sp = projectToScreen(p, viewSize: viewSize) {
-                list.append(ProjectedMarker(id: "mp-\(idx)", label: "\(idx + 1)", screenPoint: sp, kind: .measurePoint(index: idx), opacity: op))
-            }
-        }
-        return list
-    }
-
-    private func appendConstellationMarkers(to list: inout [ProjectedMarker], viewSize: CGSize) {
-        for entry in majorConstellationCache where Self.majorConstellationIDs.contains(entry.constellation.id) || entry.constellation.id == selectedConstellationID {
-            if let sp = projectToScreen(entry.pos, viewSize: viewSize) {
-                list.append(ProjectedMarker(id: "con-\(entry.constellation.id)", label: entry.upperName, screenPoint: sp, kind: .constellation(entry.constellation)))
-            }
-        }
+        encodeBillboardInstances(enc: enc, uniforms: uniforms, instances: instances, texture: atlas.texture, pool: &pinInstanceBuffers, minSlots: 256)
     }
 
     private func drawLines(

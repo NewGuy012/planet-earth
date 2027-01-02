@@ -57,9 +57,6 @@ struct ContentView: View {
             GlobeCanvasContainer(vm: vm)
                 .ignoresSafeArea()
 
-            ProjectedMarkersOverlay(vm: vm)
-                .ignoresSafeArea()
-
             // Left Quiz HUD when playing Quiz Mode
             if case .quiz = vm.mode {
                 HStack {
@@ -236,6 +233,7 @@ struct ContentView: View {
         .animation(.spring(response: 0.28, dampingFraction: 0.86), value: vm.isSolarSystemView)
         .onChange(of: fontScale, initial: true) { _, newScale in
             vm.renderer.uiFontScale = Float(newScale)
+            vm.renderer.requestRender()
         }
         .onChange(of: hasActiveBottomHUD) { _, active in
             if !active { stackedHUDSize = .zero }

@@ -81,19 +81,22 @@ struct CometTailOut {
 };
 
 struct SurfacePinInstance {
-    float4 latLonAlphaScale; // x = latDeg, y = lonDeg, z = alphaMul, w = scaleMul
+    float4 posOrLatLon;      // mode 0 (surface): x = latDeg, y = lonDeg, z = altOffset, w = fadeStart
+                             // mode 1 (world3D): xyz = worldPos, w = 0
+    float4 modeAlphaScale;   // x = mode (0=surface, 1=world3D), y = alphaMul, z = scaleMul, w = hasCapsuleRing (0/1)
     float4 uvRect;           // xy = uvMin, zw = uvMax; uvMax.x <= uvMin.x => analytical AA circle dot
     float4 sizeAnchor;       // xy = sizePt, zw = anchorOffsetPt (+x right, +y up)
     float4 tintHighlight;    // rgb = accent/ring color, w = highlightStrength (0..1)
 };
-static_assert(sizeof(SurfacePinInstance) == 64, "SurfacePinInstance must match Swift SurfacePinInstance (64)");
+static_assert(sizeof(SurfacePinInstance) == 80, "SurfacePinInstance must match Swift SurfacePinInstance (80)");
 
 struct SurfacePinOut {
     float4 position [[position]];
     float2 uv;
-    float2 localPx;          // pixels from quad center (used for analytical circle & highlight ring)
+    float2 uvStep [[flat]];     // UV delta per physical screen pixel for 2×2 area-conserving supersampling
+    float2 localPx;             // pixels from quad center (used for analytical circle & highlight ring)
     float2 halfPillPx [[flat]]; // analytical pill half-extents in pixels (for crisp hover/select ring)
-    float4 meta;             // x = alpha, y = highlight, z = isProceduralDot (0/1), w = dotRadiusPx
+    float4 meta;                // x = alpha, y = highlight, z = isProceduralDot (0/1), w = dotRadiusPx or hasCapsuleRing
     float3 tint;
 };
 
@@ -1160,12 +1163,13 @@ fragment float4 cometTailFragment(CometTailOut in [[stage_in]]) {
     return in.color;
 }
 
-// MARK: - GPU Instanced Surface Pin Billboards (Landmarks & Microstates)
+// MARK: - GPU Instanced Billboards (Landmarks, Microstates, Pads, Moons, Missions, Constellations, Orrery)
 
 static SurfacePinOut degeneratePinOut() {
     SurfacePinOut out;
     out.position = float4(0.0, 0.0, -2.0, 1.0);
     out.uv = float2(0.0);
+    out.uvStep = float2(0.0);
     out.localPx = float2(0.0);
     out.halfPillPx = float2(1.0);
     out.meta = float4(0.0);
@@ -1181,38 +1185,48 @@ vertex SurfacePinOut surfacePinVertex(
     constant float4& pinViewport [[buffer(2)]] // xy = drawableSizePx, z = backingScale, w = spritePadPt
 ) {
     SurfacePinInstance inst = pins[iid];
-    float latDeg = inst.latLonAlphaScale.x;
-    float lonDeg = inst.latLonAlphaScale.y;
-    float alpha = inst.latLonAlphaScale.z;
-    float scaleMul = inst.latLonAlphaScale.w;
+    bool isWorldMode = (inst.modeAlphaScale.x > 0.5);
+    float alpha = inst.modeAlphaScale.y;
+    float scaleMul = inst.modeAlphaScale.z;
     if (alpha <= 0.004) return degeneratePinOut();
 
-    float3 worldPos = projectMorphed(latDeg, lonDeg, u, 1.0015);
-    if (u.projectionParams.w > 0.5) {
-        worldPos.z = 0.004;
-    }
+    float3 worldPos;
+    if (isWorldMode) {
+        worldPos = inst.posOrLatLon.xyz;
+    } else {
+        float latDeg = inst.posOrLatLon.x;
+        float lonDeg = inst.posOrLatLon.y;
+        float altOffset = inst.posOrLatLon.z;
+        float fadeStart = inst.posOrLatLon.w;
+        worldPos = projectMorphed(latDeg, lonDeg, u, 1.0 + altOffset);
+        if (u.projectionParams.w > 0.5) {
+            worldPos.z = max(0.004, altOffset + 0.0025);
+        }
 
-    // Smooth horizon fade in 3D globe mode eliminates binary limb pop-in/out flicker
-    if (u.projectionParams.w < 0.99) {
-        float wLen = length(worldPos);
-        float3 worldDir = wLen > 1e-4 ? (worldPos / wLen) : float3(0.0, 0.0, 1.0);
-        float3 eyeDir = normalize(u.cameraPos.xyz);
-        float ndv = dot(worldDir, eyeDir);
-        float horizonFade = smoothstep(0.05, 0.20, ndv);
-        alpha *= mix(horizonFade, 1.0, u.projectionParams.w);
-    }
+        // Exact view-vector horizon fade (dot(N, V) == 0 at true geometric limb for any zoom distance)
+        if (u.projectionParams.w < 0.99) {
+            float wLen = length(worldPos);
+            float3 worldDir = wLen > 1e-4 ? (worldPos / wLen) : float3(0.0, 0.0, 1.0);
+            float3 toEye = u.cameraPos.xyz - worldPos;
+            float toEyeLen = length(toEye);
+            float3 viewDir = toEyeLen > 1e-4 ? (toEye / toEyeLen) : float3(0.0, 0.0, 1.0);
+            float ndv = dot(worldDir, viewDir);
+            float horizonFade = smoothstep(fadeStart, fadeStart + 0.14, ndv);
+            alpha *= mix(horizonFade, 1.0, u.projectionParams.w);
+        }
 
-    // Hide pins falling inside the animated interior cutaway octant
-    if (u.cutawayParams.x > 0.005 && u.projectionParams.w < 0.05) {
-        float3 localDir = normalize(latLonToSphere(latDeg, lonDeg));
-        if (isInsideCutawayOctant(localDir, u.cutawayParams.x)) alpha = 0.0;
+        // Hide surface pins falling inside the animated interior cutaway octant
+        if (u.cutawayParams.x > 0.005 && u.projectionParams.w < 0.05) {
+            float3 localDir = normalize(latLonToSphere(latDeg, lonDeg));
+            if (isInsideCutawayOctant(localDir, u.cutawayParams.x)) alpha = 0.0;
+        }
     }
     if (alpha <= 0.004) return degeneratePinOut();
 
     float4 clip = u.viewProj * float4(worldPos, 1.0);
     if (clip.w <= 0.05) return degeneratePinOut();
     float3 ndc = clip.xyz / clip.w;
-    if (abs(ndc.x) > 1.15 || abs(ndc.y) > 1.15 || ndc.z < 0.0 || ndc.z > 1.0) {
+    if (abs(ndc.x) > 1.35 || abs(ndc.y) > 1.35 || ndc.z < 0.0 || ndc.z > 1.0) {
         return degeneratePinOut();
     }
 
@@ -1236,9 +1250,17 @@ vertex SurfacePinOut surfacePinVertex(
         ? float2(0.0)
         : float2(corner.x < 0.0 ? inst.uvRect.x : inst.uvRect.z,
                  corner.y > 0.0 ? inst.uvRect.y : inst.uvRect.w);
+    out.uvStep = isDot
+        ? float2(0.0)
+        : float2(inst.uvRect.z - inst.uvRect.x, inst.uvRect.w - inst.uvRect.y) / max(sizePx, float2(1.0));
     out.localPx = localPx;
     out.halfPillPx = max(float2(1.0), 0.5 * sizePx - float2(padPx));
-    out.meta = float4(alpha, inst.tintHighlight.w, isDot ? 1.0 : 0.0, isDot ? (inst.uvRect.w * backing * scaleMul) : 0.0);
+    out.meta = float4(
+        alpha,
+        inst.tintHighlight.w,
+        isDot ? 1.0 : 0.0,
+        isDot ? (inst.uvRect.w * backing * scaleMul) : inst.modeAlphaScale.w
+    );
     out.tint = inst.tintHighlight.rgb;
     return out;
 }
@@ -1268,20 +1290,34 @@ fragment float4 surfacePinFragment(
         return float4(col * a, a);
     }
 
-    constexpr sampler pinSampler(address::clamp_to_edge, filter::linear, mip_filter::linear);
-    float4 c = pinAtlas.sample(pinSampler, in.uv);
+    // 2×2 area-conserving box integration over the 2×-oversampled atlas eliminates subpixel text/border shimmer
+    constexpr sampler pinSampler(address::clamp_to_edge, filter::linear, mip_filter::none);
+    float2 duv = in.uvStep * 0.25;
+    float4 c = 0.25 * (
+        pinAtlas.sample(pinSampler, in.uv + float2(-duv.x, -duv.y), level(0)) +
+        pinAtlas.sample(pinSampler, in.uv + float2( duv.x, -duv.y), level(0)) +
+        pinAtlas.sample(pinSampler, in.uv + float2(-duv.x,  duv.y), level(0)) +
+        pinAtlas.sample(pinSampler, in.uv + float2( duv.x,  duv.y), level(0))
+    );
     if (highlight > 0.005) {
-        // Crisp analytical capsule rim on hovered/selected pills (zero subpixel shimmer)
-        float backing = max(pinViewport.z, 1.0);
-        float r = min(in.halfPillPx.x, in.halfPillPx.y);
-        float2 q = abs(in.localPx) - float2(max(0.0, in.halfPillPx.x - r), max(0.0, in.halfPillPx.y - r));
-        float sd = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
-        float ring = smoothstep(0.95 * backing, 0.20 * backing, abs(sd));
-        float3 lift = mix(in.tint, float3(1.0), 0.35);
-        c.rgb += lift * (c.a * 0.10 * highlight);
-        float ringA = ring * 0.88 * highlight;
-        float3 ringRGB = lift * ringA;
-        c = float4(ringRGB + c.rgb * (1.0 - ringA), ringA + c.a * (1.0 - ringA));
+        if (in.meta.w > 0.5) {
+            // Crisp analytical capsule rim on hovered/selected pills (zero subpixel shimmer)
+            float backing = max(pinViewport.z, 1.0);
+            float r = min(in.halfPillPx.x, in.halfPillPx.y);
+            float2 q = abs(in.localPx) - float2(max(0.0, in.halfPillPx.x - r), max(0.0, in.halfPillPx.y - r));
+            float sd = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+            float ring = smoothstep(0.95 * backing, 0.20 * backing, abs(sd));
+            float3 lift = mix(in.tint, float3(1.0), 0.35);
+            c.rgb += lift * (c.a * 0.14 * highlight);
+            float ringA = ring * 0.90 * highlight;
+            float3 ringRGB = lift * ringA;
+            c = float4(ringRGB + c.rgb * (1.0 - ringA), ringA + c.a * (1.0 - ringA));
+        } else {
+            // Text-only highlight (e.g. hovered/selected constellation label)
+            float boostA = min(1.0, c.a * (1.0 + 0.95 * highlight));
+            float3 tinted = mix(c.rgb, in.tint * boostA, 0.75 * highlight);
+            c = float4(tinted, boostA);
+        }
     }
     return c * alpha;
 }

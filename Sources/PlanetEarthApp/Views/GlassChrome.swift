@@ -99,19 +99,6 @@ extension View {
     func atlasGlassCard(cornerRadius: CGFloat = 20) -> some View {
         atlasGlass(in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
     }
-
-    func markerCapsule(
-        fillOpacity: Double = 0.62,
-        stroke: Color = .white.opacity(0.18),
-        lineWidth: CGFloat = 0.5,
-        horizontalPadding: CGFloat = 6,
-        verticalPadding: CGFloat = 2.5
-    ) -> some View {
-        padding(.horizontal, horizontalPadding)
-            .padding(.vertical, verticalPadding)
-            .background(.black.opacity(fillOpacity), in: Capsule())
-            .overlay(Capsule().strokeBorder(stroke, lineWidth: lineWidth))
-    }
 }
 
 struct AtlasChipButton: View {
