@@ -46,10 +46,56 @@ struct SphereMathAndProjectionTests {
                     Issue.record("Inverse returned nil for \(proj.rawValue) at \(p)")
                     continue
                 }
+                #expect(inv.lon >= -180.0 && inv.lon <= 180.0, "Unwrapped lon in \(proj.rawValue): \(inv.lon)")
                 #expect(abs(inv.lat - p.lat) < 0.15, "Lat mismatch in \(proj.rawValue): \(inv.lat) vs \(p.lat)")
                 let dLon = min(abs(inv.lon - p.lon), 360.0 - abs(inv.lon - p.lon))
                 #expect(dLon < 0.15, "Lon mismatch in \(proj.rawValue): \(inv.lon) vs \(p.lon)")
             }
+        }
+    }
+
+    @Test("Azimuthal handles origin, antipode, rim tolerance, and wraps longitudes for BodyHitTest")
+    func azimuthalEdgeCasesAndHitTestWrapping() throws {
+        let origins: [GeoPoint] = [
+            GeoPoint(lat: 40.64, lon: -73.78),
+            GeoPoint(lat: 0.0, lon: 0.0),
+            GeoPoint(lat: 90.0, lon: 0.0),
+            GeoPoint(lat: -90.0, lon: 42.0)
+        ]
+        for origin in origins {
+            let center = MapProjections.forward(point: origin, projection: .azimuthalEquidistant, azimuthalOrigin: origin)
+            #expect(center == .zero)
+
+            let antiLon = origin.lon > 0 ? origin.lon - 180.0 : origin.lon + 180.0
+            let antipode = GeoPoint(lat: -origin.lat, lon: antiLon)
+            let rim = MapProjections.forward(point: antipode, projection: .azimuthalEquidistant, azimuthalOrigin: origin)
+            #expect(rim.x.isFinite && rim.y.isFinite)
+            #expect(abs(simd_length(rim) - 1.28) < 1e-4)
+
+            let outside = MapProjections.inverse(xy: SIMD2(0, Float(1.28 * 1.001)), projection: .azimuthalEquidistant, azimuthalOrigin: origin)
+            #expect(outside != nil)
+            if let outside {
+                #expect(outside.lat.isFinite && outside.lon.isFinite)
+                #expect(outside.lon >= -180.0 && outside.lon <= 180.0)
+                #expect(abs(outside.lat - antipode.lat) < 0.15)
+            }
+        }
+
+        // Default NYC origin must wrap East Asia / Oceania longitudes so BodyHitTest does not clamp to Pacific
+        let repo = try AtlasRepository.loadBundled()
+        let nyc = GeoPoint(lat: 40.64, lon: -73.78)
+        let checks: [(GeoPoint, String)] = [
+            (GeoPoint(lat: 35.68, lon: 139.65), "JPN"),
+            (GeoPoint(lat: 39.90, lon: 116.40), "CHN"),
+            (GeoPoint(lat: -33.87, lon: 151.21), "AUS"),
+            (GeoPoint(lat: -41.29, lon: 174.78), "NZL")
+        ]
+        for (pt, expectedISO) in checks {
+            let xy = MapProjections.forward(point: pt, projection: .azimuthalEquidistant, azimuthalOrigin: nyc)
+            let inv = try #require(MapProjections.inverse(xy: xy, projection: .azimuthalEquidistant, azimuthalOrigin: nyc))
+            #expect(inv.lon >= -180.0 && inv.lon <= 180.0)
+            let cid = try #require(repo.hitTest.countryID(at: inv))
+            #expect(repo.countryByID[cid]?.isoA3 == expectedISO)
         }
     }
 

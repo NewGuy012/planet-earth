@@ -79,10 +79,14 @@ public enum MapProjections {
             let cosC = max(-1.0, min(1.0, sin(phi0) * sin(phi) + cos(phi0) * cos(phi) * cos(dLam)))
             let c = acos(cosC)
             guard c > 1e-6 else { return .zero }
-            let k = (c / sin(c)) / .pi
-            let x = k * cos(phi) * sin(dLam) * 1.28
-            let y = k * (cos(phi0) * sin(phi) - sin(phi0) * cos(phi) * cos(dLam)) * 1.28
-            return SIMD2<Float>(Float(x), Float(y))
+            let tx = cos(phi) * sin(dLam)
+            let ty = cos(phi0) * sin(phi) - sin(phi0) * cos(phi) * cos(dLam)
+            let len = hypot(tx, ty)
+            guard len > 1e-9 else {
+                return c > .pi * 0.5 ? SIMD2<Float>(0, -1.28) : .zero
+            }
+            let r = (c / .pi) * 1.28
+            return SIMD2<Float>(Float(tx / len * r), Float(ty / len * r))
         }
     }
 
@@ -153,14 +157,15 @@ public enum MapProjections {
             let ny = y / 1.28
             let rho = sqrt(nx * nx + ny * ny)
             guard rho <= 1.002 else { return nil }
-            let c = rho * .pi
+            let c = min(.pi, rho * .pi)
             guard c > 1e-6 else { return azimuthalOrigin }
             let phi0 = azimuthalOrigin.lat * SphereMath.degToRad
             let lam0 = azimuthalOrigin.lon * SphereMath.degToRad
             let sinC = sin(c)
             let cosC = cos(c)
             let lat = asin(max(-1.0, min(1.0, cosC * sin(phi0) + (ny * sinC * cos(phi0)) / rho))) * SphereMath.radToDeg
-            let lon = (lam0 + atan2(nx * sinC, rho * cos(phi0) * cosC - ny * sin(phi0) * sinC)) * SphereMath.radToDeg
+            var lon = (lam0 + atan2(nx * sinC, rho * cos(phi0) * cosC - ny * sin(phi0) * sinC)) * SphereMath.radToDeg
+            lon = ((lon + 180.0).truncatingRemainder(dividingBy: 360.0) + 360.0).truncatingRemainder(dividingBy: 360.0) - 180.0
             return GeoPoint(lat: lat, lon: lon)
         }
     }
