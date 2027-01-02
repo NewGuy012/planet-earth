@@ -49,6 +49,13 @@ final class FlightViewportController {
         activeView?.applyScrub(clamped)
     }
 
+    func resetForVehicle(_ vehicle: SpaceXFlightVehicle) {
+        progress = 0.0
+        hasManualCameraOverride = false
+        currentState = SpaceXFlightSimulator.evaluate(vehicle: vehicle, progress: 0.0)
+        activeView?.resetForVehicleSwitch()
+    }
+
     func setCameraMode(_ mode: SpaceXCameraMode) {
         cameraMode = mode
         hasManualCameraOverride = false
@@ -117,6 +124,50 @@ final class LiveFlightSCNView: SCNView {
     private var lastTickTime: CFTimeInterval = 0
     private var elapsed: Double = 0
     private var lastReportedProgress: Double = -1
+    private nonisolated(unsafe) var windowObservers: [NSObjectProtocol] = []
+
+    deinit {
+        for observer in windowObservers {
+            NotificationCenter.default.removeObserver(observer)
+        }
+    }
+
+    private var isWindowVisible: Bool {
+        guard let window else { return false }
+        return !window.isMiniaturized && window.occlusionState.contains(.visible) && !isHiddenOrHasHiddenAncestor
+    }
+
+    private func removeWindowObservers() {
+        for observer in windowObservers {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        windowObservers.removeAll()
+    }
+
+    private func installWindowObservers(for window: NSWindow) {
+        removeWindowObservers()
+        let center = NotificationCenter.default
+        let names: [Notification.Name] = [
+            NSWindow.didChangeOcclusionStateNotification,
+            NSWindow.didMiniaturizeNotification,
+            NSWindow.didDeminiaturizeNotification
+        ]
+        windowObservers = names.map { name in
+            center.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.handleWindowVisibilityChange()
+                }
+            }
+        }
+    }
+
+    private func handleWindowVisibilityChange() {
+        if isWindowVisible {
+            syncPlaybackState()
+        } else {
+            stopLoop()
+        }
+    }
 
     override init(frame frameRect: NSRect, options: [String: Any]? = nil) {
         super.init(frame: frameRect, options: options)
@@ -151,11 +202,18 @@ final class LiveFlightSCNView: SCNView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if window == nil {
-            stopLoop()
+        if let window {
+            installWindowObservers(for: window)
+            handleWindowVisibilityChange()
         } else {
-            syncPlaybackState()
+            removeWindowObservers()
+            stopLoop()
         }
+    }
+
+    func resetForVehicleSwitch() {
+        holdTimer = 0
+        lastReportedProgress = -1
     }
 
     func configure(vehicle: SpaceXFlightVehicle, repository: AtlasRepository?) {
@@ -170,18 +228,28 @@ final class LiveFlightSCNView: SCNView {
 
             let p = controller?.progress ?? 0.0
             let state = SpaceXFlightSimulator.evaluate(vehicle: vehicle, progress: p)
-            controller?.currentState = state
-            controller?.hasManualCameraOverride = false
+            SCNTransaction.begin()
+            SCNTransaction.disableActions = true
             snapCamera(to: state)
             built.apply(state: state, elapsed: elapsed)
+            SCNTransaction.commit()
             lastReportedProgress = p
+
+            let capturedVehicle = vehicle
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.loadedVehicle == capturedVehicle else { return }
+                self.controller?.currentState = state
+                self.controller?.hasManualCameraOverride = false
+            }
         }
         syncPlaybackState()
     }
 
     func syncPlaybackState() {
-        if window != nil && controller?.isPlaying == true {
+        if isWindowVisible && controller?.isPlaying == true {
             startLoop()
+        } else if !isWindowVisible {
+            stopLoop()
         }
     }
 
@@ -263,6 +331,7 @@ final class LiveFlightSCNView: SCNView {
     // MARK: - 60fps Loop
 
     private func startLoop() {
+        guard isWindowVisible else { return }
         rendersContinuously = true
         guard animTimer == nil else { return }
         lastTickTime = CACurrentMediaTime()

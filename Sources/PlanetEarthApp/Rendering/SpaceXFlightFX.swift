@@ -80,8 +80,8 @@ enum SpaceXFlightFX {
     float u_heat;
     #pragma body
     if (u_heat > 0.01) {
-        float2 uv = _surface.diffuseTexcoord;
-        float center = pow(sin(clamp(uv.x, 0.0, 1.0) * 3.14159265), 1.3);
+        float2 uv = clamp(_surface.diffuseTexcoord, 0.0, 1.0);
+        float center = pow(max(0.0, sin(uv.x * 3.14159265)), 1.3);
         float noseBias = 0.68 + 0.32 * smoothstep(0.30, 0.95, uv.y);
         float heat = u_heat * (0.28 + 0.72 * center * noseBias);
         float3 glow = mix(float3(0.95, 0.20, 0.04), float3(1.15, 0.56, 0.14), clamp(heat, 0.0, 1.0));
@@ -122,7 +122,7 @@ enum SpaceXFlightFX {
     #pragma body
     float2 uv = _surface.diffuseTexcoord;
     float d = clamp(1.0 - uv.y, 0.0, 1.0);
-    float ndv = abs(dot(normalize(_surface.normal), normalize(_surface.view)));
+    float ndv = clamp(abs(dot(normalize(_surface.normal), normalize(_surface.view))), 0.0, 1.0);
     float softEdge = pow(ndv, mix(1.85, 2.55, u_core));
 
     // Crisp sea-level Mach shock diamonds diffusing smoothly into wide translucent vacuum plume
@@ -165,7 +165,7 @@ enum SpaceXFlightFX {
     #pragma body
     float2 uv = _surface.diffuseTexcoord;
     float radialOut = clamp(uv.y, 0.0, 1.0);
-    float ndv = abs(dot(normalize(_surface.normal), normalize(_surface.view)));
+    float ndv = clamp(abs(dot(normalize(_surface.normal), normalize(_surface.view))), 0.0, 1.0);
     // 14 radial exhaust jets aligned with the 14 diagonal truss bays (28*pi = 14*2*pi)
     float jets = 0.64 + 0.36 * pow(0.5 + 0.5 * sin(uv.x * 87.964594), 2.0);
     float pulse = 0.88 + 0.12 * sin(scn_frame.time * 44.0 - radialOut * 16.0);
@@ -186,8 +186,8 @@ enum SpaceXFlightFX {
     float u_layer;    // 0 = inner bow-shock core, 1 = outer ionized wake
     #pragma transparent
     #pragma body
-    float2 uv = _surface.diffuseTexcoord;
-    float ndv = abs(dot(normalize(_surface.normal), normalize(_surface.view)));
+    float2 uv = clamp(_surface.diffuseTexcoord, 0.0, 1.0);
+    float ndv = clamp(abs(dot(normalize(_surface.normal), normalize(_surface.view))), 0.0, 1.0);
 
     float s1 = sin(uv.y * 26.0 - scn_frame.time * 24.0 + sin(uv.x * 18.849556) * 1.35);
     float s2 = cos(uv.x * 25.132741 + scn_frame.time * 16.0 - uv.y * 16.0);
@@ -197,14 +197,14 @@ enum SpaceXFlightFX {
     float envFade;
     if (u_wrapMode > 0.5) {
         // 360° aft bow-shock: stagnation peak on blunt aft cap (uv.y = 0), streaming up into wake (uv.y = 1)
-        ridge = pow(1.0 - uv.y, 1.45);
+        ridge = pow(max(0.0, 1.0 - uv.y), 1.45);
         float capFade = smoothstep(0.0, 0.04, uv.y);
-        float wakeFade = pow(1.0 - uv.y, mix(1.15, 1.65, u_layer));
+        float wakeFade = pow(max(0.0, 1.0 - uv.y), mix(1.15, 1.65, u_layer));
         float fres = pow(ndv, mix(0.95, 1.40, u_layer));
         envFade = capFade * wakeFade * fres;
     } else {
         // Windward belly + ogive nose: hottest along stagnation centerline (uv.x = 0.5) & nose (uv.y -> 0.85)
-        float centerWeight = sin(clamp(uv.x, 0.0, 1.0) * 3.14159265);
+        float centerWeight = max(0.0, sin(uv.x * 3.14159265));
         ridge = pow(centerWeight, 1.15) * (0.76 + 0.24 * smoothstep(0.30, 0.92, uv.y));
         float flankFade = smoothstep(0.0, 0.16, uv.x) * smoothstep(1.0, 0.84, uv.x);
         float endFade = smoothstep(0.0, 0.10, uv.y) * smoothstep(1.0, 0.88, uv.y);
@@ -229,10 +229,10 @@ enum SpaceXFlightFX {
     float u_intensity;
     #pragma transparent
     #pragma body
-    float2 uv = _surface.diffuseTexcoord;
-    float ndv = abs(dot(normalize(_surface.normal), normalize(_surface.view)));
+    float2 uv = clamp(_surface.diffuseTexcoord, 0.0, 1.0);
+    float ndv = clamp(abs(dot(normalize(_surface.normal), normalize(_surface.view))), 0.0, 1.0);
     float axial = smoothstep(0.0, 0.28, uv.y) * smoothstep(1.0, 0.42, uv.y);
-    float fres = pow(1.0 - ndv, 0.85) * smoothstep(0.02, 0.35, ndv);
+    float fres = pow(max(0.0, 1.0 - ndv), 0.85) * smoothstep(0.02, 0.35, ndv);
     float shimmer = 0.86 + 0.14 * sin(uv.x * 25.132741 + scn_frame.time * 18.0);
     float alpha = clamp(u_intensity * axial * (0.28 + 0.72 * fres) * shimmer * 0.42, 0.0, 0.44);
     _output.color = float4(float3(0.90, 0.95, 1.0) * alpha, alpha);

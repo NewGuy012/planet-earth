@@ -84,6 +84,7 @@ struct SpaceXRocket3DView: NSViewRepresentable {
     let isolatedPartID: String?
     let showAssembledLabels: Bool
     let inspectorOpen: Bool
+    let inspectorMargin: CGFloat
     let controller: RocketViewportController
     let onSelectPart: (String) -> Void
     let onToggleIsolate: (String) -> Void
@@ -105,7 +106,8 @@ struct SpaceXRocket3DView: NSViewRepresentable {
             selectedPartID: selectedPartID,
             isolatedPartID: isolatedPartID,
             showAssembledLabels: showAssembledLabels,
-            inspectorOpen: inspectorOpen
+            inspectorOpen: inspectorOpen,
+            inspectorMargin: inspectorMargin
         )
         return view
     }
@@ -123,7 +125,8 @@ struct SpaceXRocket3DView: NSViewRepresentable {
             selectedPartID: selectedPartID,
             isolatedPartID: isolatedPartID,
             showAssembledLabels: showAssembledLabels,
-            inspectorOpen: inspectorOpen
+            inspectorOpen: inspectorOpen,
+            inspectorMargin: inspectorMargin
         )
     }
 
@@ -175,6 +178,7 @@ final class InteractiveRocketSCNView: SCNView {
     private var targetFocusBlend: Float = 0.0
     private var showAssembledLabels: Bool = false
     private var inspectorOpen: Bool = true
+    private var inspectorMargin: CGFloat = 332
     private var currentInspectorShift: Float = 0.0
     private var targetInspectorShift: Float = 1.0
     private var activeIsolatedTrackID: String?
@@ -193,6 +197,60 @@ final class InteractiveRocketSCNView: SCNView {
     private var animTimer: Timer?
     private var lastTickTime: CFTimeInterval = 0
     private var lastLabels: [ProjectedPartLabel] = []
+    private var pendingLabelPublish = false
+    private nonisolated(unsafe) var windowObservers: [NSObjectProtocol] = []
+
+    deinit {
+        for observer in windowObservers {
+            NotificationCenter.default.removeObserver(observer)
+        }
+    }
+
+    private var isWindowVisible: Bool {
+        guard let window else { return false }
+        return !window.isMiniaturized && window.occlusionState.contains(.visible) && !isHiddenOrHasHiddenAncestor
+    }
+
+    private func removeWindowObservers() {
+        for observer in windowObservers {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        windowObservers.removeAll()
+    }
+
+    private func installWindowObservers(for window: NSWindow) {
+        removeWindowObservers()
+        let center = NotificationCenter.default
+        let names: [Notification.Name] = [
+            NSWindow.didChangeOcclusionStateNotification,
+            NSWindow.didMiniaturizeNotification,
+            NSWindow.didDeminiaturizeNotification
+        ]
+        windowObservers = names.map { name in
+            center.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.handleWindowVisibilityChange()
+                }
+            }
+        }
+    }
+
+    private func handleWindowVisibilityChange() {
+        if isWindowVisible {
+            if autoSpin || !isCameraSettled() {
+                kickAnimationLoop()
+            }
+        } else {
+            stopAnimationLoop()
+        }
+    }
+
+    private func deferControllerState(_ update: @escaping @MainActor (RocketViewportController) -> Void) {
+        DispatchQueue.main.async { [weak self] in
+            guard let ctrl = self?.controller else { return }
+            update(ctrl)
+        }
+    }
 
     override init(frame frameRect: NSRect, options: [String: Any]? = nil) {
         super.init(frame: frameRect, options: options)
@@ -234,10 +292,12 @@ final class InteractiveRocketSCNView: SCNView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if window == nil {
-            stopAnimationLoop()
+        if let window {
+            installWindowObservers(for: window)
+            handleWindowVisibilityChange()
         } else {
-            kickAnimationLoop()
+            removeWindowObservers()
+            stopAnimationLoop()
         }
     }
 
@@ -258,7 +318,7 @@ final class InteractiveRocketSCNView: SCNView {
 
     override func layout() {
         super.layout()
-        updateProjectedLabels()
+        updateProjectedLabels(deferred: true)
     }
 
     // MARK: - Configuration from SwiftUI
@@ -269,24 +329,28 @@ final class InteractiveRocketSCNView: SCNView {
         selectedPartID: String?,
         isolatedPartID: String?,
         showAssembledLabels: Bool,
-        inspectorOpen: Bool
+        inspectorOpen: Bool,
+        inspectorMargin: CGFloat
     ) {
         let scaleCompareMode = subject.isLineup
         let labelsToggled = (self.showAssembledLabels != showAssembledLabels)
         self.showAssembledLabels = showAssembledLabels
-        let inspectorChanged = (self.inspectorOpen != inspectorOpen)
+        let inspectorChanged = (self.inspectorOpen != inspectorOpen) || (self.inspectorMargin != inspectorMargin)
         self.inspectorOpen = inspectorOpen
+        self.inspectorMargin = inspectorMargin
         targetInspectorShift = (inspectorOpen && !scaleCompareMode) ? 1.0 : 0.0
 
         let needsRebuild = (loadedSubject != subject)
+        var shouldClearFocusFlag = false
+        var shouldClearHoverFlag = false
         if needsRebuild {
             loadedSubject = subject
             hoveredPartID = nil
             focusedPartID = nil
             currentFocusBlend = 0
             targetFocusBlend = 0
-            controller?.hoveredPartID = nil
-            controller?.isFocusedOnPart = false
+            shouldClearHoverFlag = true
+            shouldClearFocusFlag = true
             rebuildScene(for: subject, initialExplode: explodeAmount)
         }
 
@@ -302,13 +366,17 @@ final class InteractiveRocketSCNView: SCNView {
             targetFocusBlend = 1.0
         }
 
+        let prevExplode = self.targetExplode
         let clampedExplode = max(0, min(1, explodeAmount))
-        let explodeChanged = abs(self.targetExplode - clampedExplode) > 0.0005
+        let explodeChanged = abs(prevExplode - clampedExplode) > 0.0005
+        let explodeDimCrossed = (prevExplode < 0.12) != (clampedExplode < 0.12)
+        var focusCleared = false
         if clampedExplode > 0.05 && focusedPartID != nil {
             focusedPartID = nil
             targetFocusBlend = 0.0
             targetFocusY = 0.0
-            controller?.isFocusedOnPart = false
+            focusCleared = true
+            shouldClearFocusFlag = true
         }
 
         // Smoothly re-center orientation when crossing between assembled and exploded showcase
@@ -333,10 +401,11 @@ final class InteractiveRocketSCNView: SCNView {
             self.isolatedPartID = isolatedPartID
             if let iso = isolatedPartID {
                 activeIsolatedTrackID = iso
+                if focusedPartID != nil { focusCleared = true }
                 focusedPartID = nil
                 targetFocusBlend = 0.0
                 targetFocusY = 0.0
-                controller?.isFocusedOnPart = false
+                shouldClearFocusFlag = true
                 targetIsolate = 1.0
                 targetYaw = 0.22
                 targetPitch = 0.14
@@ -347,11 +416,20 @@ final class InteractiveRocketSCNView: SCNView {
             }
         }
 
-        if needsRebuild || selectedChanged || isolateChanged {
+        if shouldClearHoverFlag || shouldClearFocusFlag {
+            let clearHov = shouldClearHoverFlag
+            let clearFoc = shouldClearFocusFlag
+            deferControllerState { ctrl in
+                if clearHov { ctrl.hoveredPartID = nil }
+                if clearFoc { ctrl.isFocusedOnPart = false }
+            }
+        }
+
+        if needsRebuild || selectedChanged || isolateChanged || explodeDimCrossed || focusCleared {
             applySelectionHighlights()
         }
-        if labelsToggled {
-            updateProjectedLabels()
+        if labelsToggled || inspectorChanged {
+            updateProjectedLabels(deferred: true)
         }
         if needsRebuild || explodeChanged || isolateChanged || inspectorChanged || (selectedChanged && focusedPartID != nil) {
             kickAnimationLoop()
@@ -413,7 +491,7 @@ final class InteractiveRocketSCNView: SCNView {
         }
 
         applyTransformsImmediately()
-        updateProjectedLabels()
+        updateProjectedLabels(deferred: true)
     }
 
     private func configureSingleScene(_ built: BuiltRocketScene, initialExplode: Float) {
@@ -673,7 +751,7 @@ final class InteractiveRocketSCNView: SCNView {
     // MARK: - On-Demand 60fps Animation Loop
 
     private func kickAnimationLoop() {
-        guard animTimer == nil else { return }
+        guard isWindowVisible, animTimer == nil else { return }
         lastTickTime = CACurrentMediaTime()
         let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] timer in
             guard let self else {
@@ -725,8 +803,15 @@ final class InteractiveRocketSCNView: SCNView {
         applyTransformsImmediately()
         updateProjectedLabels()
 
-        let settled = !autoSpin
-            && !isDragging
+        let settled = !autoSpin && isCameraSettled()
+
+        if settled {
+            stopAnimationLoop()
+        }
+    }
+
+    private func isCameraSettled() -> Bool {
+        !isDragging
             && abs(targetYaw - currentYaw) < 0.0006
             && abs(targetPitch - currentPitch) < 0.0006
             && abs(targetZoom - currentZoom) < 0.0006
@@ -735,10 +820,6 @@ final class InteractiveRocketSCNView: SCNView {
             && abs(targetIsolate - currentIsolate) < 0.0006
             && abs(targetFocusBlend - currentFocusBlend) < 0.0006
             && abs(targetInspectorShift - currentInspectorShift) < 0.001
-
-        if settled {
-            stopAnimationLoop()
-        }
     }
 
     private func applyTransformsImmediately() {
@@ -834,7 +915,7 @@ final class InteractiveRocketSCNView: SCNView {
 
     // MARK: - 3D -> 2D Screen Label Projection
 
-    private func updateProjectedLabels() {
+    private func updateProjectedLabels(deferred: Bool = false) {
         guard bounds.width > 10, bounds.height > 10, let controller else { return }
         var next: [ProjectedPartLabel] = []
 
@@ -942,8 +1023,8 @@ final class InteractiveRocketSCNView: SCNView {
                 resolveVerticalSpacing(&rightGroup)
 
                 let leftX = max(86, min(bounds.width * 0.24, centerScreenX - 135))
-                let rightLimit = inspectorOpen ? (bounds.width - 332) : (bounds.width - 86)
-                let rightX = min(rightLimit, max(centerScreenX + 135, centerScreenX + 135))
+                let rightLimit = inspectorOpen ? max(centerScreenX + 90, bounds.width - inspectorMargin) : (bounds.width - 86)
+                let rightX = min(rightLimit, max(centerScreenX + 135, centerScreenX + (centerScreenX - leftX)))
 
                 for c in leftGroup {
                     next.append(ProjectedPartLabel(
@@ -970,7 +1051,17 @@ final class InteractiveRocketSCNView: SCNView {
 
         if labelsDifferSignificantly(lastLabels, next) {
             lastLabels = next
-            controller.projectedLabels = next
+            if deferred {
+                guard !pendingLabelPublish else { return }
+                pendingLabelPublish = true
+                DispatchQueue.main.async { [weak self] in
+                    guard let self else { return }
+                    self.pendingLabelPublish = false
+                    self.controller?.projectedLabels = self.lastLabels
+                }
+            } else {
+                controller.projectedLabels = next
+            }
         }
     }
 

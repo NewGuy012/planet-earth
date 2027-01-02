@@ -22,12 +22,15 @@ private enum SpaceXFlightImageCache {
 /// 2) Live 3D HDR launch webcast with authentic dual-stage telemetry, engine dot matrices & curved timeline arc
 /// 3) Decluttered full-bleed 3D Rocket Fleet & Engine Studios with collapsible floating glass inspector & hairline specs
 struct SpaceXProfileView: View {
-    @Environment(\.uiFontScale) private var fontScale
+    @Environment(\.uiUpScale) private var upScale
     @Bindable var vm: AtlasViewModel
 
-    private var upScale: CGFloat { max(1.0, fontScale) }
+    @State private var flightController: FlightViewportController
 
-    @State private var flightController = FlightViewportController(vehicle: .starship)
+    init(vm: AtlasViewModel) {
+        self.vm = vm
+        self._flightController = State(initialValue: FlightViewportController(vehicle: vm.activeSpaceXFlightVehicle))
+    }
 
     // Rocket Fleet & Engine Studio state
     @State private var selectedPartID: String?
@@ -92,8 +95,7 @@ struct SpaceXProfileView: View {
         .foregroundStyle(.white)
         .onAppear {
             syncSelectedPart(for: vm.spaceXTab)
-            flightController.currentState = SpaceXFlightSimulator.evaluate(vehicle: vm.activeSpaceXFlightVehicle, progress: 0.0)
-            flightController.scrub(to: 0.0)
+            flightController.resetForVehicle(vm.activeSpaceXFlightVehicle)
             flightController.setPlaying(vm.spaceXTab == .flight3D)
         }
         .onDisappear {
@@ -121,9 +123,7 @@ struct SpaceXProfileView: View {
             }
         }
         .onChange(of: vm.activeSpaceXFlightVehicle) { _, newVehicle in
-            flightController.currentState = SpaceXFlightSimulator.evaluate(vehicle: newVehicle, progress: 0.0)
-            flightController.scrub(to: 0.0)
-            flightController.hasManualCameraOverride = false
+            flightController.resetForVehicle(newVehicle)
             flightController.setPlaying(vm.spaceXTab == .flight3D)
         }
         .onKeyPress(.space) {
@@ -430,6 +430,15 @@ struct SpaceXProfileView: View {
                     .padding(.bottom, 16)
                     .padding(.horizontal, 16)
                     .accessibilityLabel("\(vehicle.displayTitle) 2D flight profile")
+            } else {
+                VStack(spacing: 8) {
+                    Image(systemName: "photo")
+                        .scaledFont(size: 28)
+                        .foregroundStyle(.white.opacity(0.35))
+                    Text("Flight schematic unavailable")
+                        .scaledFont(size: 13, weight: .medium)
+                        .foregroundStyle(.white.opacity(0.65))
+                }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -493,6 +502,7 @@ struct SpaceXProfileView: View {
                 isolatedPartID: isolatedPartID,
                 showAssembledLabels: showAssembledLabels,
                 inspectorOpen: inspectorVisible,
+                inspectorMargin: min(360, 296 * upScale) + 36,
                 controller: viewportController,
                 onSelectPart: { pid in
                     withAnimation(.easeOut(duration: 0.18)) {
@@ -514,73 +524,22 @@ struct SpaceXProfileView: View {
                 }
             )
 
-            // Minimal hairline leader callouts (only active on hover, explode, scale lineup, or Callouts toggle)
-            if !isComparing {
-                Canvas { ctx, size in
-                    for lbl in viewportController.projectedLabels where lbl.isAssembledCallout {
-                        guard let anchor = lbl.anchorPoint else { continue }
-                        let isSel = (lbl.id == activePart?.id)
-                        let edgeX = lbl.point.x + (lbl.side < 0 ? 54 : -54)
-                        let clampedEnd = CGPoint(
-                            x: max(20, min(size.width - 20, edgeX)),
-                            y: max(68, min(size.height - 84, lbl.point.y))
-                        )
-                        let elbowX = lbl.side < 0
-                            ? max(anchor.x - 16, clampedEnd.x + 12)
-                            : min(anchor.x + 16, clampedEnd.x - 12)
-                        let lineColor = Color.white.opacity(isSel ? 0.72 : 0.30)
-                        let path = Path { p in
-                            p.move(to: anchor)
-                            p.addLine(to: CGPoint(x: elbowX, y: clampedEnd.y))
-                            p.addLine(to: clampedEnd)
+            // Isolated 60 Hz overlay so auto-spin label projection doesn't invalidate SpaceXProfileView.
+            SpaceXProjectedLabelsOverlay(
+                controller: viewportController,
+                activePartID: activePart?.id,
+                isComparing: isComparing,
+                onSelectLabel: { rawID in
+                    if isComparing {
+                        let cleanID = rawID.split(separator: ":").last.map(String.init) ?? rawID
+                        selectLineupItem(cleanID, isEngine: isEngine)
+                    } else {
+                        withAnimation(.easeOut(duration: 0.16)) {
+                            selectedPartID = rawID
                         }
-                        ctx.stroke(path, with: .color(lineColor), style: StrokeStyle(lineWidth: isSel ? 1.0 : 0.7, lineCap: .round, lineJoin: .round))
-                        ctx.fill(
-                            Path(ellipseIn: CGRect(x: anchor.x - 2.2, y: anchor.y - 2.2, width: 4.4, height: 4.4)),
-                            with: .color(.white.opacity(isSel ? 0.95 : 0.65))
-                        )
                     }
                 }
-                .allowsHitTesting(false)
-            }
-
-            // Projected minimal floating labels
-            GeometryReader { geo in
-                ForEach(viewportController.projectedLabels) { lbl in
-                    let isSel = !isComparing && (lbl.id == activePart?.id)
-                    Button {
-                        if isComparing {
-                            let cleanID = lbl.id.split(separator: ":").last.map(String.init) ?? lbl.id
-                            selectLineupItem(cleanID, isEngine: isEngine)
-                        } else {
-                            withAnimation(.easeOut(duration: 0.16)) {
-                                selectedPartID = lbl.id
-                            }
-                        }
-                    } label: {
-                        VStack(spacing: 1) {
-                            Text(lbl.text)
-                                .scaledFont(size: lbl.isAssembledCallout ? 10 : 10.5, weight: isSel ? .semibold : .medium, design: .rounded)
-                                .foregroundStyle(.white.opacity(isSel ? 0.98 : 0.80))
-                                .lineLimit(1)
-                            if let sub = lbl.subtext {
-                                Text(sub)
-                                    .scaledFont(size: 8.5, weight: .semibold, design: .monospaced)
-                                    .foregroundStyle(.white.opacity(0.50))
-                            }
-                        }
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 3.5)
-                        .background(Color.black.opacity(isSel ? 0.65 : 0.44), in: Capsule())
-                        .overlay(Capsule().strokeBorder(.white.opacity(isSel ? 0.45 : 0.14), lineWidth: 0.6))
-                    }
-                    .buttonStyle(.plain)
-                    .position(
-                        x: max(70, min(geo.size.width - 70, lbl.point.x)),
-                        y: max(68, min(geo.size.height - 84, lbl.point.y))
-                    )
-                }
-            }
+            )
 
             // Isolation status pill (only shown when actually isolating a component)
             if let isoID = isolatedPartID, let isoPart = hotspots.first(where: { $0.id == isoID }) {
@@ -645,11 +604,18 @@ struct SpaceXProfileView: View {
                 .padding(.bottom, 76)
             }
 
-            // Streamlined Floating Bottom Studio Dock
+            // Streamlined Floating Bottom Studio Dock (isolated from auto-spin label churn)
             VStack {
                 Spacer()
-                studioBottomDock(activePartID: activePart?.id, isComparing: isComparing)
-                    .padding(.bottom, 18)
+                SpaceXStudioBottomDock(
+                    controller: viewportController,
+                    explodeAmount: $explodeAmount,
+                    isolatedPartID: $isolatedPartID,
+                    showAssembledLabels: $showAssembledLabels,
+                    activePartID: activePart?.id,
+                    isComparing: isComparing
+                )
+                .padding(.bottom, 18)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1069,100 +1035,6 @@ struct SpaceXProfileView: View {
         }
         .padding(18)
         .atlasGlassCard(cornerRadius: 20)
-    }
-
-    private func studioBottomDock(activePartID: String?, isComparing: Bool) -> some View {
-        HStack(spacing: 10) {
-            if !isComparing {
-                let isExploded = explodeAmount >= 0.5
-                Button {
-                    withAnimation(.easeInOut(duration: 0.34)) {
-                        isolatedPartID = nil
-                        explodeAmount = isExploded ? 0.0 : 1.0
-                    }
-                } label: {
-                    Text(isExploded ? "Assemble" : "Explode")
-                        .scaledFont(size: 11, weight: .semibold)
-                        .foregroundStyle(isExploded ? .black : .white)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 5.5)
-                        .background(isExploded ? Color.white : Color.white.opacity(0.12), in: Capsule())
-                }
-                .buttonStyle(.plain)
-
-                Slider(value: Binding(
-                    get: { explodeAmount },
-                    set: { newVal in
-                        if isolatedPartID != nil { isolatedPartID = nil }
-                        explodeAmount = newVal
-                    }
-                ), in: 0...1)
-                .tint(.white)
-                .controlSize(.mini)
-                .frame(width: 128)
-
-                Text("\(Int((explodeAmount * 100).rounded()))%")
-                    .scaledFont(size: 9.5, weight: .semibold, design: .monospaced)
-                    .monospacedDigit()
-                    .foregroundStyle(.white.opacity(0.55))
-                    .frame(width: 30 * upScale, alignment: .trailing)
-
-                Divider()
-                    .frame(height: 16)
-                    .overlay(.white.opacity(0.16))
-            }
-
-            // 4 Essential Controls: Callouts, Focus, Turntable, Reset
-            HStack(spacing: 4) {
-                if !isComparing {
-                    dockIconButton(
-                        showAssembledLabels ? "tag.fill" : "tag",
-                        active: showAssembledLabels,
-                        help: showAssembledLabels ? "Hide callouts" : "Show callouts"
-                    ) {
-                        showAssembledLabels.toggle()
-                    }
-                    if explodeAmount < 0.08 && isolatedPartID == nil {
-                        dockIconButton(
-                            "scope",
-                            active: viewportController.isFocusedOnPart,
-                            help: viewportController.isFocusedOnPart ? "Unfocus component" : "Focus component"
-                        ) {
-                            if viewportController.isFocusedOnPart {
-                                viewportController.clearFocus()
-                            } else {
-                                viewportController.focusPart(id: activePartID)
-                            }
-                        }
-                    }
-                }
-                dockIconButton(
-                    "arrow.trianglehead.2.clockwise.rotate.90",
-                    active: viewportController.isAutoSpinning,
-                    help: viewportController.isAutoSpinning ? "Stop turntable" : "Turntable spin"
-                ) {
-                    viewportController.toggleAutoSpin()
-                }
-                dockIconButton("arrow.counterclockwise", help: "Reset camera") {
-                    viewportController.resetCamera()
-                }
-            }
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 7)
-        .atlasGlassCapsule()
-    }
-
-    private func dockIconButton(_ systemImage: String, active: Bool = false, help: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: systemImage)
-                .scaledFont(size: 11, weight: .semibold)
-                .frame(width: 26 * upScale, height: 26 * upScale)
-                .background(active ? Color.white : Color.clear, in: Circle())
-                .foregroundStyle(active ? .black : .white.opacity(0.78))
-        }
-        .buttonStyle(.plain)
-        .help(help)
     }
 
     private func hairlineStat(_ label: String, _ value: String) -> some View {
@@ -1801,5 +1673,181 @@ private struct SpaceXCurvedTimelineArc: View {
                 }
             }
         }
+    }
+}
+
+private struct SpaceXProjectedLabelsOverlay: View {
+    let controller: RocketViewportController
+    let activePartID: String?
+    let isComparing: Bool
+    let onSelectLabel: (String) -> Void
+
+    var body: some View {
+        let labels = controller.projectedLabels
+        ZStack {
+            if !isComparing {
+                Canvas { ctx, size in
+                    for lbl in labels where lbl.isAssembledCallout {
+                        guard let anchor = lbl.anchorPoint else { continue }
+                        let isSel = (lbl.id == activePartID)
+                        let edgeX = lbl.point.x + (lbl.side < 0 ? 54 : -54)
+                        let clampedEnd = CGPoint(
+                            x: max(20, min(size.width - 20, edgeX)),
+                            y: max(68, min(size.height - 84, lbl.point.y))
+                        )
+                        let elbowX = lbl.side < 0
+                            ? max(anchor.x - 16, clampedEnd.x + 12)
+                            : min(anchor.x + 16, clampedEnd.x - 12)
+                        let lineColor = Color.white.opacity(isSel ? 0.72 : 0.30)
+                        let path = Path { p in
+                            p.move(to: anchor)
+                            p.addLine(to: CGPoint(x: elbowX, y: clampedEnd.y))
+                            p.addLine(to: clampedEnd)
+                        }
+                        ctx.stroke(path, with: .color(lineColor), style: StrokeStyle(lineWidth: isSel ? 1.0 : 0.7, lineCap: .round, lineJoin: .round))
+                        ctx.fill(
+                            Path(ellipseIn: CGRect(x: anchor.x - 2.2, y: anchor.y - 2.2, width: 4.4, height: 4.4)),
+                            with: .color(.white.opacity(isSel ? 0.95 : 0.65))
+                        )
+                    }
+                }
+                .allowsHitTesting(false)
+            }
+
+            GeometryReader { geo in
+                ForEach(labels) { lbl in
+                    let isSel = !isComparing && (lbl.id == activePartID)
+                    Button {
+                        onSelectLabel(lbl.id)
+                    } label: {
+                        VStack(spacing: 1) {
+                            Text(lbl.text)
+                                .scaledFont(size: lbl.isAssembledCallout ? 10 : 10.5, weight: isSel ? .semibold : .medium, design: .rounded)
+                                .foregroundStyle(.white.opacity(isSel ? 0.98 : 0.80))
+                                .lineLimit(1)
+                            if let sub = lbl.subtext {
+                                Text(sub)
+                                    .scaledFont(size: 8.5, weight: .semibold, design: .monospaced)
+                                    .foregroundStyle(.white.opacity(0.50))
+                            }
+                        }
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 3.5)
+                        .background(Color.black.opacity(isSel ? 0.65 : 0.44), in: Capsule())
+                        .overlay(Capsule().strokeBorder(.white.opacity(isSel ? 0.45 : 0.14), lineWidth: 0.6))
+                    }
+                    .buttonStyle(.plain)
+                    .position(
+                        x: max(70, min(geo.size.width - 70, lbl.point.x)),
+                        y: max(68, min(geo.size.height - 84, lbl.point.y))
+                    )
+                }
+            }
+        }
+    }
+}
+
+private struct SpaceXStudioBottomDock: View {
+    @Environment(\.uiUpScale) private var upScale
+    let controller: RocketViewportController
+    @Binding var explodeAmount: Double
+    @Binding var isolatedPartID: String?
+    @Binding var showAssembledLabels: Bool
+    let activePartID: String?
+    let isComparing: Bool
+
+    var body: some View {
+        HStack(spacing: 10) {
+            if !isComparing {
+                let isExploded = explodeAmount >= 0.5
+                Button {
+                    withAnimation(.easeInOut(duration: 0.34)) {
+                        isolatedPartID = nil
+                        explodeAmount = isExploded ? 0.0 : 1.0
+                    }
+                } label: {
+                    Text(isExploded ? "Assemble" : "Explode")
+                        .scaledFont(size: 11, weight: .semibold)
+                        .foregroundStyle(isExploded ? .black : .white)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 5.5)
+                        .background(isExploded ? Color.white : Color.white.opacity(0.12), in: Capsule())
+                }
+                .buttonStyle(.plain)
+
+                Slider(value: Binding(
+                    get: { explodeAmount },
+                    set: { newVal in
+                        if isolatedPartID != nil { isolatedPartID = nil }
+                        explodeAmount = newVal
+                    }
+                ), in: 0...1)
+                .tint(.white)
+                .controlSize(.mini)
+                .frame(width: 128)
+                .accessibilityLabel("Explode amount")
+
+                Text("\(Int((explodeAmount * 100).rounded()))%")
+                    .scaledFont(size: 9.5, weight: .semibold, design: .monospaced)
+                    .monospacedDigit()
+                    .foregroundStyle(.white.opacity(0.55))
+                    .frame(width: 30 * upScale, alignment: .trailing)
+
+                Divider()
+                    .frame(height: 16)
+                    .overlay(.white.opacity(0.16))
+            }
+
+            HStack(spacing: 4) {
+                if !isComparing {
+                    dockIconButton(
+                        showAssembledLabels ? "tag.fill" : "tag",
+                        active: showAssembledLabels,
+                        help: showAssembledLabels ? "Hide callouts" : "Show callouts"
+                    ) {
+                        showAssembledLabels.toggle()
+                    }
+                    if explodeAmount < 0.08 && isolatedPartID == nil {
+                        dockIconButton(
+                            "scope",
+                            active: controller.isFocusedOnPart,
+                            help: controller.isFocusedOnPart ? "Unfocus component" : "Focus component"
+                        ) {
+                            if controller.isFocusedOnPart {
+                                controller.clearFocus()
+                            } else {
+                                controller.focusPart(id: activePartID)
+                            }
+                        }
+                    }
+                }
+                dockIconButton(
+                    "arrow.trianglehead.2.clockwise.rotate.90",
+                    active: controller.isAutoSpinning,
+                    help: controller.isAutoSpinning ? "Stop turntable" : "Turntable spin"
+                ) {
+                    controller.toggleAutoSpin()
+                }
+                dockIconButton("arrow.counterclockwise", help: "Reset camera") {
+                    controller.resetCamera()
+                }
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+        .atlasGlassCapsule()
+    }
+
+    private func dockIconButton(_ systemImage: String, active: Bool = false, help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .scaledFont(size: 11, weight: .semibold)
+                .frame(width: 26 * upScale, height: 26 * upScale)
+                .background(active ? Color.white : Color.clear, in: Circle())
+                .foregroundStyle(active ? .black : .white.opacity(0.78))
+        }
+        .buttonStyle(.plain)
+        .help(help)
+        .accessibilityLabel(help)
     }
 }

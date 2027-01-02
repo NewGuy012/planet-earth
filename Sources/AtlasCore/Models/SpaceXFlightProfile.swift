@@ -910,7 +910,7 @@ public enum SpaceXFlightSimulator {
                 ringMode = .off
                 activeEngines = 0
                 rcs = 0.25 * bell(f, center: 0.58, width: 0.05)
-                plasma = remap(f, 0.64, 0.685) * 0.36
+                plasma = smoothGate(f, inStart: 0.64, inEnd: 0.70, outStart: 0.76, outEnd: 0.805) * 0.78
                 dust = 0
                 shake = 0.08 * plasma
             } else if f < 0.81 {
@@ -921,7 +921,7 @@ public enum SpaceXFlightSimulator {
                 ringMode = bThrottle > 0.08 ? .innerMid : .off
                 activeEngines = bThrottle > 0.08 ? 3 : 0
                 rcs = 0.12
-                plasma = smoothGate(f, inStart: 0.66, inEnd: 0.70, outStart: 0.76, outEnd: 0.805) * 0.78
+                plasma = smoothGate(f, inStart: 0.64, inEnd: 0.70, outStart: 0.76, outEnd: 0.805) * 0.78
                 dust = 0
                 shake = 0.26 * max(bThrottle, plasma * 0.7)
             } else {
@@ -1386,9 +1386,10 @@ public enum SpaceXFlightSimulator {
             ringMode = .off
             activeEngines = 0
             rcs = 0
-            plasma = 0.55 + 0.45 * bell(f, center: 0.30, width: 0.14)
-            tileGlow = 0.38 + 0.62 * bell(f, center: 0.32, width: 0.15)
-            tpsTempC = 960.0 + 500.0 * Double(bell(f, center: 0.31, width: 0.14))
+            let peakEnvelope = sin(remap(f, 0.16, 0.48) * .pi)
+            plasma = 0.55 + 0.45 * peakEnvelope
+            tileGlow = 0.38 + 0.62 * peakEnvelope
+            tpsTempC = 960.0 + 500.0 * Double(peakEnvelope)
             dust = 0
             fwdFlap = 0.48 + sin(f * 34.0) * 0.06
             aftFlap = 0.40 + cos(f * 30.0) * 0.06
@@ -1404,9 +1405,9 @@ public enum SpaceXFlightSimulator {
             ringMode = .off
             activeEngines = 0
             rcs = 0.12
-            plasma = max(0, (1.0 - remap(f, 0.48, 0.56))) * 0.35
-            tileGlow = max(0, lerp(0.56, 0.06, u))
-            tpsTempC = lerp(920.0, 220.0, Double(u))
+            plasma = max(0, (1.0 - smootherstep(remap(f, 0.48, 0.58)))) * 0.55
+            tileGlow = max(0, lerp(0.38, 0.06, u))
+            tpsTempC = lerp(960.0, 220.0, Double(u))
             dust = 0
             fwdFlap = 0.78 + sin(f * 24.0) * 0.14
             aftFlap = 0.66 + cos(f * 20.0) * 0.12

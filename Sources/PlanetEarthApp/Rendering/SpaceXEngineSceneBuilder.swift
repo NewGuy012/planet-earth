@@ -426,11 +426,11 @@ enum SpaceXEngineSceneBuilder {
         // Part 4: 350-Bar Integrated Combustion Chamber & Throat
         let chamberNode = SCNNode()
         let chamberProfile: [(Float, Float)] = [
-            (0.44,  0.42),
-            (0.46,  0.24),
-            (0.42,  0.04),
+            (0.32, -0.42),
             (0.28, -0.22),
-            (0.32, -0.42)
+            (0.42,  0.04),
+            (0.46,  0.24),
+            (0.44,  0.42)
         ]
         let chamberOuter = SCNNode(geometry: SpaceXRocketSceneBuilder.makeLatheGeometry(profile: chamberProfile, radialSegments: 40, material: m.inconelDark))
         chamberNode.addChildNode(chamberOuter)
@@ -605,7 +605,7 @@ enum SpaceXEngineSceneBuilder {
 
         // High-pressure throat & chamber
         let chamber = SCNNode()
-        let profile: [(Float, Float)] = [(0.38, 0.32), (0.36, 0.04), (0.24, -0.26), (0.30, -0.44)]
+        let profile: [(Float, Float)] = [(0.30, -0.44), (0.24, -0.26), (0.36, 0.04), (0.38, 0.32)]
         chamber.addChildNode(SCNNode(geometry: SpaceXRocketSceneBuilder.makeLatheGeometry(profile: profile, radialSegments: 40, material: m.inconelDark)))
         chamber.addChildNode(makeBoltedFlange(radius: 0.42, height: 0.06, bolts: 16, y: 0.30, mat: m.inconelSatin))
 
@@ -701,7 +701,7 @@ enum SpaceXEngineSceneBuilder {
 
         // Coaxial pintle combustion chamber
         let chamberNode = SCNNode()
-        let profile: [(Float, Float)] = [(0.38, 0.36), (0.39, 0.14), (0.24, -0.18), (0.27, -0.38)]
+        let profile: [(Float, Float)] = [(0.27, -0.38), (0.24, -0.18), (0.39, 0.14), (0.38, 0.36)]
         chamberNode.addChildNode(SCNNode(geometry: SpaceXRocketSceneBuilder.makeLatheGeometry(profile: profile, radialSegments: 40, material: m.merlinBell)))
         let pintleCap = SCNNode(geometry: SCNCylinder(radius: 0.32, height: 0.14))
         pintleCap.geometry?.materials = [m.copperChamber]
@@ -800,7 +800,7 @@ enum SpaceXEngineSceneBuilder {
 
         // Cooled upper chamber & throat
         let chamberNode = SCNNode()
-        let profile: [(Float, Float)] = [(0.34, 0.36), (0.35, 0.08), (0.24, -0.18), (0.44, -0.44)]
+        let profile: [(Float, Float)] = [(0.44, -0.44), (0.24, -0.18), (0.35, 0.08), (0.34, 0.36)]
         chamberNode.addChildNode(SCNNode(geometry: SpaceXRocketSceneBuilder.makeLatheGeometry(profile: profile, radialSegments: 40, material: m.merlinBell)))
         chamberNode.addChildNode(makeBoltedFlange(radius: 0.46, height: 0.06, bolts: 16, y: -0.42, mat: base.stainlessSteel))
 
@@ -869,7 +869,7 @@ enum SpaceXEngineSceneBuilder {
 
         // Matte charcoal-brown ablatively cooled carbon-phenolic chamber & throat
         let chamberNode = SCNNode()
-        let chProfile: [(Float, Float)] = [(0.36, 0.38), (0.37, 0.10), (0.22, -0.22), (0.28, -0.40)]
+        let chProfile: [(Float, Float)] = [(0.28, -0.40), (0.22, -0.22), (0.37, 0.10), (0.36, 0.38)]
         chamberNode.addChildNode(SCNNode(geometry: SpaceXRocketSceneBuilder.makeLatheGeometry(profile: chProfile, radialSegments: 36, material: m.ablativeChamber)))
         chamberNode.addChildNode(makeBoltedFlange(radius: 0.40, height: 0.06, bolts: 14, y: 0.36, mat: m.inconelSatin))
         chamberNode.addChildNode(makeBoltedFlange(radius: 0.32, height: 0.05, bolts: 12, y: -0.38, mat: m.niobiumBright))
@@ -1051,7 +1051,7 @@ enum SpaceXEngineSceneBuilder {
 
         // Compact refractory hypergolic reaction chamber
         let chamberNode = SCNNode()
-        let chProfile: [(Float, Float)] = [(0.34, 0.32), (0.35, 0.04), (0.20, -0.24), (0.24, -0.36)]
+        let chProfile: [(Float, Float)] = [(0.24, -0.36), (0.20, -0.24), (0.35, 0.04), (0.34, 0.32)]
         chamberNode.addChildNode(SCNNode(geometry: SpaceXRocketSceneBuilder.makeLatheGeometry(profile: chProfile, radialSegments: 36, material: m.inconelSatin)))
         chamberNode.addChildNode(makeBoltedFlange(radius: 0.40, height: 0.06, bolts: 12, y: 0.30, mat: m.silverPlumbing))
 

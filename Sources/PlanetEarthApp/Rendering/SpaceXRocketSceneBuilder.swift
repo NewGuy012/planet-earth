@@ -259,20 +259,23 @@ final class SpaceXMaterialLibrary {
 
     static func drawImage(width: Int, height: Int, _ body: (CGContext, CGSize) -> Void) -> NSImage {
         let size = CGSize(width: width, height: height)
-        let rep = NSBitmapImageRep(
-            bitmapDataPlanes: nil,
-            pixelsWide: width,
-            pixelsHigh: height,
-            bitsPerSample: 8,
-            samplesPerPixel: 4,
-            hasAlpha: true,
-            isPlanar: false,
-            colorSpaceName: .deviceRGB,
-            bytesPerRow: 0,
-            bitsPerPixel: 0
-        )!
+        guard width > 0, height > 0,
+              let rep = NSBitmapImageRep(
+                bitmapDataPlanes: nil,
+                pixelsWide: width,
+                pixelsHigh: height,
+                bitsPerSample: 8,
+                samplesPerPixel: 4,
+                hasAlpha: true,
+                isPlanar: false,
+                colorSpaceName: .deviceRGB,
+                bytesPerRow: 0,
+                bitsPerPixel: 0
+              ),
+              let gctx = NSGraphicsContext(bitmapImageRep: rep) else {
+            return NSImage(size: size)
+        }
         NSGraphicsContext.saveGraphicsState()
-        let gctx = NSGraphicsContext(bitmapImageRep: rep)!
         NSGraphicsContext.current = gctx
         body(gctx.cgContext, size)
         NSGraphicsContext.restoreGraphicsState()
@@ -2462,6 +2465,13 @@ enum SpaceXRocketSceneBuilder {
         material: SCNMaterial
     ) -> SCNGeometry {
         let rows = profile.count
+        guard rows >= 2, radialSegments >= 1 else {
+            let empty = SCNGeometry()
+            empty.materials = [material]
+            return empty
+        }
+        // Reverse descending profiles so normals point outward and UV V stays in [0, 1].
+        let ordered = (profile[rows - 1].y >= profile[0].y) ? profile : Array(profile.reversed())
         let cols = radialSegments + 1
         var vertices: [SCNVector3] = []
         var normals: [SCNVector3] = []
@@ -2470,13 +2480,13 @@ enum SpaceXRocketSceneBuilder {
         normals.reserveCapacity(rows * cols)
         uvs.reserveCapacity(rows * cols)
 
-        let totalH = max(0.001, (profile.last?.y ?? 1) - (profile.first?.y ?? 0))
-        let y0 = profile.first?.y ?? 0
+        let y0 = ordered[0].y
+        let totalH = max(0.001, abs(ordered[rows - 1].y - y0))
 
         for i in 0..<rows {
-            let p = profile[i]
-            let prev = profile[max(0, i - 1)]
-            let next = profile[min(rows - 1, i + 1)]
+            let p = ordered[i]
+            let prev = ordered[max(0, i - 1)]
+            let next = ordered[min(rows - 1, i + 1)]
             let dr = next.r - prev.r
             let dy = next.y - prev.y
             let v = CGFloat((p.y - y0) / totalH)
@@ -2779,16 +2789,18 @@ enum SpaceXRocketSceneBuilder {
     static func makeStrutNode(from a: SIMD3<Float>, to b: SIMD3<Float>, radius: Float, material: SCNMaterial) -> SCNNode {
         let diff = b - a
         let dist = simd_length(diff)
+        guard dist > 1e-5 else { return SCNNode() }
         let cyl = SCNCylinder(radius: CGFloat(radius), height: CGFloat(dist))
         cyl.radialSegmentCount = 8
         cyl.materials = [material]
         let node = SCNNode(geometry: cyl)
         let mid = (a + b) * 0.5
         node.position = SCNVector3(mid.x, mid.y, mid.z)
-        let dir = simd_normalize(diff)
+        let dir = diff / dist
         let up = SIMD3<Float>(0, 1, 0)
-        let quat = simd_quatf(from: up, to: dir)
-        node.simdOrientation = quat
+        node.simdOrientation = simd_dot(up, dir) < -0.9999
+            ? simd_quatf(angle: .pi, axis: SIMD3(1, 0, 0))
+            : simd_quatf(from: up, to: dir)
         return node
     }
 
