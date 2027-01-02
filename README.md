@@ -34,14 +34,12 @@
 
 ## Features
 
-- 🌍 **4K Interactive Earth** — Orbit, pan, and zoom a NASA Blue Marble globe with real-time day/night lighting, city lights, atmosphere, and 195 UN countries.
-- 🪐 **Solar System Explorer** — View the interactive 3D Solar System orrery (`⌘0`) with Habitable Zone, Frost Line, Asteroid & Kuiper Belts, interactive Cosmic Alignments & Eclipses (Planet Parade, Total Solar Eclipse, and Blood-Moon Lunar Eclipse on Earth or in the orrery), a True 1:1 Size Comparison Lineup, parent-planet sky views across all 15 moons (including Earth from the Moon and Saturn's rings from Titan/Enceladus), a distant 3D Sun in single-body Day/Night view, and a live Mars Hohmann launch window simulator, or explore 25 worlds: the Sun, 8 planets (including Saturn's and Uranus's rings), 14 planetary moons, unlockable Pluto & Charon, plus Halley's Comet — each with signature records and fun facts.
-- 🌋 **Planetary Interiors & 3D Missions** — Slice open any planet, moon, or the Sun with interactive 3D cutaway shells (`⌘9`) and inspect orbiting/interstellar spacecraft (`⌘8`) with scientific instrument breakdowns.
-- 🌦️ **Live & Scientific Overlays** — Toggle borders, terrain, live weather, time zones, Country Map shading, 68 Earth wonders, landmarks & buildings + 11 planetary sites (each with offline photography, signature records, and fun facts), orbiting moons, constellations with illustrated outlines, and a 24-hour sun scrubber.
-- 🗺️ **6 Map Projections** — Smoothly morph between 3D Globe, Mercator, Robinson, Mollweide, Equirectangular, and Azimuthal Equidistant.
-- 📏 **Distance & Measurement** — Compare geodesic vs. rhumb-line routes, flight times, and spherical area on any planet, plus Earth elevation profiles.
-- 🧠 **Geography Quizzes** — Practice finding countries, naming highlighted regions, or solving progressive clues across world, continent, and wonder filters.
-- 🚀 **Hidden Easter Eggs** — Discover Pluto & Charon (`⌥⇧P`), Halley's Comet (`⌥⇧H`), and the SpaceX Theater (`⌥⇧X` or search `"SpaceX"`): 2D mission schematics, live 3D flight profiles, interactive exploded rocket fleet & scale lineup, and 3D Engine Studio with an All-Engines scale lineup and Raptor 1–3 evolution comparison.
+- 🌍 **Interactive Earth & Maps** — Explore a 4K NASA globe with 195 countries, live day/night lighting, and 6 morphing projections (3D Globe, Mercator, Robinson, Mollweide, Equirectangular, Azimuthal).
+- 🪐 **Solar System & Eclipses** — Browse 25 worlds in a 3D orrery (`⌘0`) with belts, Mars transfer windows, a 1:1 size lineup, moon sky views, and interactive Solar/Lunar eclipses.
+- 🌋 **Interiors & Missions** — Slice open planets and moons with 3D cutaways (`⌘9`) and inspect orbiting spacecraft (`⌘8`) with instrument breakdowns.
+- 🌦️ **Overlays & Landmarks** — Toggle borders, terrain, live weather, time zones, Country Map shading, constellations, and 79 offline-photo landmarks with records and fun facts.
+- 📏 **Measure & Quiz** — Compare geodesic vs. rhumb-line routes, areas, and elevation profiles, or play locate, highlight, and clue-based geography quizzes.
+- 🚀 **Hidden Easter Eggs** — Unlock Pluto (`⌥⇧P`), Halley's Comet (`⌥⇧H`), and the **SpaceX Theater** (`⌥⇧X` or search `"SpaceX"`): exploded 3D **Fleet** and **Engine** studios with scale lineups, Raptor 1–3 comparison, and first-principles engineering notes, plus live 3D **Flight** profiles.
 
 ## Quick Start
 
