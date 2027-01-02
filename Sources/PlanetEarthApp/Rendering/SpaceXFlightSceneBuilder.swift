@@ -23,10 +23,8 @@ final class BuiltFlightScene {
 
     // Articulated sub-assemblies
     let gridFinHinges: [SCNNode]
-    let landingLegHinges: [SCNNode]
+    let falconLegHinges: [SCNNode]
     let marsLegRigs: [(hinge: SCNNode, leg: SCNNode)]
-    let leftSideLegHinges: [SCNNode]
-    let rightSideLegHinges: [SCNNode]
     let fwdFlapHinges: [(node: SCNNode, side: Float)]
     let aftFlapHinges: [(node: SCNNode, side: Float)]
     let chopstickLeftArm: SCNNode?
@@ -45,7 +43,7 @@ final class BuiltFlightScene {
     let leftBoosterPlume: PlumeEffectRig?
     let rightBoosterPlume: PlumeEffectRig?
     let sideNozzleOffsetY: Float
-    let reentryPlasma: PlasmaEffectRig
+    let reentryPlasma: PlasmaEffectRig?
     let upperReentryPlasma: PlasmaEffectRig?
     let leftPlasma: PlasmaEffectRig?
     let rightPlasma: PlasmaEffectRig?
@@ -59,7 +57,6 @@ final class BuiltFlightScene {
 
     // Heated & glowing engine/TPS materials (copied per ship so Rocket Fleet stays untouched)
     let heatShieldMaterials: [SCNMaterial]
-    let tpsHeatShaderMaterials: [SCNMaterial]
     let boosterNozzleGlowMats: [SCNMaterial]
     let upperNozzleGlowMats: [SCNMaterial]
     let upperBellGlowMat: SCNMaterial?
@@ -108,10 +105,8 @@ final class BuiltFlightScene {
         fairingRightNode: SCNNode? = nil,
         payloadNode: SCNNode? = nil,
         gridFinHinges: [SCNNode] = [],
-        landingLegHinges: [SCNNode] = [],
+        falconLegHinges: [SCNNode] = [],
         marsLegRigs: [(SCNNode, SCNNode)] = [],
-        leftSideLegHinges: [SCNNode] = [],
-        rightSideLegHinges: [SCNNode] = [],
         fwdFlapHinges: [(SCNNode, Float)] = [],
         aftFlapHinges: [(SCNNode, Float)] = [],
         chopstickLeftArm: SCNNode? = nil,
@@ -128,7 +123,7 @@ final class BuiltFlightScene {
         leftBoosterPlume: PlumeEffectRig? = nil,
         rightBoosterPlume: PlumeEffectRig? = nil,
         sideNozzleOffsetY: Float = 2.50,
-        reentryPlasma: PlasmaEffectRig,
+        reentryPlasma: PlasmaEffectRig? = nil,
         upperReentryPlasma: PlasmaEffectRig? = nil,
         leftPlasma: PlasmaEffectRig? = nil,
         rightPlasma: PlasmaEffectRig? = nil,
@@ -140,7 +135,6 @@ final class BuiltFlightScene {
         dustSystems: [SCNParticleSystem] = [],
         padBDustSystem: SCNParticleSystem? = nil,
         heatShieldMaterials: [SCNMaterial] = [],
-        tpsHeatShaderMaterials: [SCNMaterial] = [],
         boosterNozzleGlowMats: [SCNMaterial] = [],
         upperNozzleGlowMats: [SCNMaterial] = [],
         upperBellGlowMat: SCNMaterial? = nil,
@@ -162,10 +156,8 @@ final class BuiltFlightScene {
         self.fairingRightNode = fairingRightNode
         self.payloadNode = payloadNode
         self.gridFinHinges = gridFinHinges
-        self.landingLegHinges = landingLegHinges
+        self.falconLegHinges = falconLegHinges
         self.marsLegRigs = marsLegRigs
-        self.leftSideLegHinges = leftSideLegHinges
-        self.rightSideLegHinges = rightSideLegHinges
         self.fwdFlapHinges = fwdFlapHinges
         self.aftFlapHinges = aftFlapHinges
         self.chopstickLeftArm = chopstickLeftArm
@@ -194,7 +186,6 @@ final class BuiltFlightScene {
         self.dustSystems = dustSystems
         self.padBDustSystem = padBDustSystem
         self.heatShieldMaterials = heatShieldMaterials
-        self.tpsHeatShaderMaterials = tpsHeatShaderMaterials
         self.boosterNozzleGlowMats = boosterNozzleGlowMats
         self.upperNozzleGlowMats = upperNozzleGlowMats
         self.upperBellGlowMat = upperBellGlowMat
@@ -284,9 +275,7 @@ final class BuiltFlightScene {
         if abs(state.landingLegDeploy - lastLandingLegDeploy) > 0.0005 {
             lastLandingLegDeploy = state.landingLegDeploy
             let falconLegAngle = CGFloat(0.04 + state.landingLegDeploy * 1.98)
-            for h in landingLegHinges { h.eulerAngles.x = falconLegAngle }
-            for h in leftSideLegHinges { h.eulerAngles.x = falconLegAngle }
-            for h in rightSideLegHinges { h.eulerAngles.x = falconLegAngle }
+            for h in falconLegHinges { h.eulerAngles.x = falconLegAngle }
 
             let legT = max(0, min(1, state.landingLegDeploy))
             for (hinge, leg) in marsLegRigs {
@@ -381,24 +370,24 @@ final class BuiltFlightScene {
             }
         }
 
-        // Reentry plasma bow-shock & ceramic heat shield incandescent glow (Falcon Heavy center core stays unheated)
-        reentryPlasma.update(intensity: vehicle == .falconHeavy ? 0 : state.reentryPlasma, heatBias: state.heatShieldGlow, time: elapsed)
+        // Reentry plasma bow-shock & ceramic heat shield incandescent glow
+        reentryPlasma?.update(intensity: state.reentryPlasma, heatBias: state.heatShieldGlow, time: elapsed)
         upperReentryPlasma?.update(intensity: state.upperReentryPlasma, heatBias: state.upperHeatShieldGlow, time: elapsed)
         leftPlasma?.update(intensity: state.reentryPlasma, heatBias: state.heatShieldGlow, time: elapsed)
         rightPlasma?.update(intensity: state.reentryPlasma, heatBias: state.heatShieldGlow, time: elapsed)
 
         let tpsGlow = vehicle == .starship ? state.upperHeatShieldGlow : state.heatShieldGlow
-        if abs(tpsGlow - lastTPSGlow) > 0.003 {
+        if !heatShieldMaterials.isEmpty && abs(tpsGlow - lastTPSGlow) > 0.003 {
             lastTPSGlow = tpsGlow
-            if !heatShieldMaterials.isEmpty {
-                let g = CGFloat(tpsGlow)
-                let emit = tpsGlow > 0.02
-                    ? NSColor(calibratedRed: g * 0.85, green: g * 0.24, blue: g * 0.05, alpha: 1.0)
-                    : NSColor.black
-                for m in heatShieldMaterials { m.emission.contents = emit }
-            }
+            let g = CGFloat(tpsGlow)
+            let emit = tpsGlow > 0.02
+                ? NSColor(calibratedRed: g * 0.85, green: g * 0.24, blue: g * 0.05, alpha: 1.0)
+                : NSColor.black
             let num = NSNumber(value: tpsGlow)
-            for m in tpsHeatShaderMaterials { m.setValue(num, forKey: "u_heat") }
+            for m in heatShieldMaterials {
+                m.emission.contents = emit
+                m.setValue(num, forKey: "u_heat")
+            }
         }
 
         // Feathered transonic Max-Q condensation collar
@@ -792,7 +781,6 @@ enum SpaceXFlightSceneBuilder {
             dustSystems: [catchDustPS],
             padBDustSystem: padBDustPS,
             heatShieldMaterials: [glowingTPS],
-            tpsHeatShaderMaterials: [glowingTPS],
             boosterNozzleGlowMats: [boosterNozzleInner],
             upperNozzleGlowMats: [shipNozzleInner],
             groundGroup: groundGroup,
@@ -875,7 +863,7 @@ enum SpaceXFlightSceneBuilder {
             fairingRightNode: upper.fairR,
             payloadNode: upper.payload,
             gridFinHinges: finHinges,
-            landingLegHinges: legHinges,
+            falconLegHinges: legHinges,
             solarWingNodes: upper.solarWings,
             boosterPlume: boosterPlume,
             boosterNozzleOffsetY: 2.50,
@@ -1002,8 +990,7 @@ enum SpaceXFlightSceneBuilder {
             fairingRightNode: upper.fairR,
             payloadNode: upper.payload,
             gridFinHinges: leftFins + rightFins,
-            leftSideLegHinges: leftLegs,
-            rightSideLegHinges: rightLegs,
+            falconLegHinges: leftLegs + rightLegs,
             solarWingNodes: upper.solarWings,
             attachStrutNodes: attachStruts,
             boosterPlume: centerPlume,
@@ -1188,7 +1175,6 @@ enum SpaceXFlightSceneBuilder {
             rcsSystems: rcsSystems,
             dustSystems: [dustPS],
             heatShieldMaterials: [glowingTPS],
-            tpsHeatShaderMaterials: [glowingTPS],
             boosterNozzleGlowMats: [marsNozzleInner],
             groundGroup: groundGroup,
             planetDomeGroup: groundParent,
@@ -1295,7 +1281,7 @@ enum SpaceXFlightSceneBuilder {
         isSideBooster: Bool,
         includeReentryFX: Bool = true,
         mats: SpaceXMaterialLibrary
-    ) -> (SCNNode, [SCNNode], [SCNNode], PlumeEffectRig, PlasmaEffectRig, [SCNParticleSystem], SCNMaterial) {
+    ) -> (SCNNode, [SCNNode], [SCNNode], PlumeEffectRig, PlasmaEffectRig?, [SCNParticleSystem], SCNMaterial) {
         let root = SCNNode()
         let tank = SpaceXRocketSceneBuilder.makeRingedBarrelNode(radius: coreR, height: 4.50, rings: 5, material: mats.falconWhite)
         root.addChildNode(tank)
@@ -1362,12 +1348,14 @@ enum SpaceXFlightSceneBuilder {
         plume.root.position = SCNVector3(0, -2.50, 0)
         root.addChildNode(plume.root)
 
-        let plasma = includeReentryFX
-            ? SpaceXFlightFX.makeAftEntryPlasmaRig(radius: coreR * 1.08)
-            : PlasmaEffectRig(root: SCNNode(), materials: [], sparks: SCNParticleSystem(), light: SCNLight())
+        let plasma: PlasmaEffectRig?
         if includeReentryFX {
-            plasma.root.position = SCNVector3(0, -2.28, 0)
-            root.addChildNode(plasma.root)
+            let rig = SpaceXFlightFX.makeAftEntryPlasmaRig(radius: coreR * 1.08)
+            rig.root.position = SCNVector3(0, -2.28, 0)
+            root.addChildNode(rig.root)
+            plasma = rig
+        } else {
+            plasma = nil
         }
 
         let rcs = includeReentryFX ? attachRCSPair(to: root, radius: coreR, y: finY + 0.14) : []

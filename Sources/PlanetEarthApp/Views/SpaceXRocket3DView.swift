@@ -137,7 +137,7 @@ struct SpaceXRocket3DView: NSViewRepresentable {
 // MARK: - Interactive 3D SceneKit Viewport
 
 @MainActor
-final class InteractiveRocketSCNView: SCNView {
+final class InteractiveRocketSCNView: SpaceXViewportSCNView {
     weak var controller: RocketViewportController?
     var onSelectPart: ((String) -> Void)?
     var onToggleIsolate: ((String) -> Void)?
@@ -193,51 +193,13 @@ final class InteractiveRocketSCNView: SCNView {
     private var hoverTrackingArea: NSTrackingArea?
 
     // Display-synced CADisplayLink driver (sleeps at 0% CPU when settled)
-    private var displayLink: CADisplayLink?
-    private var displayLinkProxy: SpaceXDisplayLinkProxy?
     private var lastTickTime: CFTimeInterval = 0
     private var lastAppliedPartMorph: (explode: Float, isolate: Float, isoID: String?)?
     private var lastLabels: [ProjectedPartLabel] = []
     private var pendingLabelPublish = false
-    private nonisolated(unsafe) var windowObservers: [NSObjectProtocol] = []
 
-    deinit {
-        for observer in windowObservers {
-            NotificationCenter.default.removeObserver(observer)
-        }
-    }
-
-    private var isWindowVisible: Bool {
-        guard let window else { return false }
-        return !window.isMiniaturized && window.occlusionState.contains(.visible) && !isHiddenOrHasHiddenAncestor
-    }
-
-    private func removeWindowObservers() {
-        for observer in windowObservers {
-            NotificationCenter.default.removeObserver(observer)
-        }
-        windowObservers.removeAll()
-    }
-
-    private func installWindowObservers(for window: NSWindow) {
-        removeWindowObservers()
-        let center = NotificationCenter.default
-        let names: [Notification.Name] = [
-            NSWindow.didChangeOcclusionStateNotification,
-            NSWindow.didMiniaturizeNotification,
-            NSWindow.didDeminiaturizeNotification
-        ]
-        windowObservers = names.map { name in
-            center.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated {
-                    self?.handleWindowVisibilityChange()
-                }
-            }
-        }
-    }
-
-    private func handleWindowVisibilityChange() {
-        if isWindowVisible {
+    override func onWindowVisibilityChanged(visible: Bool) {
+        if visible {
             if autoSpin || !isCameraSettled() {
                 kickAnimationLoop()
             }
@@ -263,24 +225,8 @@ final class InteractiveRocketSCNView: SCNView {
         currentYaw = target + delta
     }
 
-    override init(frame frameRect: NSRect, options: [String: Any]? = nil) {
-        super.init(frame: frameRect, options: options)
-        setupView()
-    }
-
-    required init?(coder: NSCoder) {
-        super.init(coder: coder)
-        setupView()
-    }
-
-    private func setupView() {
-        wantsLayer = true
-        backgroundColor = .clear
-        antialiasingMode = .multisampling4X
-        autoenablesDefaultLighting = false
-        allowsCameraControl = false
-        rendersContinuously = false
-
+    override func configureBaseSCNView() {
+        super.configureBaseSCNView()
         let cam = SCNCamera()
         cam.fieldOfView = 34
         cam.zNear = 0.1
@@ -301,33 +247,18 @@ final class InteractiveRocketSCNView: SCNView {
         cameraPivot.addChildNode(cameraNode)
     }
 
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        if let window {
-            installWindowObservers(for: window)
-            handleWindowVisibilityChange()
-        } else {
-            isDragging = false
-            NSCursor.arrow.set()
-            removeWindowObservers()
-            stopAnimationLoop()
-        }
-    }
-
     func teardown() {
         isDragging = false
         NSCursor.arrow.set()
-        stopAnimationLoop()
-        removeWindowObservers()
         if controller?.activeView === self {
             controller?.activeView = nil
         }
         cameraPivot.removeFromParentNode()
-        scene = nil
         builtScene = nil
         lineupItems = []
         loadedSubject = nil
         lastAppliedPartMorph = nil
+        teardownBase()
     }
 
     override func updateTrackingAreas() {
@@ -696,15 +627,14 @@ final class InteractiveRocketSCNView: SCNView {
     }
 
     override func scrollWheel(with event: NSEvent) {
-        let delta = Float(event.scrollingDeltaY)
-        let scale: Float = event.hasPreciseScrollingDeltas ? 0.0055 : 0.06
-        targetZoom = max(0.38, min(2.25, targetZoom * exp(-delta * scale)))
+        guard let mult = Self.scrollZoomMultiplier(for: event) else { return }
+        targetZoom = max(0.38, min(2.25, targetZoom * mult))
         kickAnimationLoop()
     }
 
     override func magnify(with event: NSEvent) {
-        let factor = Float(1.0 - event.magnification)
-        targetZoom = max(0.38, min(2.25, targetZoom * max(0.6, min(1.5, factor))))
+        guard let mult = Self.magnifyZoomMultiplier(for: event) else { return }
+        targetZoom = max(0.38, min(2.25, targetZoom * mult))
         kickAnimationLoop()
     }
 
@@ -769,21 +699,17 @@ final class InteractiveRocketSCNView: SCNView {
     // MARK: - On-Demand Display-Synced Animation Loop
 
     private func kickAnimationLoop() {
-        guard isWindowVisible, displayLink == nil else { return }
+        guard isWindowVisible, !isDisplayLinkRunning else { return }
         lastTickTime = CACurrentMediaTime()
-        let proxy = SpaceXDisplayLinkProxy { [weak self] in
-            self?.tickFrame()
-        }
-        let link = self.displayLink(target: proxy, selector: #selector(SpaceXDisplayLinkProxy.handleDisplayLink(_:)))
-        link.add(to: .main, forMode: .common)
-        displayLinkProxy = proxy
-        displayLink = link
+        startDisplayLink()
     }
 
     func stopAnimationLoop() {
-        displayLink?.invalidate()
-        displayLink = nil
-        displayLinkProxy = nil
+        stopDisplayLink()
+    }
+
+    override func onDisplayTick() {
+        tickFrame()
     }
 
     private func tickFrame() {

@@ -52,7 +52,7 @@ private enum SpaceXFlightImageCache {
 /// 3) Decluttered full-bleed 3D Rocket Fleet & Engine Studios with collapsible floating glass inspector & hairline specs
 struct SpaceXProfileView: View {
     @Environment(\.uiUpScale) private var upScale
-    @Bindable var vm: AtlasViewModel
+    let vm: AtlasViewModel
 
     @State private var flightController: FlightViewportController
 
@@ -102,20 +102,11 @@ struct SpaceXProfileView: View {
                 if vm.spaceXTab == .engines, let cmp = engineCompareMode {
                     HStack(spacing: 2) {
                         ForEach(SpaceXEngineCompareMode.allCases) { mode in
-                            let sel = (cmp == mode)
-                            Button {
+                            SpaceXPillButton(mode.rawValue, isActive: cmp == mode, style: .solidWhite, horizontalPadding: 11, verticalPadding: 4.5) {
                                 withAnimation(.easeOut(duration: 0.18)) {
                                     engineCompareMode = mode
                                 }
-                            } label: {
-                                Text(mode.rawValue)
-                                    .scaledFont(size: 10.5, weight: sel ? .semibold : .medium)
-                                    .foregroundStyle(sel ? .black : .white.opacity(0.74))
-                                    .padding(.horizontal, 11)
-                                    .padding(.vertical, 4.5)
-                                    .background(sel ? Color.white : Color.clear, in: Capsule())
                             }
-                            .buttonStyle(.plain)
                         }
                     }
                     .padding(3)
@@ -334,21 +325,11 @@ struct SpaceXProfileView: View {
             ForEach(SpaceXEngineCatalog.engines) { eng in
                 let active = (engineCompareMode == nil && eng.id == vm.activeSpaceXEngine.id)
                 let label = eng.id == .methoxRCS ? "Methox" : eng.shortName
-                Button {
+                SpaceXPillButton(label, isActive: active, horizontalPadding: 7.5) {
                     vm.activeSpaceXEngine = eng
                     engineCompareMode = nil
                     isolatedPartID = nil
-                } label: {
-                    Text(label)
-                        .scaledFont(size: 10.5, weight: active ? .semibold : .medium)
-                        .foregroundStyle(active ? .white : .white.opacity(0.64))
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
-                        .padding(.horizontal, 7.5)
-                        .padding(.vertical, 5)
-                        .background(active ? Color.white.opacity(0.18) : Color.clear, in: Capsule())
                 }
-                .buttonStyle(.plain)
             }
 
             Divider()
@@ -357,63 +338,31 @@ struct SpaceXProfileView: View {
                 .padding(.horizontal, 3)
 
             let comparing = (engineCompareMode != nil)
-            Button {
+            SpaceXPillButton("Compare", systemImage: "ruler", isActive: comparing, style: .solidWhite, horizontalPadding: 9.5) {
                 withAnimation(.easeOut(duration: 0.18)) {
                     engineCompareMode = comparing ? nil : .raptorEvolution
                     isolatedPartID = nil
                 }
-            } label: {
-                Label("Compare", systemImage: "ruler")
-                    .scaledFont(size: 10.5, weight: comparing ? .semibold : .medium)
-                    .foregroundStyle(comparing ? .black : .white.opacity(0.76))
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
-                    .padding(.horizontal, 9.5)
-                    .padding(.vertical, 5)
-                    .background(comparing ? Color.white : Color.clear, in: Capsule())
             }
-            .buttonStyle(.plain)
         }
     }
 
     private func modePillButton(_ label: String, tab: AtlasViewModel.SpaceXPanelTab) -> some View {
-        let active = vm.spaceXTab == tab
-        return Button {
+        SpaceXPillButton(label, isActive: vm.spaceXTab == tab, style: .solidWhite, fontSize: 11, horizontalPadding: 10.5, verticalPadding: 4.5) {
             withAnimation(.easeOut(duration: 0.18)) {
                 vm.spaceXTab = tab
             }
-        } label: {
-            Text(label)
-                .scaledFont(size: 11, weight: active ? .semibold : .medium)
-                .foregroundStyle(active ? .black : .white.opacity(0.76))
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-                .padding(.horizontal, 10.5)
-                .padding(.vertical, 4.5)
-                .background(active ? Color.white : Color.clear, in: Capsule())
         }
-        .buttonStyle(.plain)
     }
 
     private var flightVehicleSelector: some View {
         HStack(spacing: 2) {
             ForEach(SpaceXFlightVehicle.allCases) { v in
-                let active = (vm.activeSpaceXFlightVehicle == v)
-                Button {
+                SpaceXPillButton(v.shortLabel, isActive: vm.activeSpaceXFlightVehicle == v, horizontalPadding: 10) {
                     withAnimation(.easeOut(duration: 0.16)) {
                         vm.selectSpaceXFlightVehicle(v)
                     }
-                } label: {
-                    Text(v.shortLabel)
-                        .scaledFont(size: 10.5, weight: active ? .semibold : .medium)
-                        .foregroundStyle(active ? .white : .white.opacity(0.64))
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(active ? Color.white.opacity(0.18) : Color.clear, in: Capsule())
                 }
-                .buttonStyle(.plain)
             }
         }
     }
@@ -423,21 +372,11 @@ struct SpaceXProfileView: View {
             ForEach(SpaceXCatalog.rockets) { r in
                 let active = (!scaleCompareMode && r.id == vm.activeSpaceXRocket.id)
                 let label = r.id == .starshipMars ? "Mars" : r.shortName
-                Button {
+                SpaceXPillButton(label, isActive: active, horizontalPadding: 9) {
                     vm.activeSpaceXRocket = r
                     scaleCompareMode = false
                     isolatedPartID = nil
-                } label: {
-                    Text(label)
-                        .scaledFont(size: 10.5, weight: active ? .semibold : .medium)
-                        .foregroundStyle(active ? .white : .white.opacity(0.64))
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 5)
-                        .background(active ? Color.white.opacity(0.18) : Color.clear, in: Capsule())
                 }
-                .buttonStyle(.plain)
             }
 
             Divider()
@@ -445,20 +384,12 @@ struct SpaceXProfileView: View {
                 .overlay(.white.opacity(0.18))
                 .padding(.horizontal, 3)
 
-            Button {
+            SpaceXPillButton("Scale", systemImage: "ruler", isActive: scaleCompareMode, style: .solidWhite, horizontalPadding: 10) {
                 withAnimation(.easeOut(duration: 0.18)) {
                     scaleCompareMode.toggle()
                     isolatedPartID = nil
                 }
-            } label: {
-                Label("Scale", systemImage: "ruler")
-                    .scaledFont(size: 10.5, weight: scaleCompareMode ? .semibold : .medium)
-                    .foregroundStyle(scaleCompareMode ? .black : .white.opacity(0.76))
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(scaleCompareMode ? Color.white : Color.clear, in: Capsule())
             }
-            .buttonStyle(.plain)
         }
     }
 
@@ -1086,12 +1017,10 @@ private struct SpaceXFlightBackdropContainer: View {
 // MARK: - Authentic SpaceX Real-Launch Webcast Overlay HUD
 
 private struct SpaceXWebcastOverlayView: View {
-    @Environment(\.uiFontScale) private var fontScale
+    @Environment(\.uiUpScale) private var upScale
     let vehicle: SpaceXFlightVehicle
     let controller: FlightViewportController
     let topInset: CGFloat
-
-    private var upScale: CGFloat { max(1.0, fontScale) }
 
     var body: some View {
         let state = controller.currentState
@@ -1117,17 +1046,9 @@ private struct SpaceXWebcastOverlayView: View {
                     HStack(spacing: 2) {
                         ForEach(SpaceXCameraMode.allCases) { mode in
                             let active = (controller.cameraMode == mode && !controller.hasManualCameraOverride)
-                            Button {
+                            SpaceXPillButton(mode.rawValue, isActive: active, fontSize: 10, horizontalPadding: 9.5, verticalPadding: 4.5) {
                                 controller.setCameraMode(mode)
-                            } label: {
-                                Text(mode.rawValue)
-                                    .scaledFont(size: 10, weight: active ? .semibold : .medium)
-                                    .foregroundStyle(active ? .white : .white.opacity(0.60))
-                                    .padding(.horizontal, 9.5)
-                                    .padding(.vertical, 4.5)
-                                    .background(active ? Color.white.opacity(0.18) : Color.clear, in: Capsule())
                             }
-                            .buttonStyle(.plain)
                         }
                     }
                     .padding(3)
@@ -1204,17 +1125,16 @@ private struct SpaceXWebcastOverlayView: View {
                     HStack(spacing: 4) {
                         ForEach([0.5, 1.0, 2.0], id: \.self) { spd in
                             let sel = abs(controller.playbackSpeed - spd) < 0.01
-                            Button {
+                            SpaceXPillButton(
+                                spd == 0.5 ? "0.5×" : (spd == 1.0 ? "1×" : "2×"),
+                                isActive: sel,
+                                fontSize: 9.5,
+                                monospaced: true,
+                                horizontalPadding: 6,
+                                verticalPadding: 2.5
+                            ) {
                                 controller.playbackSpeed = spd
-                            } label: {
-                                Text(spd == 0.5 ? "0.5×" : (spd == 1.0 ? "1×" : "2×"))
-                                    .scaledFont(size: 9.5, weight: sel ? .bold : .medium, design: .monospaced)
-                                    .foregroundStyle(sel ? .white : .white.opacity(0.46))
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 2.5)
-                                    .background(sel ? Color.white.opacity(0.16) : Color.clear, in: Capsule())
                             }
-                            .buttonStyle(.plain)
                         }
                     }
 
@@ -1296,7 +1216,7 @@ private struct SpaceXWebcastOverlayView: View {
 // MARK: - Webcast Stage Telemetry Pod (Left Booster / Right Upper Stage)
 
 private struct SpaceXStageTelemetryPod: View {
-    @Environment(\.uiFontScale) private var fontScale
+    @Environment(\.uiUpScale) private var upScale
     let title: String
     let speedKmh: Double
     let altitudeKm: Double
@@ -1306,8 +1226,6 @@ private struct SpaceXStageTelemetryPod: View {
     let clusterKind: SpaceXEngineClusterCanvas.Kind
     let activeEngines: Int
     let alignment: HorizontalAlignment
-
-    private var upScale: CGFloat { max(1.0, fontScale) }
 
     var body: some View {
         let speedText = Int(speedKmh.rounded()).formatted()
@@ -1330,8 +1248,8 @@ private struct SpaceXStageTelemetryPod: View {
                         .foregroundStyle(.white.opacity(0.50))
 
                     HStack(alignment: .lastTextBaseline, spacing: 14) {
-                        metricColumn(label: "SPEED", value: speedText, unit: "KM/H")
-                        metricColumn(label: "ALTITUDE", value: altText, unit: "KM")
+                        SpaceXTelemetryMetric(label: "SPEED", value: speedText, unit: "KM/H", alignment: alignment)
+                        SpaceXTelemetryMetric(label: "ALTITUDE", value: altText, unit: "KM", alignment: alignment)
                     }
                 }
 
@@ -1353,26 +1271,6 @@ private struct SpaceXStageTelemetryPod: View {
 
     private var clusterWidth: CGFloat {
         clusterKind == .falconHeavyTwin9 ? 94 : 64
-    }
-
-    private func metricColumn(label: String, value: String, unit: String) -> some View {
-        VStack(alignment: alignment, spacing: 0) {
-            Text(label)
-                .scaledFont(size: 7.5, weight: .bold, design: .monospaced)
-                .tracking(1.0)
-                .foregroundStyle(.white.opacity(0.42))
-            HStack(alignment: .lastTextBaseline, spacing: 3) {
-                Text(value)
-                    .scaledFont(size: 19, weight: .medium, design: .rounded)
-                    .monospacedDigit()
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
-                Text(unit)
-                    .scaledFont(size: 7.5, weight: .semibold, design: .monospaced)
-                    .foregroundStyle(.white.opacity(0.42))
-            }
-        }
     }
 
     private func propellantBar(label: String, fraction: Double) -> some View {
@@ -1532,32 +1430,13 @@ private struct SpaceXMarsAttitudePod: View {
                     .foregroundStyle(.white.opacity(0.50))
 
                 HStack(alignment: .lastTextBaseline, spacing: 14) {
-                    marsStat(label: "TPS TEMP", value: tempStr, unit: "°C")
-                    marsStat(label: "G-LOAD", value: gStr, unit: "G")
+                    SpaceXTelemetryMetric(label: "TPS TEMP", value: tempStr, unit: "°C", alignment: .trailing)
+                    SpaceXTelemetryMetric(label: "G-LOAD", value: gStr, unit: "G", alignment: .trailing)
                 }
 
                 Text(String(format: "PITCH %.0f°", pitchDeg))
                     .scaledFont(size: 8, weight: .semibold, design: .monospaced)
                     .monospacedDigit()
-                    .foregroundStyle(.white.opacity(0.42))
-            }
-        }
-    }
-
-    private func marsStat(label: String, value: String, unit: String) -> some View {
-        VStack(alignment: .trailing, spacing: 0) {
-            Text(label)
-                .scaledFont(size: 7.5, weight: .bold, design: .monospaced)
-                .tracking(1.0)
-                .foregroundStyle(.white.opacity(0.42))
-            HStack(alignment: .lastTextBaseline, spacing: 2.5) {
-                Text(value)
-                    .scaledFont(size: 19, weight: .medium, design: .rounded)
-                    .monospacedDigit()
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
-                Text(unit)
-                    .scaledFont(size: 7.5, weight: .semibold, design: .monospaced)
                     .foregroundStyle(.white.opacity(0.42))
             }
         }
@@ -1660,6 +1539,101 @@ private struct SpaceXCurvedTimelineArc: View {
                         .foregroundStyle(.white.opacity(0.38))
                         .lineLimit(1)
                 }
+            }
+        }
+    }
+}
+
+private struct SpaceXPillButton: View {
+    enum Style { case subtleGlass, solidWhite }
+
+    let title: String
+    var systemImage: String? = nil
+    let isActive: Bool
+    var style: Style = .subtleGlass
+    var fontSize: CGFloat = 10.5
+    var monospaced: Bool = false
+    var horizontalPadding: CGFloat = 10
+    var verticalPadding: CGFloat = 5
+    let action: () -> Void
+
+    init(
+        _ title: String,
+        systemImage: String? = nil,
+        isActive: Bool,
+        style: Style = .subtleGlass,
+        fontSize: CGFloat = 10.5,
+        monospaced: Bool = false,
+        horizontalPadding: CGFloat = 10,
+        verticalPadding: CGFloat = 5,
+        action: @escaping () -> Void
+    ) {
+        self.title = title
+        self.systemImage = systemImage
+        self.isActive = isActive
+        self.style = style
+        self.fontSize = fontSize
+        self.monospaced = monospaced
+        self.horizontalPadding = horizontalPadding
+        self.verticalPadding = verticalPadding
+        self.action = action
+    }
+
+    var body: some View {
+        let fg: Color = switch style {
+        case .solidWhite: isActive ? .black : .white.opacity(0.76)
+        case .subtleGlass: isActive ? .white : .white.opacity(monospaced ? 0.46 : 0.64)
+        }
+        let bg: Color = switch style {
+        case .solidWhite: isActive ? .white : .clear
+        case .subtleGlass: isActive ? .white.opacity(monospaced ? 0.16 : 0.18) : .clear
+        }
+        Button(action: action) {
+            Group {
+                if let systemImage {
+                    Label(title, systemImage: systemImage)
+                } else {
+                    Text(title)
+                }
+            }
+            .scaledFont(
+                size: fontSize,
+                weight: isActive ? (monospaced ? .bold : .semibold) : .medium,
+                design: monospaced ? .monospaced : nil
+            )
+            .foregroundStyle(fg)
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+            .padding(.horizontal, horizontalPadding)
+            .padding(.vertical, verticalPadding)
+            .background(bg, in: Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+private struct SpaceXTelemetryMetric: View {
+    let label: String
+    let value: String
+    let unit: String
+    let alignment: HorizontalAlignment
+
+    var body: some View {
+        VStack(alignment: alignment, spacing: 0) {
+            Text(label)
+                .scaledFont(size: 7.5, weight: .bold, design: .monospaced)
+                .tracking(1.0)
+                .foregroundStyle(.white.opacity(0.42))
+            HStack(alignment: .lastTextBaseline, spacing: 3) {
+                Text(value)
+                    .scaledFont(size: 19, weight: .medium, design: .rounded)
+                    .monospacedDigit()
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                Text(unit)
+                    .scaledFont(size: 7.5, weight: .semibold, design: .monospaced)
+                    .foregroundStyle(.white.opacity(0.42))
             }
         }
     }

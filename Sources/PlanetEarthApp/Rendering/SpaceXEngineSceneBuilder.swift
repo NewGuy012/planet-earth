@@ -170,17 +170,11 @@ enum SpaceXEngineSceneBuilder {
         scene.rootNode.addChildNode(root)
 
         let parts = buildParts(for: engine)
-        SpaceXRocketSceneBuilder.assembleParts(parts, into: root)
+        SpaceXRocketSceneBuilder.assembleParts(parts, into: root, interactive: true)
 
         let (vMin, _) = root.boundingBox
-        let mats = SpaceXMaterialLibrary.shared
         let floorRadius: Float = (engine.id == .raptorVac || engine.id == .merlinVac) ? 2.5 : 2.1
-        let floorPlane = SCNPlane(width: CGFloat(floorRadius * 2.2), height: CGFloat(floorRadius * 2.2))
-        floorPlane.materials = [mats.turntableDisc]
-        let stageFloorNode = SCNNode(geometry: floorPlane)
-        stageFloorNode.eulerAngles = SCNVector3(-Float.pi * 0.5, 0, 0)
-        stageFloorNode.position = SCNVector3(0, Float(vMin.y) - 0.03, 0)
-        stageFloorNode.castsShadow = false
+        let stageFloorNode = SpaceXRocketSceneBuilder.makeTurntableDiscNode(radius: floorRadius, y: Float(vMin.y) - 0.03)
         scene.rootNode.addChildNode(stageFloorNode)
 
         let (assembledDist, explodedDist, isolatedDist, defaultYaw): (Float, Float, Float, Float) = switch engine.id {
@@ -209,18 +203,7 @@ enum SpaceXEngineSceneBuilder {
     /// Builds either the iconic Raptor 1 / 2 / 3 side-by-side evolution showcase or the 1:1 All-Engines scale lineup.
     static func buildCompareScene(mode: SpaceXEngineCompareMode) -> (scene: SCNScene, items: [StudioLineupItem], cameraDist: Float, focusY: Float) {
         let scene = SpaceXRocketSceneBuilder.makeBaseStudioScene(shadowOrthoScale: 10.0)
-        let baseMats = SpaceXMaterialLibrary.shared
-        SpaceXRocketSceneBuilder.isBuildingLineup = true
-        defer { SpaceXRocketSceneBuilder.isBuildingLineup = false }
-
-        let floorWidth: CGFloat = mode == .raptorEvolution ? 14 : 24
-        let floorPlane = SCNPlane(width: floorWidth, height: 10)
-        floorPlane.materials = [baseMats.studioFloor]
-        let floorNode = SCNNode(geometry: floorPlane)
-        floorNode.eulerAngles = SCNVector3(-Float.pi * 0.5, 0, 0)
-        floorNode.position = SCNVector3(0, 0, 0)
-        floorNode.castsShadow = false
-        scene.rootNode.addChildNode(floorNode)
+        scene.rootNode.addChildNode(SpaceXRocketSceneBuilder.makeLineupFloorNode(width: mode == .raptorEvolution ? 14 : 24))
 
         switch mode {
         case .raptorEvolution:
@@ -234,12 +217,12 @@ enum SpaceXEngineSceneBuilder {
                 let rawNode: SCNNode
                 if spec.gen == 3 {
                     let holder = SCNNode()
-                    SpaceXRocketSceneBuilder.assembleParts(buildRaptor3Parts(hotspots: SpaceXEngineCatalog.engine(id: .raptor3).hotspots), into: holder)
+                    SpaceXRocketSceneBuilder.assembleParts(buildRaptor3Parts(hotspots: SpaceXEngineCatalog.engine(id: .raptor3).hotspots), into: holder, interactive: false)
                     rawNode = holder
                 } else {
                     rawNode = buildLegacyRaptorNode(generation: spec.gen)
                 }
-                let wrapper = normalizeForLineup(node: rawNode, targetHeight: spec.height, xPos: spec.x, tagID: SpaceXEngineID.raptor3.rawValue)
+                let wrapper = SpaceXRocketSceneBuilder.normalizeLineupItem(node: rawNode, targetHeight: spec.height, xPos: spec.x, tagName: "lineup:\(SpaceXEngineID.raptor3.rawValue)")
                 scene.rootNode.addChildNode(wrapper)
                 items.append(StudioLineupItem(id: SpaceXEngineID.raptor3.rawValue, label: spec.label, subtext: spec.sub, node: wrapper))
             }
@@ -254,9 +237,9 @@ enum SpaceXEngineSceneBuilder {
             for (idx, eid) in ordered.enumerated() {
                 let eng = SpaceXEngineCatalog.engine(id: eid)
                 let holder = SCNNode()
-                SpaceXRocketSceneBuilder.assembleParts(buildParts(for: eng), into: holder)
+                SpaceXRocketSceneBuilder.assembleParts(buildParts(for: eng), into: holder, interactive: false)
                 let targetH = max(0.55, Float(eng.heightMeters) * unitsPerMeter)
-                let wrapper = normalizeForLineup(node: holder, targetHeight: targetH, xPos: xs[idx], tagID: eid.rawValue)
+                let wrapper = SpaceXRocketSceneBuilder.normalizeLineupItem(node: holder, targetHeight: targetH, xPos: xs[idx], tagName: "lineup:\(eid.rawValue)")
                 scene.rootNode.addChildNode(wrapper)
                 items.append(StudioLineupItem(
                     id: eid.rawValue,
@@ -267,25 +250,6 @@ enum SpaceXEngineSceneBuilder {
             }
             return (scene, items, 18.8, 2.3)
         }
-    }
-
-    private static func normalizeForLineup(node: SCNNode, targetHeight: Float, xPos: Float, tagID: String) -> SCNNode {
-        let flat = node.flattenedClone()
-        let (bMin, bMax) = flat.boundingBox
-        let rawH = max(0.1, Float(bMax.y - bMin.y))
-        let s = targetHeight / rawH
-        let wrapper = SCNNode()
-        flat.scale = SCNVector3(s, s, s)
-        flat.position = SCNVector3(0, -Float(bMin.y) * s, 0)
-        wrapper.addChildNode(flat)
-        wrapper.position = SCNVector3(xPos, 0, 0)
-        tagSubtree(wrapper, name: "lineup:\(tagID)")
-        return wrapper
-    }
-
-    private static func tagSubtree(_ node: SCNNode, name: String) {
-        node.name = name
-        for c in node.childNodes { tagSubtree(c, name: name) }
     }
 
     private static func label(_ id: String, in hotspots: [SpaceXStageHotspot]) -> String {

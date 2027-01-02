@@ -114,10 +114,128 @@ final class SpaceXDisplayLinkProxy: NSObject {
     }
 }
 
+/// Shared base viewport for SpaceX SceneKit stages: window-visibility lifecycle, weak-proxy CADisplayLink, HDR setup, and zoom math.
+@MainActor
+class SpaceXViewportSCNView: SCNView {
+    private var displayLink: CADisplayLink?
+    private var displayLinkProxy: SpaceXDisplayLinkProxy?
+    private nonisolated(unsafe) var windowObservers: [NSObjectProtocol] = []
+
+    deinit {
+        for observer in windowObservers {
+            NotificationCenter.default.removeObserver(observer)
+        }
+    }
+
+    var isWindowVisible: Bool {
+        guard let window else { return false }
+        return !window.isMiniaturized && window.occlusionState.contains(.visible) && !isHiddenOrHasHiddenAncestor
+    }
+
+    var isDisplayLinkRunning: Bool { displayLink != nil }
+
+    override init(frame frameRect: NSRect, options: [String: Any]? = nil) {
+        super.init(frame: frameRect, options: options)
+        configureBaseSCNView()
+    }
+
+    required init?(coder: NSCoder) {
+        super.init(coder: coder)
+        configureBaseSCNView()
+    }
+
+    func configureBaseSCNView() {
+        wantsLayer = true
+        backgroundColor = .clear
+        antialiasingMode = .multisampling4X
+        autoenablesDefaultLighting = false
+        allowsCameraControl = false
+        rendersContinuously = false
+    }
+
+    func removeWindowObservers() {
+        for observer in windowObservers {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        windowObservers.removeAll()
+    }
+
+    private func installWindowObservers(for window: NSWindow) {
+        removeWindowObservers()
+        let center = NotificationCenter.default
+        let names: [Notification.Name] = [
+            NSWindow.didChangeOcclusionStateNotification,
+            NSWindow.didMiniaturizeNotification,
+            NSWindow.didDeminiaturizeNotification
+        ]
+        windowObservers = names.map { name in
+            center.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.onWindowVisibilityChanged(visible: self.isWindowVisible)
+                }
+            }
+        }
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if let window {
+            installWindowObservers(for: window)
+            onWindowVisibilityChanged(visible: isWindowVisible)
+        } else {
+            removeWindowObservers()
+            onWindowVisibilityChanged(visible: false)
+        }
+    }
+
+    func startDisplayLink() {
+        guard isWindowVisible, displayLink == nil else { return }
+        let proxy = SpaceXDisplayLinkProxy { [weak self] in
+            self?.onDisplayTick()
+        }
+        let link = self.displayLink(target: proxy, selector: #selector(SpaceXDisplayLinkProxy.handleDisplayLink(_:)))
+        link.add(to: .main, forMode: .common)
+        displayLinkProxy = proxy
+        displayLink = link
+    }
+
+    func stopDisplayLink() {
+        displayLink?.invalidate()
+        displayLink = nil
+        displayLinkProxy = nil
+        rendersContinuously = false
+    }
+
+    func teardownBase() {
+        stopDisplayLink()
+        removeWindowObservers()
+        scene = nil
+    }
+
+    func onWindowVisibilityChanged(visible: Bool) {
+        if !visible { stopDisplayLink() }
+    }
+
+    func onDisplayTick() {}
+
+    static func scrollZoomMultiplier(for event: NSEvent) -> Float? {
+        let delta = Float(event.scrollingDeltaY)
+        guard abs(delta) > 0.001 else { return nil }
+        let scale: Float = event.hasPreciseScrollingDeltas ? 0.0055 : 0.06
+        return exp(-delta * scale)
+    }
+
+    static func magnifyZoomMultiplier(for event: NSEvent) -> Float? {
+        guard abs(event.magnification) > 0.0005 else { return nil }
+        return max(0.6, min(1.5, Float(1.0 - event.magnification)))
+    }
+}
+
 // MARK: - Live Transparent HDR SceneKit Flight Viewport
 
 @MainActor
-final class LiveFlightSCNView: SCNView {
+final class LiveFlightSCNView: SpaceXViewportSCNView {
     weak var controller: FlightViewportController?
 
     private var loadedVehicle: SpaceXFlightVehicle?
@@ -142,77 +260,14 @@ final class LiveFlightSCNView: SCNView {
     private var holdTimer: Double = 0.0
 
     // Display-synced driver loop (native 60/120 Hz SceneKit; 25 Hz SwiftUI HUD throttle)
-    private var displayLink: CADisplayLink?
-    private var displayLinkProxy: SpaceXDisplayLinkProxy?
     private var lastTickTime: CFTimeInterval = 0
     private var elapsed: Double = 0
     private var simProgress: Double = 0.0
     private var lastHUDPublishTime: CFTimeInterval = 0
     private var lastHUDMilestoneIdx: Int = -1
-    private nonisolated(unsafe) var windowObservers: [NSObjectProtocol] = []
 
-    deinit {
-        for observer in windowObservers {
-            NotificationCenter.default.removeObserver(observer)
-        }
-    }
-
-    private var isWindowVisible: Bool {
-        guard let window else { return false }
-        return !window.isMiniaturized && window.occlusionState.contains(.visible) && !isHiddenOrHasHiddenAncestor
-    }
-
-    private func removeWindowObservers() {
-        for observer in windowObservers {
-            NotificationCenter.default.removeObserver(observer)
-        }
-        windowObservers.removeAll()
-    }
-
-    private func installWindowObservers(for window: NSWindow) {
-        removeWindowObservers()
-        let center = NotificationCenter.default
-        let names: [Notification.Name] = [
-            NSWindow.didChangeOcclusionStateNotification,
-            NSWindow.didMiniaturizeNotification,
-            NSWindow.didDeminiaturizeNotification
-        ]
-        windowObservers = names.map { name in
-            center.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated {
-                    self?.handleWindowVisibilityChange()
-                }
-            }
-        }
-    }
-
-    private func handleWindowVisibilityChange() {
-        if isWindowVisible {
-            syncPlaybackState()
-        } else {
-            isDragging = false
-            stopLoop()
-        }
-    }
-
-    override init(frame frameRect: NSRect, options: [String: Any]? = nil) {
-        super.init(frame: frameRect, options: options)
-        setupView()
-    }
-
-    required init?(coder: NSCoder) {
-        super.init(coder: coder)
-        setupView()
-    }
-
-    private func setupView() {
-        wantsLayer = true
-        backgroundColor = .clear
-        antialiasingMode = .multisampling4X
-        autoenablesDefaultLighting = false
-        allowsCameraControl = false
-        rendersContinuously = false
-
+    override func configureBaseSCNView() {
+        super.configureBaseSCNView()
         let cam = SCNCamera()
         cam.fieldOfView = 40
         cam.zNear = 0.15
@@ -226,29 +281,24 @@ final class LiveFlightSCNView: SCNView {
         cameraNode.camera = cam
     }
 
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        if let window {
-            installWindowObservers(for: window)
-            handleWindowVisibilityChange()
+    override func onWindowVisibilityChanged(visible: Bool) {
+        if visible {
+            syncPlaybackState()
         } else {
             isDragging = false
-            removeWindowObservers()
             stopLoop()
         }
     }
 
     func teardown() {
         isDragging = false
-        stopLoop()
-        removeWindowObservers()
         if controller?.activeView === self {
             controller?.activeView = nil
         }
         cameraNode.removeFromParentNode()
-        scene = nil
         builtScene = nil
         loadedVehicle = nil
+        teardownBase()
     }
 
     func resetForVehicleSwitch() {
@@ -367,19 +417,16 @@ final class LiveFlightSCNView: SCNView {
     }
 
     override func scrollWheel(with event: NSEvent) {
-        let delta = Float(event.scrollingDeltaY)
-        guard abs(delta) > 0.001 else { return }
+        guard let mult = Self.scrollZoomMultiplier(for: event) else { return }
         captureCurrentCameraAsManualBase()
-        let scale: Float = event.hasPreciseScrollingDeltas ? 0.0055 : 0.06
-        manualZoom = max(0.35, min(2.8, manualZoom * exp(-delta * scale)))
+        manualZoom = max(0.35, min(2.8, manualZoom * mult))
         if window != nil { startLoop() }
     }
 
     override func magnify(with event: NSEvent) {
-        guard abs(event.magnification) > 0.0005 else { return }
+        guard let mult = Self.magnifyZoomMultiplier(for: event) else { return }
         captureCurrentCameraAsManualBase()
-        let factor = Float(1.0 - event.magnification)
-        manualZoom = max(0.35, min(2.8, manualZoom * max(0.6, min(1.5, factor))))
+        manualZoom = max(0.35, min(2.8, manualZoom * mult))
         if window != nil { startLoop() }
     }
 
@@ -396,23 +443,17 @@ final class LiveFlightSCNView: SCNView {
     // MARK: - Display-Synced Loop
 
     private func startLoop() {
-        guard isWindowVisible else { return }
-        guard displayLink == nil else { return }
+        guard isWindowVisible, !isDisplayLinkRunning else { return }
         lastTickTime = CACurrentMediaTime()
-        let proxy = SpaceXDisplayLinkProxy { [weak self] in
-            self?.tick()
-        }
-        let link = self.displayLink(target: proxy, selector: #selector(SpaceXDisplayLinkProxy.handleDisplayLink(_:)))
-        link.add(to: .main, forMode: .common)
-        displayLinkProxy = proxy
-        displayLink = link
+        startDisplayLink()
     }
 
     func stopLoop() {
-        displayLink?.invalidate()
-        displayLink = nil
-        displayLinkProxy = nil
-        rendersContinuously = false
+        stopDisplayLink()
+    }
+
+    override func onDisplayTick() {
+        tick()
     }
 
     private func tick() {

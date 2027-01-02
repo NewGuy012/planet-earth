@@ -855,10 +855,8 @@ private func eulerToQuat(_ e: SIMD3<Float>) -> simd_quatf {
 struct SubPartMotion {
     let node: SCNNode
     let assembledPos: SIMD3<Float>
-    let assembledEuler: SIMD3<Float>
     let assembledQuat: simd_quatf
     let explodedPos: SIMD3<Float>
-    let explodedEuler: SIMD3<Float>
     let explodedQuat: simd_quatf
     let assembledScale: Float
     let explodedScale: Float
@@ -875,10 +873,8 @@ struct SubPartMotion {
     ) {
         self.node = node
         self.assembledPos = assembledPos
-        self.assembledEuler = assembledEuler
         self.assembledQuat = eulerToQuat(assembledEuler)
         self.explodedPos = explodedPos
-        self.explodedEuler = explodedEuler
         self.explodedQuat = eulerToQuat(explodedEuler)
         self.assembledScale = assembledScale
         self.explodedScale = explodedScale
@@ -890,6 +886,7 @@ enum CalloutSide: Int {
     case right = 1
 }
 
+@MainActor
 final class RocketPartRig {
     private static let rimFragmentModifier = """
     #pragma arguments
@@ -912,17 +909,14 @@ final class RocketPartRig {
 
     let id: String
     let label: String
-    let rootNode: SCNNode
+    private(set) var rootNode: SCNNode
     let assembledPos: SIMD3<Float>
-    let assembledEuler: SIMD3<Float>
     let assembledQuat: simd_quatf
     let assembledScale: Float
     let explodedPos: SIMD3<Float>
-    let explodedEuler: SIMD3<Float>
     let explodedQuat: simd_quatf
     let explodedScale: Float
     let isolatedScale: Float
-    let isolatedEuler: SIMD3<Float>
     let isolatedQuat: simd_quatf
     let arcOffset: SIMD3<Float>
     let labelOffsetY: Float
@@ -930,9 +924,8 @@ final class RocketPartRig {
     let calloutSide: CalloutSide
     let focusDistance: Float
     let subParts: [SubPartMotion]
-    let highlightMaterials: [SCNMaterial]
+    private(set) var highlightMaterials: [SCNMaterial] = []
 
-    @MainActor
     init(
         id: String,
         label: String,
@@ -954,40 +947,33 @@ final class RocketPartRig {
     ) {
         self.id = id
         self.label = label
-        // Flatten multi-child static parts (when subParts is empty) to collapse dozens of draw calls into 1-2 per part.
-        let effectiveRoot = (subParts.isEmpty && rootNode.childNodes.count > 1 && !SpaceXRocketSceneBuilder.isBuildingLineup)
-            ? rootNode.flattenedClone()
-            : rootNode
-        self.rootNode = effectiveRoot
+        self.rootNode = rootNode
         self.assembledPos = assembledPos
-        self.assembledEuler = assembledEuler
         self.assembledQuat = eulerToQuat(assembledEuler)
         self.assembledScale = assembledScale
         self.explodedPos = explodedPos
-        self.explodedEuler = explodedEuler
         self.explodedQuat = eulerToQuat(explodedEuler)
         self.explodedScale = explodedScale
         self.isolatedScale = isolatedScale ?? (explodedScale * 1.65)
-        let isoEuler = isolatedEuler ?? explodedEuler
-        self.isolatedEuler = isoEuler
-        self.isolatedQuat = eulerToQuat(isoEuler)
+        self.isolatedQuat = eulerToQuat(isolatedEuler ?? explodedEuler)
         self.arcOffset = arcOffset
         self.labelOffsetY = labelOffsetY
         self.calloutAnchorOffset = calloutAnchorOffset
         self.calloutSide = calloutSide
         self.focusDistance = focusDistance
         self.subParts = subParts
+    }
 
-        // Skip material cloning & rim shader injection for non-interactive lineup previews.
-        if SpaceXRocketSceneBuilder.isBuildingLineup {
-            self.highlightMaterials = []
-            return
+    func prepareInteractive() {
+        // Flatten multi-child static parts (when subParts is empty) to collapse dozens of draw calls into 1-2 per part.
+        if subParts.isEmpty && rootNode.childNodes.count > 1 {
+            rootNode = rootNode.flattenedClone()
         }
         var materialCache: [ObjectIdentifier: SCNMaterial] = [:]
         var visitedGeometries: Set<ObjectIdentifier> = []
         var cloned: [SCNMaterial] = []
         Self.tagAndCloneMaterials(
-            node: effectiveRoot,
+            node: rootNode,
             partID: id,
             materialCache: &materialCache,
             visitedGeometries: &visitedGeometries,
@@ -1065,8 +1051,6 @@ struct BuiltRocketScene {
 
 @MainActor
 enum SpaceXRocketSceneBuilder {
-    static var isBuildingLineup = false
-
     private static func buildParts(for rocket: SpaceXRocket) -> [RocketPartRig] {
         switch rocket.id {
         case .starship: buildStarshipParts(hotspots: rocket.hotspots)
@@ -1078,17 +1062,60 @@ enum SpaceXRocketSceneBuilder {
         }
     }
 
-    static func assembleParts(_ parts: [RocketPartRig], into parent: SCNNode) {
+    static func assembleParts(_ parts: [RocketPartRig], into parent: SCNNode, interactive: Bool = true) {
         for part in parts {
-            part.rootNode.position = SCNVector3(part.assembledPos.x, part.assembledPos.y, part.assembledPos.z)
-            part.rootNode.eulerAngles = SCNVector3(part.assembledEuler.x, part.assembledEuler.y, part.assembledEuler.z)
+            if interactive {
+                part.prepareInteractive()
+            }
+            part.rootNode.simdPosition = part.assembledPos
+            part.rootNode.simdOrientation = part.assembledQuat
             part.rootNode.scale = SCNVector3(part.assembledScale, part.assembledScale, part.assembledScale)
             for sub in part.subParts {
-                sub.node.position = SCNVector3(sub.assembledPos.x, sub.assembledPos.y, sub.assembledPos.z)
-                sub.node.eulerAngles = SCNVector3(sub.assembledEuler.x, sub.assembledEuler.y, sub.assembledEuler.z)
+                sub.node.simdPosition = sub.assembledPos
+                sub.node.simdOrientation = sub.assembledQuat
                 sub.node.scale = SCNVector3(sub.assembledScale, sub.assembledScale, sub.assembledScale)
             }
             parent.addChildNode(part.rootNode)
+        }
+    }
+
+    static func makeTurntableDiscNode(radius: Float, y: Float) -> SCNNode {
+        let floorPlane = SCNPlane(width: CGFloat(radius * 2.2), height: CGFloat(radius * 2.2))
+        floorPlane.materials = [SpaceXMaterialLibrary.shared.turntableDisc]
+        let stageFloorNode = SCNNode(geometry: floorPlane)
+        stageFloorNode.eulerAngles = SCNVector3(-Float.pi * 0.5, 0, 0)
+        stageFloorNode.position = SCNVector3(0, y, 0)
+        stageFloorNode.castsShadow = false
+        return stageFloorNode
+    }
+
+    static func makeLineupFloorNode(width: CGFloat, depth: CGFloat = 10) -> SCNNode {
+        let floorPlane = SCNPlane(width: width, height: depth)
+        floorPlane.materials = [SpaceXMaterialLibrary.shared.studioFloor]
+        let floorNode = SCNNode(geometry: floorPlane)
+        floorNode.eulerAngles = SCNVector3(-Float.pi * 0.5, 0, 0)
+        floorNode.castsShadow = false
+        return floorNode
+    }
+
+    static func normalizeLineupItem(node: SCNNode, targetHeight: Float, xPos: Float, tagName: String) -> SCNNode {
+        let flat = node.flattenedClone()
+        let (bMin, bMax) = flat.boundingBox
+        let rawH = max(0.1, Float(bMax.y - bMin.y))
+        let s = targetHeight / rawH
+        let wrapper = SCNNode()
+        flat.scale = SCNVector3(s, s, s)
+        flat.position = SCNVector3(0, -Float(bMin.y) * s, 0)
+        wrapper.addChildNode(flat)
+        wrapper.position = SCNVector3(xPos, 0, 0)
+        tagSubtree(wrapper, name: tagName)
+        return wrapper
+    }
+
+    static func tagSubtree(_ node: SCNNode, name: String) {
+        node.name = name
+        for child in node.childNodes {
+            tagSubtree(child, name: name)
         }
     }
 
@@ -1121,17 +1148,11 @@ enum SpaceXRocketSceneBuilder {
             assembledDist = 15.4; explodedDist = 12.6; isolatedDist = 4.8; defaultYaw = -0.34; floorRadius = 2.0
         }
 
-        assembleParts(parts, into: vehicleRoot)
+        assembleParts(parts, into: vehicleRoot, interactive: true)
 
         // Subtle turntable disc & soft contact shadow plane flush beneath the assembled vehicle
         let (vMin, _) = vehicleRoot.boundingBox
-        let mats = SpaceXMaterialLibrary.shared
-        let floorPlane = SCNPlane(width: CGFloat(floorRadius * 2.2), height: CGFloat(floorRadius * 2.2))
-        floorPlane.materials = [mats.turntableDisc]
-        let stageFloorNode = SCNNode(geometry: floorPlane)
-        stageFloorNode.eulerAngles = SCNVector3(-Float.pi * 0.5, 0, 0)
-        stageFloorNode.position = SCNVector3(0, Float(vMin.y) - 0.015, 0)
-        stageFloorNode.castsShadow = false
+        let stageFloorNode = makeTurntableDiscNode(radius: floorRadius, y: Float(vMin.y) - 0.015)
         scene.rootNode.addChildNode(stageFloorNode)
 
         return BuiltRocketScene(
@@ -1149,18 +1170,7 @@ enum SpaceXRocketSceneBuilder {
     /// Builds a true-to-scale 3D fleet lineup placing all 6 SpaceX vehicles on a shared studio ground plane.
     static func buildScaleLineupScene() -> (scene: SCNScene, vehicleNodes: [(rocket: SpaceXRocket, node: SCNNode)]) {
         let scene = makeBaseStudioScene(shadowOrthoScale: 10.0)
-        let mats = SpaceXMaterialLibrary.shared
-        isBuildingLineup = true
-        defer { isBuildingLineup = false }
-
-        // Subtle studio ground plane grid at y = 0
-        let floorPlane = SCNPlane(width: 24, height: 10)
-        floorPlane.materials = [mats.studioFloor]
-        let floorNode = SCNNode(geometry: floorPlane)
-        floorNode.eulerAngles = SCNVector3(-Float.pi * 0.5, 0, 0)
-        floorNode.position = SCNVector3(0, 0, 0)
-        floorNode.castsShadow = false
-        scene.rootNode.addChildNode(floorNode)
+        scene.rootNode.addChildNode(makeLineupFloorNode(width: 24))
 
         // Height normalization: 124 m Starship = 9.0 scene units
         let unitsPerMeter: Float = 9.0 / 124.0
@@ -1172,34 +1182,18 @@ enum SpaceXRocketSceneBuilder {
             let rocket = SpaceXCatalog.rocket(id: rid)
             let parts = buildParts(for: rocket)
             let rawHolder = SCNNode()
-            assembleParts(parts, into: rawHolder)
-            let holder = rawHolder.flattenedClone()
-            holder.name = "fleet:\(rid.rawValue)"
-
-            // Compute exact assembled bounding box to scale to real-world height & sit flush at y = 0
-            let (bMin, bMax) = holder.boundingBox
-            let rawHeight = max(0.1, Float(bMax.y - bMin.y))
-            let targetHeight = Float(rocket.heightMeters) * unitsPerMeter
-            let s = targetHeight / rawHeight
-
-            let wrapper = SCNNode()
-            wrapper.name = "fleet:\(rid.rawValue)"
-            holder.scale = SCNVector3(s, s, s)
-            holder.position = SCNVector3(0, -Float(bMin.y) * s, 0)
-            wrapper.addChildNode(holder)
-            wrapper.position = SCNVector3(xPositions[idx], 0, 0)
-            Self.tagFleetSubtree(wrapper, rocketID: rid.rawValue)
-
+            assembleParts(parts, into: rawHolder, interactive: false)
+            let wrapper = normalizeLineupItem(
+                node: rawHolder,
+                targetHeight: Float(rocket.heightMeters) * unitsPerMeter,
+                xPos: xPositions[idx],
+                tagName: "fleet:\(rid.rawValue)"
+            )
             scene.rootNode.addChildNode(wrapper)
             result.append((rocket, wrapper))
         }
 
         return (scene, result)
-    }
-
-    private static func tagFleetSubtree(_ node: SCNNode, rocketID: String) {
-        node.name = "fleet:\(rocketID)"
-        for c in node.childNodes { tagFleetSubtree(c, rocketID: rocketID) }
     }
 
     // MARK: - Studio Lighting Scene
