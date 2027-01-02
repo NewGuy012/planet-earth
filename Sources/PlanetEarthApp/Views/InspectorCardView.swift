@@ -31,6 +31,7 @@ struct InspectorCardView: View {
     @State private var isPinHovering = false
     @State private var hoveredInteriorLayerIndex: Int? = nil
     @State private var isSurfaceExpanded = true
+    @State private var isFunFactsExpanded = true
     @State private var isInteriorExpanded = false
 
     private var isDragging: Bool { liveTranslation != nil }
@@ -107,6 +108,7 @@ struct InspectorCardView: View {
         .onChange(of: target) { _, _ in
             hoveredInteriorLayerIndex = nil
             isSurfaceExpanded = true
+            isFunFactsExpanded = true
             isInteriorExpanded = false
             syncInteriorHighlight()
         }
@@ -454,6 +456,8 @@ struct InspectorCardView: View {
             }
         }
 
+        signatureRecordBanner(b.signatureRecord)
+
         LazyVGrid(columns: AtlasLayout.twoColumns, spacing: 8) {
             StatTile(label: "Diameter", value: "\(Int(b.diameterKm.rounded()).formatted()) km")
             StatTile(label: "Gravity", value: String(format: "%.2f m/s²", b.gravityMS2))
@@ -538,6 +542,8 @@ struct InspectorCardView: View {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .strokeBorder(.cyan.opacity(0.18), lineWidth: 0.6)
         )
+
+        funFactsSection(b.funFacts)
 
         if vm.overlays.interiorCutaway && !vm.isSolarSystemView && vm.activeBody.id == b.id {
             interiorLayersSection(b)
@@ -634,6 +640,8 @@ struct InspectorCardView: View {
             pill(lm.yearBuilt, color: .white.opacity(0.75))
         }
 
+        signatureRecordBanner(lm.signatureRecord)
+
         LazyVGrid(columns: AtlasLayout.twoColumns, spacing: 8) {
             StatTile(label: "Scale", value: lm.dimensions)
             StatTile(label: "Elevation", value: "\(Int(lm.elevationMeters.rounded()).formatted()) m")
@@ -644,10 +652,7 @@ struct InspectorCardView: View {
             .foregroundStyle(.white.opacity(0.86))
             .fixedSize(horizontal: false, vertical: true)
 
-        Text("“\(lm.highlightFact)”")
-            .scaledFont(size: 11)
-            .italic()
-            .foregroundStyle(.yellow.opacity(0.9))
+        funFactsSection(lm.funFacts)
 
         if LandmarkCatalog.landmarks(for: lm.bodyID).count > 1 {
             StepNavigationButtons(
@@ -1166,6 +1171,81 @@ struct InspectorCardView: View {
                 .accessibilityLabel("Close inspector")
             }
             .animation(.spring(response: 0.24, dampingFraction: 0.85), value: isDisplaced)
+        }
+    }
+
+    private func signatureRecordBanner(_ record: String) -> some View {
+        HStack(spacing: 7) {
+            Image(systemName: "trophy.fill")
+                .scaledFont(size: 10.5, weight: .semibold)
+                .foregroundStyle(.yellow)
+            Text(record)
+                .scaledFont(size: 11.5, weight: .semibold, design: .rounded)
+                .foregroundStyle(.yellow.opacity(0.95))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.yellow.opacity(0.10), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(.yellow.opacity(0.26), lineWidth: 0.6)
+        )
+    }
+
+    @ViewBuilder
+    private func funFactsSection(_ facts: [String]) -> some View {
+        if !facts.isEmpty {
+            VStack(alignment: .leading, spacing: isFunFactsExpanded ? 7 : 0) {
+                Button {
+                    withAnimation(.spring(response: 0.26, dampingFraction: 0.86)) {
+                        isFunFactsExpanded.toggle()
+                    }
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "sparkles")
+                            .scaledFont(size: 9.5, weight: .semibold)
+                            .foregroundStyle(.yellow)
+                        Text("DID YOU KNOW?")
+                            .scaledFont(size: 9, weight: .bold, design: .rounded)
+                            .tracking(0.7)
+                            .foregroundStyle(.yellow.opacity(0.92))
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .scaledFont(size: 9, weight: .semibold)
+                            .foregroundStyle(.yellow.opacity(0.7))
+                            .rotationEffect(.degrees(isFunFactsExpanded ? 90 : 0))
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(isFunFactsExpanded ? "Collapse fun facts" : "Expand fun facts")
+
+                if isFunFactsExpanded {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(facts, id: \.self) { fact in
+                            HStack(alignment: .top, spacing: 7) {
+                                Circle()
+                                    .fill(Color.yellow.opacity(0.85))
+                                    .frame(width: 4.5, height: 4.5)
+                                    .padding(.top, 5.5)
+                                Text(fact)
+                                    .scaledFont(size: 11.5)
+                                    .foregroundStyle(.white.opacity(0.88))
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(.yellow.opacity(0.20), lineWidth: 0.6)
+            )
         }
     }
 
