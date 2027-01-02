@@ -36,7 +36,22 @@ struct SpaceXProfileView: View {
     private enum ComponentInspectorTab: String, CaseIterable {
         case overview = "Overview"
         case inFlight = "In flight"
+        case engineering = "Engineering"
         case evolution = "Evolution"
+    }
+
+    private var inspectorWidth: CGFloat {
+        min(380, 318 * upScale)
+    }
+
+    private var inspectorMargin: CGFloat {
+        inspectorWidth + 36
+    }
+
+    private func resetStudioForSelection() {
+        isolatedPartID = nil
+        explodeAmount = 0.0
+        showAssembledLabels = true
     }
 
     var body: some View {
@@ -94,18 +109,17 @@ struct SpaceXProfileView: View {
         .onChange(of: vm.spaceXTab) { _, newTab in
             isStageFocused = true
             flightController.setPlaying(newTab == .flight)
-            isolatedPartID = nil
-            explodeAmount = 0.0
+            resetStudioForSelection()
             syncSelectedPart(for: newTab)
         }
         .onChange(of: vm.activeSpaceXRocket.id) { _, _ in
-            isolatedPartID = nil
+            resetStudioForSelection()
             if vm.spaceXTab == .rocketFleet {
                 selectedPartID = vm.activeSpaceXRocket.hotspots.first?.id
             }
         }
         .onChange(of: vm.activeSpaceXEngine.id) { _, _ in
-            isolatedPartID = nil
+            resetStudioForSelection()
             if vm.spaceXTab == .engines {
                 selectedPartID = vm.activeSpaceXEngine.hotspots.first?.id
                 if inspectorTab == .evolution && vm.activeSpaceXEngine.evolution.isEmpty {
@@ -279,7 +293,7 @@ struct SpaceXProfileView: View {
                 SpaceXPillButton(label, isActive: active, horizontalPadding: 7.5) {
                     vm.activeSpaceXEngine = eng
                     engineCompareMode = nil
-                    isolatedPartID = nil
+                    resetStudioForSelection()
                 }
             }
 
@@ -292,7 +306,7 @@ struct SpaceXProfileView: View {
             SpaceXPillButton("Compare", systemImage: "ruler", isActive: comparing, style: .solidWhite, horizontalPadding: 9.5) {
                 withAnimation(.easeOut(duration: 0.18)) {
                     engineCompareMode = comparing ? nil : .raptorEvolution
-                    isolatedPartID = nil
+                    resetStudioForSelection()
                 }
             }
         }
@@ -326,7 +340,7 @@ struct SpaceXProfileView: View {
                 SpaceXPillButton(label, isActive: active, horizontalPadding: 9) {
                     vm.activeSpaceXRocket = r
                     scaleCompareMode = false
-                    isolatedPartID = nil
+                    resetStudioForSelection()
                 }
             }
 
@@ -338,7 +352,7 @@ struct SpaceXProfileView: View {
             SpaceXPillButton("Scale", systemImage: "ruler", isActive: scaleCompareMode, style: .solidWhite, horizontalPadding: 10) {
                 withAnimation(.easeOut(duration: 0.18)) {
                     scaleCompareMode.toggle()
-                    isolatedPartID = nil
+                    resetStudioForSelection()
                 }
             }
         }
@@ -402,7 +416,7 @@ struct SpaceXProfileView: View {
                 isolatedPartID: isolatedPartID,
                 showAssembledLabels: showAssembledLabels,
                 inspectorOpen: inspectorVisible,
-                inspectorMargin: min(360, 296 * upScale) + 36,
+                inspectorMargin: inspectorMargin,
                 controller: viewportController,
                 onSelectPart: { pid in
                     withAnimation(.easeOut(duration: 0.18)) {
@@ -429,6 +443,8 @@ struct SpaceXProfileView: View {
                 controller: viewportController,
                 activePartID: activePart?.id,
                 isComparing: isComparing,
+                inspectorOpen: inspectorVisible,
+                inspectorMargin: inspectorMargin,
                 onSelectLabel: { rawID in
                     if isComparing {
                         let cleanID = rawID.split(separator: ":").last.map(String.init) ?? rawID
@@ -469,75 +485,80 @@ struct SpaceXProfileView: View {
                 }
             }
 
-            // Airy Floating Right Glass Inspector (collapsible)
+            // Compact Content-Hugging Right Glass Inspector (collapsible, top-right pinned)
             if !isComparing {
-                HStack {
-                    Spacer()
-                    if showInspector {
-                        Group {
-                            if isEngine {
-                                studioInspectorCard(
-                                    era: engine.era,
-                                    subtitle: "\(engine.propellants) · \(engine.cycle)",
-                                    subtitleLineLimit: 2,
-                                    statRows: [
-                                        [("THRUST", engine.thrust), ("SPECIFIC IMPULSE", engine.specificImpulse)],
-                                        [("CHAMBER PRESSURE", engine.chamberPressure), ("DRY MASS", engine.dryMass)],
-                                        [("VEHICLES", engine.vehicles)]
-                                    ],
-                                    hotspots: engine.hotspots,
-                                    activePart: activePart,
-                                    tabs: engine.evolution.isEmpty ? [.overview, .inFlight] : [.overview, .inFlight, .evolution],
-                                    evolution: engine.evolution,
-                                    showRaptorCompare: engine.id == .raptor3,
-                                    linkLabel: "Rocket",
-                                    linkHelp: "Inspect linked rocket in Fleet",
-                                    onLinkAction: {
-                                        vm.activeSpaceXRocket = SpaceXCatalog.rocket(id: engine.linkedRocketID)
-                                        scaleCompareMode = false
-                                        vm.spaceXTab = .rocketFleet
-                                    }
-                                )
-                            } else {
-                                studioInspectorCard(
-                                    era: rocket.era,
-                                    subtitle: "\(rocket.propellant) · \(rocket.reusability)",
-                                    subtitleLineLimit: 1,
-                                    statRows: [
-                                        [("HEIGHT", String(format: "%.1f m", rocket.heightMeters)), (rocket.widthLabel, String(format: "%.1f m", rocket.diameterMeters))],
-                                        [("THRUST", rocket.thrustKN), ("PAYLOAD", rocket.payloadLEO)]
-                                    ],
-                                    hotspots: rocket.hotspots,
-                                    activePart: activePart,
-                                    tabs: [.overview, .inFlight],
-                                    evolution: [],
-                                    showRaptorCompare: false,
-                                    linkLabel: "Flight",
-                                    linkHelp: "Open flight profile",
-                                    onLinkAction: {
-                                        vm.selectSpaceXFlightVehicle(SpaceXFlightVehicle.from(rocketID: rocket.id))
-                                        vm.spaceXTab = .flight
-                                    }
-                                )
+                VStack {
+                    HStack {
+                        Spacer()
+                        if showInspector {
+                            Group {
+                                if isEngine {
+                                    studioInspectorCard(
+                                        era: engine.era,
+                                        subtitle: "\(engine.propellants) · \(engine.cycle)",
+                                        statRows: [
+                                            [("THRUST", engine.thrust), ("SPECIFIC IMPULSE", engine.specificImpulse)],
+                                            [("CHAMBER PRESSURE", engine.chamberPressure), ("DRY MASS", engine.dryMass)],
+                                            [("VEHICLES", engine.vehicles)]
+                                        ],
+                                        engineering: engine.engineering,
+                                        hotspots: engine.hotspots,
+                                        activePart: activePart,
+                                        tabs: engine.evolution.isEmpty
+                                            ? [.overview, .inFlight, .engineering]
+                                            : [.overview, .inFlight, .engineering, .evolution],
+                                        evolution: engine.evolution,
+                                        showRaptorCompare: engine.id == .raptor3,
+                                        linkLabel: "Rocket",
+                                        linkHelp: "Inspect linked rocket in Fleet",
+                                        onLinkAction: {
+                                            vm.activeSpaceXRocket = SpaceXCatalog.rocket(id: engine.linkedRocketID)
+                                            scaleCompareMode = false
+                                            vm.spaceXTab = .rocketFleet
+                                        }
+                                    )
+                                } else {
+                                    studioInspectorCard(
+                                        era: rocket.era,
+                                        subtitle: "\(rocket.propellant) · \(rocket.reusability)",
+                                        statRows: [
+                                            [("HEIGHT", String(format: "%.1f m", rocket.heightMeters)), (rocket.widthLabel, String(format: "%.1f m", rocket.diameterMeters))],
+                                            [("THRUST", rocket.thrustKN), ("PAYLOAD", rocket.payloadLEO)]
+                                        ],
+                                        engineering: rocket.engineering,
+                                        hotspots: rocket.hotspots,
+                                        activePart: activePart,
+                                        tabs: [.overview, .inFlight, .engineering],
+                                        evolution: [],
+                                        showRaptorCompare: false,
+                                        linkLabel: "Flight",
+                                        linkHelp: "Open flight profile",
+                                        onLinkAction: {
+                                            vm.selectSpaceXFlightVehicle(SpaceXFlightVehicle.from(rocketID: rocket.id))
+                                            vm.spaceXTab = .flight
+                                        }
+                                    )
+                                }
                             }
-                        }
-                        .frame(width: min(360, 296 * upScale))
-                        .transition(.move(edge: .trailing).combined(with: .opacity))
-                    } else {
-                        Button {
-                            withAnimation(.spring(response: 0.30, dampingFraction: 0.86)) {
-                                showInspector = true
+                            .frame(width: inspectorWidth)
+                            .transition(.move(edge: .trailing).combined(with: .opacity))
+                        } else {
+                            Button {
+                                withAnimation(.spring(response: 0.30, dampingFraction: 0.86)) {
+                                    showInspector = true
+                                }
+                            } label: {
+                                Image(systemName: "sidebar.right")
+                                    .scaledFont(size: 12, weight: .semibold)
+                                    .foregroundStyle(.white.opacity(0.82))
+                                    .frame(width: 32 * upScale, height: 32 * upScale)
+                                    .atlasGlassCapsule()
                             }
-                        } label: {
-                            Image(systemName: "sidebar.right")
-                                .scaledFont(size: 12, weight: .semibold)
-                                .foregroundStyle(.white.opacity(0.82))
-                                .frame(width: 32 * upScale, height: 32 * upScale)
-                                .atlasGlassCapsule()
+                            .buttonStyle(.plain)
+                            .help("Show inspector")
                         }
-                        .buttonStyle(.plain)
-                        .help("Show inspector")
                     }
+                    Spacer(minLength: 0)
                 }
                 .padding(.trailing, 18)
                 .padding(.top, contentTopInset)
@@ -565,19 +586,19 @@ struct SpaceXProfileView: View {
         if isEngine, let eid = SpaceXEngineID(rawValue: rawID) {
             vm.activeSpaceXEngine = SpaceXEngineCatalog.engine(id: eid)
             engineCompareMode = nil
-            isolatedPartID = nil
+            resetStudioForSelection()
         } else if !isEngine, let rid = SpaceXRocketID(rawValue: rawID) {
             vm.activeSpaceXRocket = SpaceXCatalog.rocket(id: rid)
             scaleCompareMode = false
-            isolatedPartID = nil
+            resetStudioForSelection()
         }
     }
 
     private func studioInspectorCard(
         era: String,
         subtitle: String,
-        subtitleLineLimit: Int,
         statRows: [[(String, String)]],
+        engineering: SpaceXEngineeringNotes,
         hotspots: [SpaceXStageHotspot],
         activePart: SpaceXStageHotspot?,
         tabs: [ComponentInspectorTab],
@@ -589,19 +610,94 @@ struct SpaceXProfileView: View {
     ) -> some View {
         let effectiveTab = tabs.contains(inspectorTab) ? inspectorTab : .overview
 
-        return VStack(alignment: .leading, spacing: 13) {
+        let tabBody = VStack(alignment: .leading, spacing: 10) {
+            switch effectiveTab {
+            case .evolution where !evolution.isEmpty:
+                ForEach(evolution) { row in
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text(row.name)
+                                .scaledFont(size: 11.5, weight: .semibold, design: .rounded)
+                                .foregroundStyle(.white)
+                            Spacer(minLength: 4)
+                            Text("\(row.thrust) · \(row.pressure)")
+                                .scaledFont(size: 9.5, weight: .semibold, design: .monospaced)
+                                .foregroundStyle(.white.opacity(0.75))
+                                .fixedSize(horizontal: false, vertical: true)
+                                .multilineTextAlignment(.trailing)
+                        }
+                        Text("\(row.mass) — \(row.note)")
+                            .scaledFont(size: 10.5)
+                            .lineSpacing(2)
+                            .foregroundStyle(.white.opacity(0.68))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.bottom, 4)
+                    if row.id != evolution.last?.id {
+                        Rectangle().fill(.white.opacity(0.08)).frame(height: 0.5)
+                    }
+                }
+                if showRaptorCompare {
+                    Button {
+                        withAnimation(.easeOut(duration: 0.18)) {
+                            engineCompareMode = .raptorEvolution
+                            resetStudioForSelection()
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Text("Compare Raptor 1–3 in 3D")
+                            Image(systemName: "arrow.up.right")
+                                .scaledFont(size: 9, weight: .bold)
+                        }
+                        .scaledFont(size: 10.5, weight: .semibold)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                        .background(.white.opacity(0.10), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+
+            case .engineering:
+                engineeringSection(label: "FIRST PRINCIPLES", text: engineering.firstPrinciples)
+                Rectangle().fill(.white.opacity(0.08)).frame(height: 0.5)
+                engineeringSection(label: "VERTICAL INTEGRATION", text: engineering.verticalIntegration)
+                Rectangle().fill(.white.opacity(0.08)).frame(height: 0.5)
+                engineeringSection(label: "RAPID ITERATION & HERITAGE", text: engineering.rapidIteration)
+
+            case .overview, .inFlight, .evolution:
+                if let part = activePart {
+                    Text(effectiveTab == .inFlight ? part.inFlight : part.specs)
+                        .scaledFont(size: 11.5)
+                        .lineSpacing(2.6)
+                        .foregroundStyle(.white.opacity(0.82))
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    if !part.metrics.isEmpty {
+                        Rectangle().fill(.white.opacity(0.10)).frame(height: 0.5)
+                        HStack(alignment: .top, spacing: 14) {
+                            ForEach(part.metrics, id: \.label) { m in
+                                hairlineStat(m.label.uppercased(), m.value)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        return VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(era.uppercased())
                         .scaledFont(size: 8.5, weight: .semibold, design: .monospaced)
                         .tracking(1.0)
                         .foregroundStyle(.white.opacity(0.45))
+                        .fixedSize(horizontal: false, vertical: true)
                     Text(subtitle)
                         .scaledFont(size: 10.5, weight: .medium)
                         .foregroundStyle(.white.opacity(0.68))
-                        .lineLimit(subtitleLineLimit)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                Spacer()
+                Spacer(minLength: 4)
                 Button {
                     withAnimation(.spring(response: 0.30, dampingFraction: 0.86)) {
                         showInspector = false
@@ -618,12 +714,12 @@ struct SpaceXProfileView: View {
                 .accessibilityLabel("Collapse inspector")
             }
 
-            VStack(spacing: 9) {
+            VStack(spacing: 8) {
                 ForEach(Array(statRows.enumerated()), id: \.offset) { idx, row in
                     if idx > 0 {
                         Rectangle().fill(.white.opacity(0.10)).frame(height: 0.5)
                     }
-                    HStack(spacing: 14) {
+                    HStack(alignment: .top, spacing: 14) {
                         ForEach(row, id: \.0) { label, value in
                             hairlineStat(label, value)
                         }
@@ -631,13 +727,19 @@ struct SpaceXProfileView: View {
                 }
             }
 
+            Text(engineering.summary)
+                .scaledFont(size: 11)
+                .lineSpacing(2.2)
+                .foregroundStyle(.white.opacity(0.68))
+                .fixedSize(horizontal: false, vertical: true)
+
             Rectangle().fill(.white.opacity(0.16)).frame(height: 0.5)
 
             if let part = activePart {
                 let partIdx = hotspots.firstIndex(of: part) ?? 0
                 let isIsolated = (isolatedPartID == part.id)
 
-                VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 9) {
                     HStack(spacing: 6) {
                         Text(part.section)
                             .scaledFont(size: 8.5, weight: .bold, design: .monospaced)
@@ -664,101 +766,47 @@ struct SpaceXProfileView: View {
                         Text(part.label)
                             .scaledFont(size: 16, weight: .semibold, design: .rounded)
                             .foregroundStyle(.white)
+                            .fixedSize(horizontal: false, vertical: true)
                         Text(part.subtitle)
                             .scaledFont(size: 11)
                             .foregroundStyle(.white.opacity(0.52))
+                            .fixedSize(horizontal: false, vertical: true)
                     }
 
-                    HStack(spacing: 14) {
-                        ForEach(tabs, id: \.self) { tab in
-                            let sel = (effectiveTab == tab)
-                            Button {
-                                withAnimation(.easeOut(duration: 0.14)) {
-                                    inspectorTab = tab
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 12) {
+                            ForEach(tabs, id: \.self) { tab in
+                                let sel = (effectiveTab == tab)
+                                Button {
+                                    withAnimation(.easeOut(duration: 0.14)) {
+                                        inspectorTab = tab
+                                    }
+                                } label: {
+                                    VStack(spacing: 4) {
+                                        Text(tab.rawValue)
+                                            .scaledFont(size: 11, weight: sel ? .semibold : .regular)
+                                            .foregroundStyle(sel ? .white : .white.opacity(0.48))
+                                        Rectangle()
+                                            .fill(sel ? .white : .clear)
+                                            .frame(height: 1.5)
+                                    }
+                                    .fixedSize(horizontal: true, vertical: false)
                                 }
-                            } label: {
-                                VStack(spacing: 4) {
-                                    Text(tab.rawValue)
-                                        .scaledFont(size: 11, weight: sel ? .semibold : .regular)
-                                        .foregroundStyle(sel ? .white : .white.opacity(0.48))
-                                    Rectangle()
-                                        .fill(sel ? .white : .clear)
-                                        .frame(height: 1.5)
-                                }
-                                .fixedSize(horizontal: true, vertical: false)
+                                .buttonStyle(.plain)
                             }
-                            .buttonStyle(.plain)
                         }
-                        Spacer()
                     }
                     .overlay(alignment: .bottom) {
                         Rectangle().fill(.white.opacity(0.10)).frame(height: 0.5)
                     }
 
-                    ScrollView(.vertical, showsIndicators: false) {
-                        VStack(alignment: .leading, spacing: 11) {
-                            if effectiveTab == .evolution && !evolution.isEmpty {
-                                ForEach(evolution) { row in
-                                    VStack(alignment: .leading, spacing: 3) {
-                                        HStack {
-                                            Text(row.name)
-                                                .scaledFont(size: 11.5, weight: .semibold, design: .rounded)
-                                                .foregroundStyle(.white)
-                                            Spacer()
-                                            Text("\(row.thrust) · \(row.pressure)")
-                                                .scaledFont(size: 9.5, weight: .semibold, design: .monospaced)
-                                                .foregroundStyle(.white.opacity(0.75))
-                                        }
-                                        Text("\(row.mass) — \(row.note)")
-                                            .scaledFont(size: 10.5)
-                                            .lineSpacing(2)
-                                            .foregroundStyle(.white.opacity(0.68))
-                                            .fixedSize(horizontal: false, vertical: true)
-                                    }
-                                    .padding(.bottom, 4)
-                                    if row.id != evolution.last?.id {
-                                        Rectangle().fill(.white.opacity(0.08)).frame(height: 0.5)
-                                    }
-                                }
-                                if showRaptorCompare {
-                                    Button {
-                                        withAnimation(.easeOut(duration: 0.18)) {
-                                            engineCompareMode = .raptorEvolution
-                                            isolatedPartID = nil
-                                        }
-                                    } label: {
-                                        HStack(spacing: 5) {
-                                            Text("Compare Raptor 1–3 in 3D")
-                                            Image(systemName: "arrow.up.right")
-                                                .scaledFont(size: 9, weight: .bold)
-                                        }
-                                        .scaledFont(size: 10.5, weight: .semibold)
-                                        .frame(maxWidth: .infinity)
-                                        .padding(.vertical, 6)
-                                        .background(.white.opacity(0.10), in: Capsule())
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                            } else {
-                                Text(effectiveTab == .overview ? part.specs : part.inFlight)
-                                    .scaledFont(size: 11.5)
-                                    .lineSpacing(2.6)
-                                    .foregroundStyle(.white.opacity(0.82))
-                                    .fixedSize(horizontal: false, vertical: true)
-
-                                if !part.metrics.isEmpty {
-                                    Rectangle().fill(.white.opacity(0.10)).frame(height: 0.5)
-                                    HStack(spacing: 14) {
-                                        ForEach(part.metrics, id: \.label) { m in
-                                            hairlineStat(m.label.uppercased(), m.value)
-                                        }
-                                    }
-                                }
-                            }
+                    // Hug content tightly when viewport height allows; scroll cleanly only on short windows.
+                    ViewThatFits(in: .vertical) {
+                        tabBody
+                        ScrollView(.vertical, showsIndicators: false) {
+                            tabBody
                         }
                     }
-
-                    Spacer(minLength: 0)
 
                     HStack(spacing: 8) {
                         Button {
@@ -791,11 +839,26 @@ struct SpaceXProfileView: View {
                         .buttonStyle(.plain)
                         .help(linkHelp)
                     }
+                    .padding(.top, 2)
                 }
             }
         }
-        .padding(18)
+        .padding(16)
         .atlasGlassCard(cornerRadius: 20)
+    }
+
+    private func engineeringSection(label: String, text: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(label)
+                .scaledFont(size: 8, weight: .bold, design: .monospaced)
+                .tracking(0.9)
+                .foregroundStyle(.white.opacity(0.46))
+            Text(text)
+                .scaledFont(size: 11)
+                .lineSpacing(2.3)
+                .foregroundStyle(.white.opacity(0.82))
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     private func hairlineStat(_ label: String, _ value: String) -> some View {
@@ -808,8 +871,7 @@ struct SpaceXProfileView: View {
                 .scaledFont(size: 12, weight: .semibold, design: .monospaced)
                 .monospacedDigit()
                 .foregroundStyle(.white.opacity(0.95))
-                .lineLimit(1)
-                .minimumScaleFactor(0.78)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -1547,6 +1609,8 @@ private struct SpaceXProjectedLabelsOverlay: View {
     let controller: RocketViewportController
     let activePartID: String?
     let isComparing: Bool
+    let inspectorOpen: Bool
+    let inspectorMargin: CGFloat
     let onSelectLabel: (String) -> Void
 
     var body: some View {
@@ -1557,19 +1621,16 @@ private struct SpaceXProjectedLabelsOverlay: View {
                     for lbl in labels where lbl.isAssembledCallout {
                         guard let anchor = lbl.anchorPoint else { continue }
                         let isSel = (lbl.id == activePartID)
-                        let edgeX = lbl.point.x + (lbl.side < 0 ? 54 : -54)
-                        let clampedEnd = CGPoint(
-                            x: max(20, min(size.width - 20, edgeX)),
-                            y: max(68, min(size.height - 84, lbl.point.y))
-                        )
+                        let clampedY = max(68, min(size.height - 84, lbl.point.y))
+                        let leadX = max(18, min(size.width - 18, lbl.point.x + (lbl.side < 0 ? 4 : -4)))
                         let elbowX = lbl.side < 0
-                            ? max(anchor.x - 16, clampedEnd.x + 12)
-                            : min(anchor.x + 16, clampedEnd.x - 12)
+                            ? min(anchor.x, max(leadX, anchor.x - 16))
+                            : max(anchor.x, min(leadX, anchor.x + 16))
                         let lineColor = Color.white.opacity(isSel ? 0.72 : 0.30)
                         let path = Path { p in
                             p.move(to: anchor)
-                            p.addLine(to: CGPoint(x: elbowX, y: clampedEnd.y))
-                            p.addLine(to: clampedEnd)
+                            p.addLine(to: CGPoint(x: elbowX, y: clampedY))
+                            p.addLine(to: CGPoint(x: leadX, y: clampedY))
                         }
                         ctx.stroke(path, with: .color(lineColor), style: StrokeStyle(lineWidth: isSel ? 1.0 : 0.7, lineCap: .round, lineJoin: .round))
                         ctx.fill(
@@ -1584,14 +1645,16 @@ private struct SpaceXProjectedLabelsOverlay: View {
             GeometryReader { geo in
                 ForEach(labels) { lbl in
                     let isSel = !isComparing && (lbl.id == activePartID)
-                    Button {
+                    let pill = Button {
                         onSelectLabel(lbl.id)
                     } label: {
                         VStack(spacing: 1) {
                             Text(lbl.text)
                                 .scaledFont(size: lbl.isAssembledCallout ? 10 : 10.5, weight: isSel ? .semibold : .medium, design: .rounded)
                                 .foregroundStyle(.white.opacity(isSel ? 0.98 : 0.80))
-                                .lineLimit(1)
+                                .lineLimit(lbl.isAssembledCallout ? 2 : 1)
+                                .multilineTextAlignment(lbl.side < 0 ? .trailing : .leading)
+                                .fixedSize(horizontal: false, vertical: true)
                             if let sub = lbl.subtext {
                                 Text(sub)
                                     .scaledFont(size: 8.5, weight: .semibold, design: .monospaced)
@@ -1604,10 +1667,27 @@ private struct SpaceXProjectedLabelsOverlay: View {
                         .overlay(Capsule().strokeBorder(.white.opacity(isSel ? 0.45 : 0.14), lineWidth: 0.6))
                     }
                     .buttonStyle(.plain)
-                    .position(
-                        x: max(70, min(geo.size.width - 70, lbl.point.x)),
-                        y: max(68, min(geo.size.height - 84, lbl.point.y))
-                    )
+
+                    let clampedY = max(68, min(geo.size.height - 84, lbl.point.y))
+                    if lbl.isAssembledCallout && lbl.side != 0 {
+                        // Align trailing edge to lbl.point.x on left, leading edge to lbl.point.x on right.
+                        let edgeMargin: CGFloat = 14
+                        let rightBound = inspectorOpen ? max(lbl.point.x + 80, geo.size.width - inspectorMargin) : (geo.size.width - edgeMargin)
+                        let availW = lbl.side < 0
+                            ? max(80, lbl.point.x - edgeMargin)
+                            : max(80, rightBound - lbl.point.x)
+                        let centerX = lbl.side < 0
+                            ? edgeMargin + availW * 0.5
+                            : lbl.point.x + availW * 0.5
+                        pill
+                            .frame(width: availW, alignment: lbl.side < 0 ? .trailing : .leading)
+                            .position(x: centerX, y: clampedY)
+                    } else {
+                        pill.position(
+                            x: max(70, min(geo.size.width - 70, lbl.point.x)),
+                            y: clampedY
+                        )
+                    }
                 }
             }
         }

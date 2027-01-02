@@ -175,9 +175,9 @@ final class InteractiveRocketSCNView: SpaceXViewportSCNView {
     private var activeFocusDist: Float = 6.5
     private var currentFocusBlend: Float = 0.0
     private var targetFocusBlend: Float = 0.0
-    private var showAssembledLabels: Bool = false
+    private var showAssembledLabels: Bool = true
     private var inspectorOpen: Bool = true
-    private var inspectorMargin: CGFloat = 332
+    private var inspectorMargin: CGFloat = 354
     private var currentInspectorShift: Float = 0.0
     private var targetInspectorShift: Float = 1.0
     private var activeIsolatedTrackID: String?
@@ -194,15 +194,15 @@ final class InteractiveRocketSCNView: SpaceXViewportSCNView {
 
     // Display-synced CADisplayLink driver (sleeps at 0% CPU when settled)
     private var lastTickTime: CFTimeInterval = 0
+    private var postRebuildFramesRemaining: Int = 0
     private var lastAppliedPartMorph: (explode: Float, isolate: Float, isoID: String?)?
     private var lastLabels: [ProjectedPartLabel] = []
     private var pendingLabelPublish = false
 
     override func onWindowVisibilityChanged(visible: Bool) {
         if visible {
-            if autoSpin || !isCameraSettled() {
-                kickAnimationLoop()
-            }
+            postRebuildFramesRemaining = max(postRebuildFramesRemaining, 2)
+            kickAnimationLoop()
         } else {
             isDragging = false
             NSCursor.arrow.set()
@@ -400,6 +400,8 @@ final class InteractiveRocketSCNView: SpaceXViewportSCNView {
         lineupItems = []
         builtScene = nil
         lastAppliedPartMorph = nil
+        lastLabels = []
+        postRebuildFramesRemaining = 2
 
         switch subject {
         case .rocketScale:
@@ -451,6 +453,7 @@ final class InteractiveRocketSCNView: SpaceXViewportSCNView {
         }
 
         applyTransformsImmediately()
+        SCNTransaction.flush()
         updateProjectedLabels(deferred: true)
     }
 
@@ -744,7 +747,10 @@ final class InteractiveRocketSCNView: SpaceXViewportSCNView {
         applyTransformsImmediately()
         updateProjectedLabels()
 
-        let settled = !autoSpin && isCameraSettled()
+        if postRebuildFramesRemaining > 0 {
+            postRebuildFramesRemaining -= 1
+        }
+        let settled = !autoSpin && postRebuildFramesRemaining == 0 && isCameraSettled()
 
         if settled {
             stopAnimationLoop()
@@ -905,16 +911,18 @@ final class InteractiveRocketSCNView: SpaceXViewportSCNView {
             if !showAssembledLabels {
                 // Clean unobstructed silhouette: show only a single minimal callout when hovering a component
                 if let hovID = hoveredPartID, let part = built.parts.first(where: { $0.id == hovID && !$0.rootNode.isHidden }) {
-                    let worldAnchor = part.rootNode.simdConvertPosition(part.calloutAnchorOffset, to: nil)
-                    let proj = projectPoint(SCNVector3(worldAnchor.x, worldAnchor.y, worldAnchor.z))
+                    // Project onto the vertical center-of-rotation axis so dots never orbit horizontally during spin.
+                    let worldY = part.rootNode.simdConvertPosition(part.calloutAnchorOffset, to: nil).y
+                    let proj = projectPoint(SCNVector3(0, worldY, 0))
                     if proj.z >= 0 && proj.z <= 1 {
                         let ay = isFlipped ? CGFloat(proj.y) : (bounds.height - CGFloat(proj.y))
                         let side = part.calloutSide.rawValue
-                        let offsetX: CGFloat = side < 0 ? -96 : 96
+                        let rightLimit = inspectorOpen ? max(CGFloat(proj.x) + 120, bounds.width - inspectorMargin) : (bounds.width - 18)
+                        let edgeX: CGFloat = side < 0 ? max(96, CGFloat(proj.x) - 96) : min(rightLimit - 96, CGFloat(proj.x) + 96)
                         next.append(ProjectedPartLabel(
                             id: part.id,
                             text: part.label,
-                            point: CGPoint(x: CGFloat(proj.x) + offsetX, y: max(68, min(bounds.height - 92, ay))),
+                            point: CGPoint(x: edgeX, y: max(80, min(bounds.height - 96, ay))),
                             anchorPoint: CGPoint(x: CGFloat(proj.x), y: ay),
                             side: side,
                             isAssembledCallout: true
@@ -922,7 +930,7 @@ final class InteractiveRocketSCNView: SpaceXViewportSCNView {
                     }
                 }
             } else {
-                // Non-overlapping left/right technical callout pins with leader lines when toggled on
+                // Non-overlapping left/right technical callout pins anchored to the vertical rotation axis (0, y, 0)
                 let axisProj = projectPoint(SCNVector3Zero)
                 let centerScreenX = (axisProj.z >= 0 && axisProj.z <= 1) ? CGFloat(axisProj.x) : (bounds.width * 0.5)
                 let minY: CGFloat = 80
@@ -941,8 +949,8 @@ final class InteractiveRocketSCNView: SpaceXViewportSCNView {
                 var rightGroup: [PendingCallout] = []
 
                 for part in built.parts where !part.rootNode.isHidden {
-                    let worldAnchor = part.rootNode.simdConvertPosition(part.calloutAnchorOffset, to: nil)
-                    let proj = projectPoint(SCNVector3(worldAnchor.x, worldAnchor.y, worldAnchor.z))
+                    let worldY = part.rootNode.simdConvertPosition(part.calloutAnchorOffset, to: nil).y
+                    let proj = projectPoint(SCNVector3(0, worldY, 0))
                     guard proj.z >= 0 && proj.z <= 1 else { continue }
                     let ay = isFlipped ? CGFloat(proj.y) : (bounds.height - CGFloat(proj.y))
                     let anchorPt = CGPoint(x: CGFloat(proj.x), y: ay)
@@ -972,15 +980,18 @@ final class InteractiveRocketSCNView: SpaceXViewportSCNView {
                 resolveVerticalSpacing(&leftGroup)
                 resolveVerticalSpacing(&rightGroup)
 
-                let leftX = max(86, min(bounds.width * 0.24, centerScreenX - 135))
-                let rightLimit = inspectorOpen ? max(centerScreenX + 90, bounds.width - inspectorMargin) : (bounds.width - 86)
-                let rightX = min(rightLimit, max(centerScreenX + 135, centerScreenX + (centerScreenX - leftX)))
+                // Store the inner leader-facing edge X so pills of any length align cleanly with zero edge clipping.
+                let rightLimit = inspectorOpen ? max(centerScreenX + 180, bounds.width - inspectorMargin) : (bounds.width - 18)
+                let rightAvail = max(140, rightLimit - centerScreenX)
+                let gap = min(152, max(72, min(centerScreenX, rightAvail) * 0.36))
+                let leftEdgeX = max(110, centerScreenX - gap)
+                let rightEdgeX = min(rightLimit - 110, centerScreenX + gap)
 
                 for c in leftGroup {
                     next.append(ProjectedPartLabel(
                         id: c.id,
                         text: c.text,
-                        point: CGPoint(x: leftX, y: c.labelY),
+                        point: CGPoint(x: leftEdgeX, y: c.labelY),
                         anchorPoint: c.anchor,
                         side: -1,
                         isAssembledCallout: true
@@ -990,7 +1001,7 @@ final class InteractiveRocketSCNView: SpaceXViewportSCNView {
                     next.append(ProjectedPartLabel(
                         id: c.id,
                         text: c.text,
-                        point: CGPoint(x: rightX, y: c.labelY),
+                        point: CGPoint(x: rightEdgeX, y: c.labelY),
                         anchorPoint: c.anchor,
                         side: 1,
                         isAssembledCallout: true
