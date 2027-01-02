@@ -25,15 +25,61 @@ func log(_ msg: String) {
     fflush(stdout)
 }
 
-func fetchData(from urlString: String, cacheName: String, userAgent: String = "PlanetEarthAtlasBuilder/1.0") throws -> Data {
+// Pinned upstream GitHub commits for reproducible asset builds.
+let naturalEarthCommit = "ca96624a56bd078437bca8184e78163e5039ad19"
+let mledozeCommit = "195e79e85832b22213ccc6dac4bc330c30ca2bf9"
+let d3CelestialCommit = "7e720a3de062059d4c5400a379146a601d9010e0"
+
+let allowedAssetHosts: Set<String> = [
+    "gibs.earthdata.nasa.gov",
+    "trek.nasa.gov",
+    "www.solarsystemscope.com",
+    "s3.amazonaws.com",
+    "raw.githubusercontent.com"
+]
+let maxAssetDownloadBytes = 64 * 1024 * 1024
+
+func isAllowedAssetURL(_ url: URL) -> Bool {
+    guard url.scheme?.lowercased() == "https",
+          url.user == nil, url.password == nil,
+          let host = url.host?.lowercased(),
+          allowedAssetHosts.contains(host) else { return false }
+    return url.port == nil || url.port == 443
+}
+
+final class AssetRedirectGuard: NSObject, URLSessionTaskDelegate {
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        if let url = request.url, isAllowedAssetURL(url) {
+            completionHandler(request)
+        } else {
+            task.cancel()
+            completionHandler(nil)
+        }
+    }
+}
+
+let assetSession: URLSession = {
+    let cfg = URLSessionConfiguration.ephemeral
+    cfg.timeoutIntervalForRequest = 45
+    cfg.timeoutIntervalForResource = 120
+    return URLSession(configuration: cfg, delegate: AssetRedirectGuard(), delegateQueue: nil)
+}()
+
+func fetchData(from urlString: String, cacheName: String, userAgent: String = "PlanetEarthAtlasBuilder/1.0.1") throws -> Data {
     let cacheURL = tmpDir.appendingPathComponent(cacheName)
     if fm.fileExists(atPath: cacheURL.path),
        let existing = try? Data(contentsOf: cacheURL),
        existing.count > 100 {
         return existing
     }
-    guard let url = URL(string: urlString), url.scheme == "https" else {
-        throw NSError(domain: "AssetBuilder", code: 1, userInfo: [NSLocalizedDescriptionKey: "Invalid HTTPS URL: \(urlString)"])
+    guard let url = URL(string: urlString), isAllowedAssetURL(url) else {
+        throw NSError(domain: "AssetBuilder", code: 1, userInfo: [NSLocalizedDescriptionKey: "Disallowed HTTPS URL: \(urlString)"])
     }
     var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 45)
     req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
@@ -42,8 +88,12 @@ func fetchData(from urlString: String, cacheName: String, userAgent: String = "P
     var resultData: Data?
     var resultError: Error?
     var statusCode = 0
-    URLSession.shared.dataTask(with: req) { data, resp, err in
-        if let http = resp as? HTTPURLResponse { statusCode = http.statusCode }
+    var expectedBytes: Int64 = -1
+    assetSession.dataTask(with: req) { data, resp, err in
+        if let http = resp as? HTTPURLResponse {
+            statusCode = http.statusCode
+            expectedBytes = http.expectedContentLength
+        }
         resultData = data
         resultError = err
         sem.signal()
@@ -51,8 +101,10 @@ func fetchData(from urlString: String, cacheName: String, userAgent: String = "P
     sem.wait()
 
     if let err = resultError { throw err }
-    guard (200...299).contains(statusCode), let data = resultData, !data.isEmpty else {
-        throw NSError(domain: "AssetBuilder", code: statusCode, userInfo: [NSLocalizedDescriptionKey: "HTTP \(statusCode) fetching \(urlString)"])
+    guard (200...299).contains(statusCode),
+          expectedBytes <= Int64(maxAssetDownloadBytes),
+          let data = resultData, !data.isEmpty, data.count <= maxAssetDownloadBytes else {
+        throw NSError(domain: "AssetBuilder", code: statusCode, userInfo: [NSLocalizedDescriptionKey: "HTTP \(statusCode) or oversized payload fetching \(urlString)"])
     }
     try data.write(to: cacheURL, options: .atomic)
     return data
@@ -459,9 +511,14 @@ func makeCountryClues(
     bordersCount: Int,
     flag: String
 ) -> (summary: String, clues: [String]) {
-    let areaStr = areaKm2 >= 1_000_000
-        ? String(format: "%.2f million km²", areaKm2 / 1_000_000.0)
-        : String(format: "%.0f km²", areaKm2)
+    let areaStr: String
+    if areaKm2 >= 1_000_000 {
+        areaStr = String(format: "%.2f million km²", areaKm2 / 1_000_000.0)
+    } else if areaKm2 < 10.0 {
+        areaStr = String(format: "%.2f km²", areaKm2)
+    } else {
+        areaStr = String(format: "%.0f km²", areaKm2)
+    }
     let popStr = population >= 1_000_000
         ? String(format: "%.1f million", Double(population) / 1_000_000.0)
         : (population >= 1_000 ? String(format: "%.0f thousand", Double(population) / 1_000.0) : "\(population)")
@@ -488,7 +545,8 @@ func timezoneForLon(_ lon: Double, isoA2: String) -> String {
         "EG": "Africa/Cairo", "ZA": "Africa/Johannesburg", "MX": "America/Mexico_City",
         "AR": "America/Argentina/Buenos_Aires", "ID": "Asia/Jakarta", "NP": "Asia/Kathmandu",
         "NZ": "Pacific/Auckland", "IR": "Asia/Tehran", "MM": "Asia/Yangon",
-        "AF": "Asia/Kabul", "VE": "America/Caracas", "IS": "Atlantic/Reykjavik"
+        "AF": "Asia/Kabul", "VE": "America/Caracas", "IS": "Atlantic/Reykjavik",
+        "MC": "Europe/Monaco", "AD": "Europe/Andorra"
     ]
     if let hit = overrides[isoA2] { return hit }
     let hours = max(-12, min(14, Int((lon / 15.0).rounded())))
@@ -506,18 +564,46 @@ func buildCountriesAndBorders() throws {
     log("Building countries.json, borders.bin, and 4K country_mask.bin...")
 
     let neData = try fetchData(
-        from: "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_50m_admin_0_countries.geojson",
+        from: "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/\(naturalEarthCommit)/geojson/ne_50m_admin_0_countries.geojson",
         cacheName: "ne_50m.geojson"
     )
+    let placesData = try fetchData(
+        from: "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/\(naturalEarthCommit)/geojson/ne_50m_populated_places_simple.geojson",
+        cacheName: "ne_50m_populated_places.geojson"
+    )
     let mlData = try fetchData(
-        from: "https://raw.githubusercontent.com/mledoze/countries/master/countries.json",
+        from: "https://raw.githubusercontent.com/mledoze/countries/\(mledozeCommit)/countries.json",
         cacheName: "mledoze.json"
     )
 
     guard let neObj = try JSONSerialization.jsonObject(with: neData) as? [String: Any],
           let neFeatures = neObj["features"] as? [[String: Any]],
+          let placesObj = try JSONSerialization.jsonObject(with: placesData) as? [String: Any],
+          let placeFeatures = placesObj["features"] as? [[String: Any]],
           let mlArray = try JSONSerialization.jsonObject(with: mlData) as? [[String: Any]] else {
         throw NSError(domain: "AssetBuilder", code: 30, userInfo: [NSLocalizedDescriptionKey: "Invalid GeoJSON/mledoze JSON"])
+    }
+
+    // Index Public Domain Natural Earth populated places by ISO3 for real capital coordinates
+    let posixLocale = Locale(identifier: "en_US_POSIX")
+    func foldName(_ s: String) -> String {
+        s.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: posixLocale).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    var placesByISO: [String: [(rank: Int, lat: Double, lon: Double, name: String, ascii: String)]] = [:]
+    for feat in placeFeatures {
+        guard let props = feat["properties"] as? [String: Any],
+              let geom = feat["geometry"] as? [String: Any],
+              let coords = geom["coordinates"] as? [NSNumber], coords.count >= 2 else { continue }
+        let lon = coords[0].doubleValue, lat = coords[1].doubleValue
+        let fc = props["featurecla"] as? String ?? ""
+        let isCap = ((props["adm0cap"] as? NSNumber)?.intValue == 1) || fc.contains("Admin-0 capital")
+        let rank = fc == "Admin-0 capital" ? 0 : (isCap ? 1 : 2)
+        let nm = foldName(props["name"] as? String ?? "")
+        let nma = foldName(props["nameascii"] as? String ?? "")
+        let iso = ((props["adm0_a3"] as? String) ?? (props["sov_a3"] as? String) ?? "").uppercased()
+        let sov = (props["sov_a3"] as? String ?? "").uppercased()
+        if !iso.isEmpty { placesByISO[iso, default: []].append((rank, lat, lon, nm, nma)) }
+        if !sov.isEmpty && sov != iso { placesByISO[sov, default: []].append((rank, lat, lon, nm, nma)) }
     }
 
     // Build Natural Earth lookup by ISO_A3_EH / ISO_A3 / ADM0_A3
@@ -645,7 +731,14 @@ func buildCountriesAndBorders() throws {
 
         // Compute bounding span from NE polygons for framing zoom & microstate detection
         var minLat = 90.0, maxLat = -90.0, minLon = 180.0, maxLon = -180.0
-        let capitalLat = centroidLat, capitalLon = centroidLon
+        var capitalLat = centroidLat, capitalLon = centroidLon
+        let capFold = foldName(capital)
+        let isoPlaces = (placesByISO[iso3] ?? []).sorted { $0.rank < $1.rank }
+        if let hit = isoPlaces.first(where: { !capFold.isEmpty && ($0.name == capFold || $0.ascii == capFold || capFold.contains($0.name) || $0.name.contains(capFold)) })
+            ?? isoPlaces.first(where: { $0.rank <= 1 }) {
+            capitalLat = (hit.lat * 10_000.0).rounded() / 10_000.0
+            capitalLon = (hit.lon * 10_000.0).rounded() / 10_000.0
+        }
         if let polys = neEntry?.polys {
             for poly in polys {
                 if let outer = poly.first {
@@ -688,9 +781,9 @@ func buildCountriesAndBorders() throws {
         ))
     }
 
-    // Write minified countries.json
+    // Write minified deterministic countries.json
     let enc = JSONEncoder()
-    enc.outputFormatting = [.sortedKeys]
+    enc.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
     try enc.encode(records).write(to: cOut, options: .atomic)
 
     // Write borders.bin
@@ -719,7 +812,7 @@ func buildTimeZones() throws {
     log("Building political timezones.bin and timezone_mask.bin...")
 
     let tzData = try fetchData(
-        from: "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_10m_time_zones.geojson",
+        from: "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/\(naturalEarthCommit)/geojson/ne_10m_time_zones.geojson",
         cacheName: "ne_tz.geojson"
     )
     guard let tzObj = try JSONSerialization.jsonObject(with: tzData) as? [String: Any],
@@ -805,9 +898,9 @@ func buildCelestialCatalog() throws {
     }
     log("Building celestial.json (~2,800 bright stars + 88 IAU constellations)...")
 
-    let starsData = try fetchData(from: "https://raw.githubusercontent.com/ofrohn/d3-celestial/master/data/stars.6.json", cacheName: "stars.json")
-    let linesData = try fetchData(from: "https://raw.githubusercontent.com/ofrohn/d3-celestial/master/data/constellations.lines.json", cacheName: "const_lines.json")
-    let metaData = try fetchData(from: "https://raw.githubusercontent.com/ofrohn/d3-celestial/master/data/constellations.json", cacheName: "const_meta.json")
+    let starsData = try fetchData(from: "https://raw.githubusercontent.com/ofrohn/d3-celestial/\(d3CelestialCommit)/data/stars.6.json", cacheName: "stars.json")
+    let linesData = try fetchData(from: "https://raw.githubusercontent.com/ofrohn/d3-celestial/\(d3CelestialCommit)/data/constellations.lines.json", cacheName: "const_lines.json")
+    let metaData = try fetchData(from: "https://raw.githubusercontent.com/ofrohn/d3-celestial/\(d3CelestialCommit)/data/constellations.json", cacheName: "const_meta.json")
 
     guard let starsObj = try JSONSerialization.jsonObject(with: starsData) as? [String: Any],
           let starFeats = starsObj["features"] as? [[String: Any]],
@@ -920,6 +1013,7 @@ func buildCelestialCatalog() throws {
     constellations.sort { $0.name < $1.name }
 
     let enc = JSONEncoder()
+    enc.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
     try enc.encode(CelestialCatalog(stars: stars, constellations: constellations)).write(to: out, options: .atomic)
     log("Built \(stars.count) stars and \(constellations.count) IAU constellations.")
 }
@@ -1190,8 +1284,8 @@ func writeManifest() throws {
         lines.append("\(digest)  Sources/AtlasCore/Resources/\(entry.relPath)")
     }
     let text = lines.joined(separator: "\n") + "\n"
-    try text.write(to: outDir.appendingPathComponent("manifest.sha256"), atomically: true, encoding: .utf8)
-    log(String(format: "Wrote manifest.sha256 (%d assets, %.2f MB total).", entries.count, Double(totalBytes) / (1024 * 1024)))
+    try text.write(to: packagingDir.appendingPathComponent("resources.sha256"), atomically: true, encoding: .utf8)
+    log(String(format: "Wrote Packaging/resources.sha256 (%d assets, %.2f MB total).", entries.count, Double(totalBytes) / (1024 * 1024)))
 }
 
 // MARK: - Main

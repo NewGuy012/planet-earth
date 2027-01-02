@@ -425,7 +425,7 @@ private struct InspectorDetailView: View {
                         .foregroundStyle(.secondary)
                 }
                 .scaledFont(size: 11)
-                .help("Weather near \(c.name) geographic center")
+                .help("Weather near \(c.capital)")
             } else {
                 Text(c.capital)
                     .scaledFont(size: 11)

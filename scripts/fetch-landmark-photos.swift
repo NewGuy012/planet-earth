@@ -7,6 +7,7 @@
 //   swift scripts/fetch-landmark-photos.swift --only giza,mount-everest
 
 import Foundation
+import CryptoKit
 import ImageIO
 import CoreGraphics
 import UniformTypeIdentifiers
@@ -151,7 +152,7 @@ let creditsFile = tmpDir.appendingPathComponent("landmark_credits.json")
 try fm.createDirectory(at: outDir, withIntermediateDirectories: true)
 try fm.createDirectory(at: tmpDir, withIntermediateDirectories: true)
 
-let userAgent = "PlanetEarthAtlas/1.1 (https://github.com/NewGuy012/planet-earth; macOS atlas build script)"
+let userAgent = "PlanetEarthAtlas/1.0.1 (https://github.com/NewGuy012/planet-earth; macOS atlas build script)"
 let maxEdge = 800
 let jpegQuality: CGFloat = 0.68
 let maxDownloadBytes = 12 * 1024 * 1024
@@ -170,7 +171,23 @@ func isAllowedURL(_ url: URL) -> Bool {
     return url.port == nil || url.port == 443
 }
 
-final class RedirectGuardDelegate: NSObject, URLSessionTaskDelegate {
+final class BoundedFetchDelegate: NSObject, URLSessionDataDelegate {
+    private let lock = NSLock()
+    private var states: [Int: (data: Data, response: URLResponse?, error: Error?, sem: DispatchSemaphore)] = [:]
+
+    func register(taskID: Int, sem: DispatchSemaphore) {
+        lock.lock()
+        states[taskID] = (Data(), nil, nil, sem)
+        lock.unlock()
+    }
+
+    func finish(taskID: Int) -> (data: Data?, response: URLResponse?, error: Error?) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let st = states.removeValue(forKey: taskID) else { return (nil, nil, nil) }
+        return (st.data, st.response, st.error)
+    }
+
     func urlSession(
         _ session: URLSession,
         task: URLSessionTask,
@@ -185,13 +202,68 @@ final class RedirectGuardDelegate: NSObject, URLSessionTaskDelegate {
             completionHandler(nil)
         }
     }
+
+    func urlSession(
+        _ session: URLSession,
+        dataTask: URLSessionDataTask,
+        didReceive response: URLResponse,
+        completionHandler: @escaping (URLSession.ResponseDisposition) -> Void
+    ) {
+        lock.lock()
+        if var st = states[dataTask.taskIdentifier] {
+            st.response = response
+            if let http = response as? HTTPURLResponse, http.expectedContentLength > Int64(maxDownloadBytes) {
+                st.error = NSError(domain: "Fetcher", code: 2, userInfo: [NSLocalizedDescriptionKey: "Oversized Content-Length (\(http.expectedContentLength))"])
+                states[dataTask.taskIdentifier] = st
+                lock.unlock()
+                completionHandler(.cancel)
+                return
+            }
+            states[dataTask.taskIdentifier] = st
+        }
+        lock.unlock()
+        completionHandler(.allow)
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        lock.lock()
+        guard var st = states[dataTask.taskIdentifier] else {
+            lock.unlock()
+            return
+        }
+        if st.data.count + data.count > maxDownloadBytes {
+            st.error = NSError(domain: "Fetcher", code: 2, userInfo: [NSLocalizedDescriptionKey: "Response exceeded \(maxDownloadBytes) bytes"])
+            states[dataTask.taskIdentifier] = st
+            lock.unlock()
+            dataTask.cancel()
+            return
+        }
+        st.data.append(data)
+        states[dataTask.taskIdentifier] = st
+        lock.unlock()
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        lock.lock()
+        guard var st = states[task.taskIdentifier] else {
+            lock.unlock()
+            return
+        }
+        if st.error == nil, let error {
+            st.error = error
+        }
+        states[task.taskIdentifier] = st
+        let sem = st.sem
+        lock.unlock()
+        sem.signal()
+    }
 }
 
 let sessionConfig = URLSessionConfiguration.ephemeral
 sessionConfig.timeoutIntervalForRequest = 20
 sessionConfig.timeoutIntervalForResource = 45
-let redirectDelegate = RedirectGuardDelegate()
-let session = URLSession(configuration: sessionConfig, delegate: redirectDelegate, delegateQueue: nil)
+let fetchDelegate = BoundedFetchDelegate()
+let session = URLSession(configuration: sessionConfig, delegate: fetchDelegate, delegateQueue: nil)
 
 func httpGet(_ url: URL) throws -> Data {
     guard isAllowedURL(url) else {
@@ -202,17 +274,11 @@ func httpGet(_ url: URL) throws -> Data {
 
     for attempt in 1...4 {
         let sem = DispatchSemaphore(value: 0)
-        var outData: Data?
-        var outResp: URLResponse?
-        var outErr: Error?
-        let task = session.dataTask(with: req) { data, resp, err in
-            outData = data
-            outResp = resp
-            outErr = err
-            sem.signal()
-        }
+        let task = session.dataTask(with: req)
+        fetchDelegate.register(taskID: task.taskIdentifier, sem: sem)
         task.resume()
         sem.wait()
+        let (outData, outResp, outErr) = fetchDelegate.finish(taskID: task.taskIdentifier)
 
         if let http = outResp as? HTTPURLResponse {
             if http.statusCode == 429 || (500...599).contains(http.statusCode) {
@@ -224,18 +290,16 @@ func httpGet(_ url: URL) throws -> Data {
             guard (200...299).contains(http.statusCode) else {
                 throw NSError(domain: "Fetcher", code: http.statusCode, userInfo: [NSLocalizedDescriptionKey: "HTTP \(http.statusCode) for \(url)"])
             }
-            if http.expectedContentLength > Int64(maxDownloadBytes) {
-                throw NSError(domain: "Fetcher", code: 2, userInfo: [NSLocalizedDescriptionKey: "Oversized Content-Length (\(http.expectedContentLength)) for \(url)"])
-            }
         }
         if let err = outErr {
+            if (err as NSError).domain == "Fetcher" { throw err }
             if attempt < 4 {
                 Thread.sleep(forTimeInterval: Double(attempt) * 1.5)
                 continue
             }
             throw err
         }
-        guard let data = outData, data.count <= maxDownloadBytes else {
+        guard let data = outData, !data.isEmpty, data.count <= maxDownloadBytes else {
             throw NSError(domain: "Fetcher", code: 2, userInfo: [NSLocalizedDescriptionKey: "Empty or oversized response (\(outData?.count ?? 0) bytes) for \(url)"])
         }
         return data
@@ -456,7 +520,7 @@ var skippedCount = 0
 for src in sources {
     if let onlyIDs, !onlyIDs.contains(src.id) { continue }
     let outURL = outDir.appendingPathComponent("\(src.id).jpg")
-    if !force && onlyIDs == nil && fm.fileExists(atPath: outURL.path) && creditMap[src.id] != nil {
+    if !force && onlyIDs == nil && fm.fileExists(atPath: outURL.path) {
         skippedCount += 1
         continue
     }
@@ -519,13 +583,30 @@ print(String(format: "\nDone: fetched %d, skipped %d, failed %d, total catalog %
              fetchedCount, skippedCount, failures.count, orderedEntries.count, sources.count,
              Double(totalBytes) / (1024.0 * 1024.0)))
 if fetchedCount > 0 {
-    let manifestProc = Process()
-    manifestProc.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-    manifestProc.currentDirectoryURL = rootDir
-    manifestProc.arguments = ["bash", "-c", "find Sources/AtlasCore/Resources -type f ! -name manifest.sha256 | LC_ALL=C sort | xargs shasum -a 256 > Sources/AtlasCore/Resources/manifest.sha256"]
-    try? manifestProc.run()
-    manifestProc.waitUntilExit()
-    print("Updated Sources/AtlasCore/Resources/manifest.sha256")
+    let resourcesDir = rootDir.appendingPathComponent("Sources/AtlasCore/Resources", isDirectory: true)
+    let enumerator = fm.enumerator(
+        at: resourcesDir,
+        includingPropertiesForKeys: [.isRegularFileKey],
+        options: [.skipsHiddenFiles]
+    )
+    var entries: [(relPath: String, url: URL)] = []
+    let basePath = resourcesDir.standardizedFileURL.path + "/"
+    while let url = enumerator?.nextObject() as? URL {
+        guard (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else { continue }
+        let stdPath = url.standardizedFileURL.path
+        guard stdPath.hasPrefix(basePath) else { continue }
+        entries.append((String(stdPath.dropFirst(basePath.count)), url))
+    }
+    entries.sort { $0.relPath < $1.relPath }
+    var lines: [String] = []
+    for entry in entries {
+        let data = try Data(contentsOf: entry.url)
+        let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        lines.append("\(digest)  Sources/AtlasCore/Resources/\(entry.relPath)")
+    }
+    let manifestURL = rootDir.appendingPathComponent("Packaging/resources.sha256")
+    try (lines.joined(separator: "\n") + "\n").write(to: manifestURL, atomically: true, encoding: .utf8)
+    print("Updated Packaging/resources.sha256 (\(entries.count) assets)")
 }
 if !failures.isEmpty {
     print("Failures:")

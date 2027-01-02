@@ -5,14 +5,17 @@ on:
     tags:
       - "v*"
 
+permissions: {}
+
 jobs:
   release:
+    timeout-minutes: 20
     permissions:
       contents: write
     runs-on: macos-26
     steps:
       - name: Check out repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Verify version tag, assets, and tests
         run: |
@@ -27,7 +30,8 @@ jobs:
           fi
           xcodebuild -version
           swift --version
-          shasum -a 256 -c Sources/AtlasCore/Resources/manifest.sha256
+          shasum -a 256 -c Packaging/resources.sha256
+          diff -u <(awk '{print $2}' Packaging/resources.sha256 | LC_ALL=C sort) <(find Sources/AtlasCore/Resources -type f ! -name '.*' | LC_ALL=C sort)
           swift test
 
       - name: Build and package DMG
@@ -36,6 +40,10 @@ jobs:
           ARCH="$(file build/PlanetEarth.app/Contents/MacOS/PlanetEarth)"
           echo "$ARCH"
           [[ "$ARCH" == *"arm64"* ]]
+          if nm -a build/PlanetEarth.app/Contents/MacOS/PlanetEarth | grep -q '/Users/'; then
+            echo "ERROR: leaked local build paths in release binary" >&2
+            exit 1
+          fi
           (cd build && shasum -a 256 PlanetEarth.dmg > PlanetEarth.dmg.sha256)
           cat build/PlanetEarth.dmg.sha256
 

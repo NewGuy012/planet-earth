@@ -1,0 +1,33 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - master
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    timeout-minutes: 15
+    runs-on: macos-26
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Verify bundled assets and checksums
+        run: |
+          shasum -a 256 -c Packaging/resources.sha256
+          diff -u <(awk '{print $2}' Packaging/resources.sha256 | LC_ALL=C sort) <(find Sources/AtlasCore/Resources -type f ! -name '.*' | LC_ALL=C sort)
+
+      - name: Build and run tests
+        run: |
+          if [ -z "${DEVELOPER_DIR:-}" ] && [ -d /Applications/Xcode.app/Contents/Developer ]; then
+            export DEVELOPER_DIR="/Applications/Xcode.app/Contents/Developer"
+          fi
+          swift --version
+          swift test
+          swift build

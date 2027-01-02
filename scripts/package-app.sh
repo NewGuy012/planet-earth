@@ -10,9 +10,13 @@ fi
 
 TEMP_DIRS=()
 cleanup() {
+    local status=$?
     for d in "${TEMP_DIRS[@]:-}"; do
-        [ -n "$d" ] && rm -rf "$d"
+        if [ -n "$d" ]; then
+            rm -rf "$d"
+        fi
     done
+    exit "$status"
 }
 trap cleanup EXIT
 
@@ -27,7 +31,7 @@ for arg in "$@"; do
 done
 
 echo "[package-app] Building PlanetEarth (release)..."
-swift build -c release
+swift build -c release --product PlanetEarth
 
 BIN_PATH="$(swift build -c release --show-bin-path)"
 EXECUTABLE="$BIN_PATH/PlanetEarth"
@@ -39,22 +43,22 @@ RESOURCES="$CONTENTS/Resources"
 rm -rf "$APP_BUNDLE"
 mkdir -p "$MACOS" "$RESOURCES"
 
-cp "$EXECUTABLE" "$MACOS/PlanetEarth"
+cp -p "$EXECUTABLE" "$MACOS/PlanetEarth"
 chmod +x "$MACOS/PlanetEarth"
+strip -x "$MACOS/PlanetEarth"
 
 # Copy SwiftPM resource bundles cleanly into Contents/Resources/
 for bundle in "$BIN_PATH"/*.bundle; do
     if [ -d "$bundle" ]; then
         DEST="$RESOURCES/$(basename "$bundle")"
-        cp -R "$bundle" "$DEST"
+        cp -pR "$bundle" "$DEST"
         # Classic SwiftPM emits flat resource bundles without Contents/Info.plist; wrap them as valid macOS bundles for codesign.
         if [ ! -f "$DEST/Contents/Info.plist" ]; then
             BUNDLE_NAME="$(basename "$DEST" .bundle)"
             BUNDLE_ID="com.planetearth.atlas.resources.${BUNDLE_NAME//_/-}"
             if [ ! -d "$DEST/Contents/Resources" ]; then
-                STAGE="$ROOT_DIR/build/.bundle-stage-$$"
+                STAGE="$(mktemp -d "$ROOT_DIR/build/.bundle-stage.XXXXXX")"
                 TEMP_DIRS+=("$STAGE")
-                rm -rf "$STAGE"
                 mkdir -p "$STAGE/Contents/Resources"
                 shopt -s dotglob nullglob
                 items=("$DEST"/*)
@@ -93,12 +97,16 @@ PLIST
     fi
 done
 
-cp "$ROOT_DIR/Packaging/Info.plist" "$CONTENTS/Info.plist"
+cp -p "$ROOT_DIR/Packaging/Info.plist" "$CONTENTS/Info.plist"
 if [ ! -f "$ROOT_DIR/Packaging/AppIcon.icns" ]; then
     echo "[package-app] Missing Packaging/AppIcon.icns" >&2
     exit 1
 fi
-cp "$ROOT_DIR/Packaging/AppIcon.icns" "$RESOURCES/AppIcon.icns"
+cp -p "$ROOT_DIR/Packaging/AppIcon.icns" "$RESOURCES/AppIcon.icns"
+
+# Scrub Finder metadata and extended attributes before signing so codesign stays deterministic
+find "$APP_BUNDLE" -name '.DS_Store' -delete
+xattr -cr "$APP_BUNDLE"
 
 echo "[package-app] Signing with Hardened Runtime + App Sandbox entitlements..."
 # Sign embedded bundles first, then the outer app with least-privilege entitlements
@@ -112,15 +120,14 @@ codesign --force --options runtime --entitlements "$ROOT_DIR/Packaging/PlanetEar
 
 echo "[package-app] Verifying code signature & entitlements..."
 codesign --verify --deep --strict --verbose=2 "$APP_BUNDLE"
-codesign -d --entitlements - "$APP_BUNDLE" 2>&1
+codesign -d --entitlements - --xml "$APP_BUNDLE" 2>&1
 
 if [ "$CREATE_DMG" -eq 1 ]; then
-    DMG_STAGE="$ROOT_DIR/build/dmg-stage"
+    DMG_STAGE="$(mktemp -d "$ROOT_DIR/build/dmg-stage.XXXXXX")"
     DMG_OUT="$ROOT_DIR/build/PlanetEarth.dmg"
     TEMP_DIRS+=("$DMG_STAGE")
-    rm -rf "$DMG_STAGE" "$DMG_OUT"
-    mkdir -p "$DMG_STAGE"
-    cp -R "$APP_BUNDLE" "$DMG_STAGE/"
+    rm -f "$DMG_OUT"
+    cp -pR "$APP_BUNDLE" "$DMG_STAGE/"
     ln -s /Applications "$DMG_STAGE/Applications"
     echo "[package-app] Creating drag-to-Applications DMG..."
     hdiutil create -volname "Planet Earth" -srcfolder "$DMG_STAGE" -ov -format UDZO "$DMG_OUT" >/dev/null
@@ -130,11 +137,11 @@ fi
 
 if [ "$INSTALL_APP" -eq 1 ]; then
     echo "[package-app] Installing standalone app to /Applications/PlanetEarth.app..."
-    INSTALL_STAGE="/Applications/.PlanetEarth.app.staging-$$"
+    INSTALL_STAGE="$(mktemp -d "/Applications/.PlanetEarth.app.staging.XXXXXX")"
     INSTALL_OLD="/Applications/.PlanetEarth.app.old-$$"
     TEMP_DIRS+=("$INSTALL_STAGE" "$INSTALL_OLD")
     rm -rf "$INSTALL_STAGE" "$INSTALL_OLD"
-    cp -R "$APP_BUNDLE" "$INSTALL_STAGE"
+    cp -pR "$APP_BUNDLE" "$INSTALL_STAGE"
     codesign --verify --deep --strict "$INSTALL_STAGE"
     if [ -e "/Applications/PlanetEarth.app" ]; then
         mv "/Applications/PlanetEarth.app" "$INSTALL_OLD"
