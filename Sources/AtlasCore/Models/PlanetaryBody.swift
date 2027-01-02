@@ -111,6 +111,8 @@ public struct PlanetaryBody: Identifiable, Hashable, Sendable {
     public let terrainTextureName: String?
     public let capabilities: BodyCapabilities
     public let overview: String
+    public let signatureRecord: String
+    public let funFacts: [String]
     public let surfaceExperience: SurfaceExperience
     public let reclassificationNote: String?
     // Visual orbital parameters when rendered as a moon around its parent planet
@@ -133,7 +135,9 @@ public struct PlanetaryBody: Identifiable, Hashable, Sendable {
         atmosphereColor: SIMD3<Float>, atmosphereIntensity: Float, accentTint: SIMD3<Float>,
         hasRings: Bool, ringInnerRadius: Float, ringOuterRadius: Float, ringTint: SIMD3<Float>,
         surfaceShaderStyle: SurfaceShaderStyle, dayTextureName: String?, nightTextureName: String?, terrainTextureName: String?,
-        capabilities: BodyCapabilities, overview: String, surfaceExperience: SurfaceExperience,
+        capabilities: BodyCapabilities, overview: String,
+        signatureRecord: String, funFacts: [String],
+        surfaceExperience: SurfaceExperience,
         reclassificationNote: String? = nil,
         visualOrbitRadius: Float, visualOrbitInclinationDeg: Float, visualOrbitSpeed: Float,
         visualInitialPhaseRad: Float, visualScaleRelativeToParent: Float
@@ -146,7 +150,9 @@ public struct PlanetaryBody: Identifiable, Hashable, Sendable {
         self.atmosphereColor = atmosphereColor; self.atmosphereIntensity = atmosphereIntensity; self.accentTint = accentTint
         self.hasRings = hasRings; self.ringInnerRadius = ringInnerRadius; self.ringOuterRadius = ringOuterRadius; self.ringTint = ringTint
         self.surfaceShaderStyle = surfaceShaderStyle; self.dayTextureName = dayTextureName; self.nightTextureName = nightTextureName; self.terrainTextureName = terrainTextureName
-        self.capabilities = capabilities; self.overview = overview; self.surfaceExperience = surfaceExperience
+        self.capabilities = capabilities; self.overview = overview
+        self.signatureRecord = signatureRecord; self.funFacts = funFacts
+        self.surfaceExperience = surfaceExperience
         self.reclassificationNote = reclassificationNote
         self.visualOrbitRadius = visualOrbitRadius; self.visualOrbitInclinationDeg = visualOrbitInclinationDeg
         self.visualOrbitSpeed = visualOrbitSpeed; self.visualInitialPhaseRad = visualInitialPhaseRad
@@ -221,6 +227,13 @@ public enum SolarSystemCatalog {
             dayTextureName: "sun_day", nightTextureName: nil, terrainTextureName: nil,
             capabilities: [],
             overview: "Contains 99.86% of the entire Solar System's mass. Nuclear fusion in its 15-million-°C core converts 600 million tons of hydrogen into helium every second, driving space weather and sustaining life on Earth.",
+            signatureRecord: "99.86% of the Solar System's mass",
+            funFacts: [
+                "Sunlight takes ~8 minutes 20 seconds to reach Earth — yet photons spend ~100,000 years bouncing out of the dense solar interior first.",
+                "About 1.3 million Earths could fit inside the Sun's volume.",
+                "Because it is plasma rather than solid rock, the equator spins faster (~25 days) than the poles (~35 days).",
+                "Every ~11 years, the Sun's magnetic north and south poles completely flip."
+            ],
             surfaceExperience: SurfaceExperience(
                 survivalTime: "Instant plasma",
                 feelTag: "28× weight · No solid floor",
@@ -244,6 +257,13 @@ public enum SolarSystemCatalog {
             dayTextureName: "mercury_day", nightTextureName: nil, terrainTextureName: nil,
             capabilities: [.landmarks, .dayNight],
             overview: "The smallest and fastest planet in the Solar System, orbiting the Sun every 88 days. Its ancient, cratered crust conceals an oversized iron core spanning roughly 85% of the planet's radius.",
+            signatureRecord: "Fastest orbiting planet · 47 km/s",
+            funFacts: [
+                "A full solar day (sunrise to sunrise) lasts 176 Earth days — twice as long as a single 88-day Mercurian year.",
+                "Mercury is slowly shrinking as its cooling core pulls the crust inward, buckling giant cliffs hundreds of kilometers long.",
+                "Despite roasting near the Sun, permanently shadowed polar craters harbor thick deposits of frozen water ice.",
+                "Named for the fleet-footed Roman messenger god because it darts across Earth's sky faster than any other planet."
+            ],
             surfaceExperience: SurfaceExperience(
                 survivalTime: "~2 sec",
                 feelTag: "0.38× weight · 1.3 m jump",
@@ -266,6 +286,13 @@ public enum SolarSystemCatalog {
             dayTextureName: "venus_day", nightTextureName: nil, terrainTextureName: nil,
             capabilities: [.dayNight],
             overview: "Often called Earth's twin in size and density, Venus hides beneath crushing sulfuric-acid cloud decks that trap heat in a runaway greenhouse effect — making it hotter than Mercury.",
+            signatureRecord: "Hottest planet · Day longer than year",
+            funFacts: [
+                "One full rotation takes 243 Earth days — longer than its 225-day orbit around the Sun.",
+                "High-altitude cloud decks whip around the entire globe in just 4 days — roughly 60× faster than the ground below.",
+                "Venus hosts more mapped volcanoes than any other planet, with tens of thousands dotting its basaltic plains.",
+                "Named after the Roman goddess of love, it is the only planet named for a female deity."
+            ],
             surfaceExperience: SurfaceExperience(
                 survivalTime: "< 1 sec",
                 feelTag: "0.90× weight · 92× air pressure",
@@ -288,6 +315,13 @@ public enum SolarSystemCatalog {
             dayTextureName: "earth_day", nightTextureName: "earth_night", terrainTextureName: "earth_terrain",
             capabilities: [.countries, .borders, .terrain, .weather, .timeZones, .landmarks, .moons, .dayNight],
             overview: "The largest terrestrial planet and the only known world harboring life, liquid surface oceans (71%), active plate tectonics, a protective dipolar magnetosphere, and 195 sovereign nations.",
+            signatureRecord: "Only known living world",
+            funFacts: [
+                "Named from Old English ertha (\"ground\") — the only planet not named after a Greco-Roman god.",
+                "Earth's inner iron core shifts and spins at a slightly different rate than the crust and mantle above it.",
+                "Over 70% of Earth's seafloor remains unmapped at high resolution — we know Mars and the Moon in finer detail.",
+                "Tidal friction slows Earth's day by ~1.7 ms per century as the Moon drifts away by ~3.8 cm every year."
+            ],
             surfaceExperience: SurfaceExperience(
                 survivalTime: "Thrive indefinitely",
                 feelTag: "1.0× weight · Breathable air",
@@ -310,6 +344,13 @@ public enum SolarSystemCatalog {
             dayTextureName: "mars_day", nightTextureName: nil, terrainTextureName: "mars_terrain",
             capabilities: [.terrain, .landmarks, .moons, .dayNight],
             overview: "A cold iron-oxide desert world sculpted by ancient rivers, colossal shield volcanoes, and canyon systems. Active NASA rovers explore Jezero and Gale Craters while SpaceX targets Arcadia Planitia for future Starship landings.",
+            signatureRecord: "Solar System's tallest volcano",
+            funFacts: [
+                "Named for the Roman god of war because its rusty iron-oxide dust glows distinctly red to the naked eye.",
+                "A Martian solar day (called a sol) runs 24 hours 39 minutes — uncannily close to a day on Earth.",
+                "Mars has a starkly lopsided crust: flat, low northern plains contrast with ancient cratered southern highlands.",
+                "Seasonal dust storms can swell until they engulf the entire planet, dimming skies for months at a time."
+            ],
             surfaceExperience: SurfaceExperience(
                 survivalTime: "~2 min (no suit)",
                 feelTag: "0.38× weight · 1.3 m jump",
@@ -332,6 +373,13 @@ public enum SolarSystemCatalog {
             dayTextureName: "jupiter_day", nightTextureName: nil, terrainTextureName: nil,
             capabilities: [.landmarks, .moons, .dayNight],
             overview: "More than twice as massive as all other planets combined. Rapid 10-hour rotation whips its atmosphere into jet-stream bands and giant anticyclones like the centuries-old Great Red Spot.",
+            signatureRecord: "Most massive · 9.9-hour shortest day",
+            funFacts: [
+                "Over 1,300 Earths could fit inside Jupiter's volume, yet a single day zips past in under 10 hours.",
+                "Rapid spin flattens its poles noticeably, making Jupiter's equator roughly 7% wider than its pole-to-pole height.",
+                "Juno revealed geometric clusters of cyclones framing both poles — eight swirling around a central storm in the north.",
+                "Jupiter also wears faint, dusty rings discovered by Voyager 1 in 1979, fed by micrometeoroid impacts on small inner moons."
+            ],
             surfaceExperience: SurfaceExperience(
                 survivalTime: "< 1 sec",
                 feelTag: "2.5× weight · No solid floor",
@@ -354,6 +402,13 @@ public enum SolarSystemCatalog {
             dayTextureName: "saturn_day", nightTextureName: nil, terrainTextureName: nil,
             capabilities: [.moons, .dayNight],
             overview: "Adorned by the Solar System's brightest and broadest ring system — billions of water-ice particles spanning 282,000 km across yet averaging only tens of meters thick.",
+            signatureRecord: "Only planet less dense than water",
+            funFacts: [
+                "With a mean density of 0.687 g/cm³, Saturn would float if you somehow found a cosmic ocean big enough.",
+                "A bizarre six-sided jet stream nearly 30,000 km wide has swirled around its north pole for decades.",
+                "Saturn's bright icy rings are surprisingly young — likely under 400 million years old and slowly raining onto the planet.",
+                "Rapid 10.7-hour spin bulges its equator nearly 12,000 km wider than its pole-to-pole diameter."
+            ],
             surfaceExperience: SurfaceExperience(
                 survivalTime: "< 1 sec",
                 feelTag: "1.06× weight · No solid floor",
@@ -376,6 +431,13 @@ public enum SolarSystemCatalog {
             dayTextureName: "uranus_day", nightTextureName: nil, terrainTextureName: nil,
             capabilities: [.moons, .dayNight],
             overview: "Tipped nearly flat onto its side with a 97.8° axial tilt, Uranus effectively rolls around the Sun, plunging each pole into 42 years of continuous sunlight followed by 42 years of night.",
+            signatureRecord: "Extreme 97.8° sideways tilt",
+            funFacts: [
+                "Discoverer William Herschel originally tried to name it Georgium Sidus (\"George's Star\") after King George III.",
+                "Uranus's named moons honor characters from William Shakespeare and Alexander Pope rather than classical gods.",
+                "It was the first planet discovered with a telescope (1781), doubling the known span of the Solar System overnight.",
+                "Radiating almost no excess internal heat, its upper cloud tops reach -224 °C — the coldest planetary atmosphere recorded."
+            ],
             surfaceExperience: SurfaceExperience(
                 survivalTime: "< 1 sec",
                 feelTag: "0.89× weight · No solid floor",
@@ -398,6 +460,13 @@ public enum SolarSystemCatalog {
             dayTextureName: "neptune_day", nightTextureName: nil, terrainTextureName: nil,
             capabilities: [.moons, .dayNight],
             overview: "The first planet discovered by mathematical prediction rather than direct observation. Supersonic winds roar past 2,100 km/h across its cobalt-blue methane cloud tops.",
+            signatureRecord: "Fastest planetary winds · 2,100 km/h",
+            funFacts: [
+                "Neptune completed its very first full orbit since its 1846 discovery on July 12, 2011 — 165 Earth years later.",
+                "It radiates more than twice as much heat energy as it receives from the distant Sun.",
+                "Its faint dark rings carry bright, clumpy arcs kept unexpectedly bunched together by nearby moon Galatea.",
+                "Galileo actually sketched Neptune in 1612–1613 while watching Jupiter, mistaking the slow blue speck for a star."
+            ],
             surfaceExperience: SurfaceExperience(
                 survivalTime: "< 1 sec",
                 feelTag: "1.14× weight · 2,100 km/h winds",
@@ -421,6 +490,13 @@ public enum SolarSystemCatalog {
             dayTextureName: "moon_day", nightTextureName: nil, terrainTextureName: nil,
             capabilities: [.landmarks, .dayNight],
             overview: "Tidally locked to Earth, the Moon formed ~4.5 billion years ago from debris ejected by a giant Mars-sized impact. Its ancient highlands and dark basaltic maria preserve early Solar System history.",
+            signatureRecord: "Steadies Earth's tilt & drives tides",
+            funFacts: [
+                "The Moon drifts away from Earth by ~3.8 cm every year — roughly the pace your fingernails grow.",
+                "Moonquakes can ring through its dry, rigid crust for 10 minutes or longer, far outlasting typical earthquakes.",
+                "Retroreflectors left by Apollo crews still bounce laser pulses from Earth to track our distance to millimeter precision.",
+                "Its dark lava plains were named maria (Latin for \"seas\") by early astronomers who mistook basalt for water."
+            ],
             surfaceExperience: SurfaceExperience(
                 survivalTime: "~15 sec (vacuum)",
                 feelTag: "0.17× weight · 3.0 m jump",
@@ -443,6 +519,13 @@ public enum SolarSystemCatalog {
             dayTextureName: nil, nightTextureName: nil, terrainTextureName: nil,
             capabilities: [.dayNight],
             overview: "Orbits closer to its planet than any other known moon — rising in the west and setting in the east twice each Martian day. Stickney Crater spans nearly half its width.",
+            signatureRecord: "Orbits closer than any other moon",
+            funFacts: [
+                "Named after the Greek god of fear, one of the twin sons who accompanied Ares (Mars) into battle.",
+                "Phobos spirals ~1.8 meters closer to Mars each century; in ~50 million years it will shatter into a ring or crash.",
+                "Long parallel grooves crossing its crust are likely stretch fractures carved as Mars's tidal pull tears it apart.",
+                "Its density is under 2 g/cm³, hinting at a porous rubble pile held together loosely rather than solid rock."
+            ],
             surfaceExperience: SurfaceExperience(
                 survivalTime: "~15 sec (vacuum)",
                 feelTag: "0.0006× g · Jump into space!",
@@ -465,6 +548,13 @@ public enum SolarSystemCatalog {
             dayTextureName: nil, nightTextureName: nil, terrainTextureName: nil,
             capabilities: [.dayNight],
             overview: "Mars's smaller, smoother outer satellite, blanketed in fine regolith that softens its impact craters. Appears star-like from the Martian surface.",
+            signatureRecord: "Tiny escape velocity · ~20 km/h",
+            funFacts: [
+                "Named for the Greek spirit of dread, brother to Phobos and son of the war god Ares.",
+                "Astronomer Asaph Hall discovered both Martian moons in 1877 — barely a week apart, after nearly giving up.",
+                "From Mars's surface, Deimos looks too small to cause a total solar eclipse, crossing the Sun like a tiny dark dot.",
+                "Its ~20 km/h escape velocity is slow enough to match a brisk bicycle sprint."
+            ],
             surfaceExperience: SurfaceExperience(
                 survivalTime: "~15 sec (vacuum)",
                 feelTag: "0.0003× g · Escape leap!",
@@ -487,6 +577,13 @@ public enum SolarSystemCatalog {
             dayTextureName: nil, nightTextureName: nil, terrainTextureName: nil,
             capabilities: [.dayNight],
             overview: "The most volcanically active world in the Solar System, flexed continuously by tidal heating from Jupiter, Europa, and Ganymede. Over 400 active volcanoes resurface it in golden sulfur.",
+            signatureRecord: "Most volcanically active world",
+            funFacts: [
+                "Jupiter's immense gravity flexes Io's solid rock crust up and down by up to 100 meters — five times Earth's highest ocean tides.",
+                "Volcanic gases stripped from Io feed a glowing donut of plasma wrapping all the way around Jupiter.",
+                "Constant eruptions resurface the moon so fast that not a single impact crater survives long enough to see.",
+                "Some silicate lava lakes burn hotter than 1,600 °C — far hotter than any modern volcano on Earth."
+            ],
             surfaceExperience: SurfaceExperience(
                 survivalTime: "< 1 sec (radiation)",
                 feelTag: "0.18× weight · 2.7 m jump",
@@ -509,6 +606,13 @@ public enum SolarSystemCatalog {
             dayTextureName: nil, nightTextureName: nil, terrainTextureName: nil,
             capabilities: [.dayNight],
             overview: "Beneath its smooth, fractured water-ice shell lies a global salty subsurface ocean holding roughly twice the liquid water of all Earth's oceans combined — a prime target for astrobiology.",
+            signatureRecord: "Twice Earth's water under ice",
+            funFacts: [
+                "Discovered by Galileo in 1610 alongside Io, Ganymede, and Callisto — the first moons ever found orbiting another planet.",
+                "Europa's icy shell is geologically newborn at ~40–90 million years old, leaving it remarkably free of large craters.",
+                "Fierce radiation from Jupiter splits surface water ice into oxygen and hydrogen, potentially feeding ocean chemistry below.",
+                "Hubble and Galileo spotted tantalizing hints of temporary water-vapor plumes erupting dozens of kilometers skyward."
+            ],
             surfaceExperience: SurfaceExperience(
                 survivalTime: "~15 sec (vacuum)",
                 feelTag: "0.13× weight · 3.7 m jump",
@@ -531,6 +635,13 @@ public enum SolarSystemCatalog {
             dayTextureName: nil, nightTextureName: nil, terrainTextureName: nil,
             capabilities: [.dayNight],
             overview: "Larger than planet Mercury, Ganymede is the only moon known to generate its own intrinsic magnetic field, producing shimmering auroral belts inside Jupiter's magnetosphere.",
+            signatureRecord: "Largest moon · Bigger than Mercury",
+            funFacts: [
+                "Measuring ~77% the width of Mars, Ganymede would easily qualify as a planet if it orbited the Sun directly.",
+                "Its swaying auroral belts helped reveal a hidden salty ocean conducting electricity beneath the icy crust.",
+                "Locked in a 1:2:4 orbital resonance with Europa and Io, the trio tug each other like cosmic clockwork every week.",
+                "NASA's Juno probe captured eerie radio waves near Ganymede and converted them into haunting sci-fi audio."
+            ],
             surfaceExperience: SurfaceExperience(
                 survivalTime: "~15 sec (vacuum)",
                 feelTag: "0.15× weight · 3.4 m jump",
@@ -553,6 +664,13 @@ public enum SolarSystemCatalog {
             dayTextureName: nil, nightTextureName: nil, terrainTextureName: nil,
             capabilities: [.dayNight],
             overview: "The outermost Galilean moon bears the oldest, most heavily cratered surface in the Solar System. Its low radiation environment makes it a compelling site for future human bases.",
+            signatureRecord: "Oldest, most cratered surface",
+            funFacts: [
+                "Valhalla, its largest multi-ring impact basin, ripples concentric shockwave ridges nearly 3,800 km wide.",
+                "Escaping strong tidal heating from Jupiter left Callisto's rock-and-ice interior only partially separated.",
+                "Surface radiation is roughly 10,000× weaker than on Io, making Callisto the prime Galilean site for crewed outposts.",
+                "Bright starbursts around younger craters expose clean water ice dug out from beneath billions of years of dark dust."
+            ],
             surfaceExperience: SurfaceExperience(
                 survivalTime: "~15 sec (vacuum)",
                 feelTag: "0.13× weight · 4.0 m jump",
@@ -575,6 +693,13 @@ public enum SolarSystemCatalog {
             dayTextureName: nil, nightTextureName: nil, terrainTextureName: nil,
             capabilities: [.dayNight],
             overview: "The only moon with a dense atmosphere thicker than Earth's and the only world besides Earth with stable surface rivers, rain, and seas — filled with liquid methane and ethane.",
+            signatureRecord: "Only moon with a thick atmosphere",
+            funFacts: [
+                "Titan's surface pressure is 1.45× Earth's, so you'd need an oxygen mask and heated parka rather than a stiff pressure suit.",
+                "Water ice freezes as hard as granite at -179 °C, forming the bedrock, mountains, and river pebbles around its methane seas.",
+                "Because gravity is 1/7th Earth's and the air is dense, rain droplets fall as slowly as snowflakes.",
+                "Kraken Mare alone holds more liquid hydrocarbons than all of Earth's known oil and natural gas reserves combined."
+            ],
             surfaceExperience: SurfaceExperience(
                 survivalTime: "Needs heat & O₂",
                 feelTag: "0.14× g · Flap wings & fly!",
@@ -597,6 +722,13 @@ public enum SolarSystemCatalog {
             dayTextureName: nil, nightTextureName: nil, terrainTextureName: nil,
             capabilities: [.dayNight],
             overview: "One of the brightest objects in the Solar System, coated in fresh snow-white water ice. Towering cryovolcanic plumes blast water, salts, and organic molecules out of its 'tiger stripe' fractures.",
+            signatureRecord: "Most reflective world · ~99% albedo",
+            funFacts: [
+                "Fresh snow falling from its geysers pushes Enceladus's albedo near 0.99 — bouncing back almost all sunlight that hits it.",
+                "Those south-polar water-ice plumes continuously feed and replenish Saturn's vast, misty outer E ring.",
+                "Cassini tasted molecular hydrogen, salts, and silica nanoparticles — strong hints of warm seafloor hydrothermal vents.",
+                "All four \"tiger stripe\" vents — Alexandria, Cairo, Baghdad, and Damascus — are named after cities in One Thousand and One Nights."
+            ],
             surfaceExperience: SurfaceExperience(
                 survivalTime: "~15 sec (vacuum)",
                 feelTag: "0.01× g · 40 m leap!",
@@ -619,6 +751,13 @@ public enum SolarSystemCatalog {
             dayTextureName: nil, nightTextureName: nil, terrainTextureName: nil,
             capabilities: [.dayNight],
             overview: "Dominated by the 130 km Herschel Crater, giving Mimas an uncanny resemblance to a sci-fi space station. Gravity from Mimas carves the sharp Cassini Division gap in Saturn's rings.",
+            signatureRecord: "Smallest world rounded by gravity",
+            funFacts: [
+                "Its 130 km Herschel Crater spans nearly a third of the moon's width — a slightly harder hit might have shattered Mimas.",
+                "Infrared maps revealed a surprising \"Pac-Man\" heat pattern created by electrons baking and hardening its leading icy face.",
+                "Tiny wobbles in Mimas's orbit point to a surprisingly young global ocean hidden 20–30 km beneath an ancient-looking crust.",
+                "Named after a Greek mythological giant when William Herschel discovered it in 1789."
+            ],
             surfaceExperience: SurfaceExperience(
                 survivalTime: "~15 sec (vacuum)",
                 feelTag: "0.007× g · 75 m leap!",
@@ -641,6 +780,13 @@ public enum SolarSystemCatalog {
             dayTextureName: nil, nightTextureName: nil, terrainTextureName: nil,
             capabilities: [.dayNight],
             overview: "A bright, heavily cratered ball of roughly three-quarters water ice and one-quarter rock streaked by towering bright icy cliffs called wispy terrain.",
+            signatureRecord: "Saturn's second-largest moon",
+            funFacts: [
+                "Nearly every square kilometer is packed with overlapping craters preserved across billions of years.",
+                "Two colossal basins — Tirawa and Mamaldi — span roughly 360 km and 480 km across a moon just 1,528 km wide.",
+                "Early Cassini readings briefly sparked talk of faint rings around Rhea, though follow-up surveys ruled them out.",
+                "Its ultra-thin O₂ and CO₂ exosphere is continually knocked free by charged particles in Saturn's magnetic field."
+            ],
             surfaceExperience: SurfaceExperience(
                 survivalTime: "~15 sec (vacuum)",
                 feelTag: "0.03× g · 18 m leap",
@@ -663,6 +809,13 @@ public enum SolarSystemCatalog {
             dayTextureName: nil, nightTextureName: nil, terrainTextureName: nil,
             capabilities: [.dayNight],
             overview: "Uranus's largest satellite is scarred by Messina Chasma, a 1,500 km canyon system formed when its interior froze and expanded early in Solar System history.",
+            signatureRecord: "Largest moon of Uranus",
+            funFacts: [
+                "Named after the Queen of the Fairies in Shakespeare's A Midsummer Night's Dream after William Herschel's 1787 discovery.",
+                "Messina Chasma runs over 1,500 km long — roughly the distance from London to Rome.",
+                "Over Uranus's 84-year orbit, seasonal sunlight shifts frost of carbon dioxide back and forth between hemispheres.",
+                "Its blend of roughly half rock and half ice makes Titania almost twice as dense as Saturn's fluffier icy moons."
+            ],
             surfaceExperience: SurfaceExperience(
                 survivalTime: "~15 sec (vacuum)",
                 feelTag: "0.04× g · 13 m leap",
@@ -685,6 +838,13 @@ public enum SolarSystemCatalog {
             dayTextureName: nil, nightTextureName: nil, terrainTextureName: nil,
             capabilities: [.dayNight],
             overview: "Hosts Verona Rupes — the tallest known cliff in the Solar System at ~20 km high. Its scrambled chevron terrain suggests dramatic tectonic resurfacing or ancient breakup and re-accretion.",
+            signatureRecord: "Tallest known cliff · 20 km drop",
+            funFacts: [
+                "Named for the heroine of Shakespeare's The Tempest, matching Uranus's literary moon-naming tradition.",
+                "Its mismatched patchwork of canyons, ridges, and chevrons earned it the nickname \"Frankenstein Moon.\"",
+                "Voyager 2 snapped all our close-up photos in a single 1986 flyby, leaving Miranda's entire northern hemisphere still unmapped.",
+                "At just 472 km across, Miranda is the smallest and innermost of Uranus's five major round moons."
+            ],
             surfaceExperience: SurfaceExperience(
                 survivalTime: "~15 sec (vacuum)",
                 feelTag: "0.008× g · 12-min cliff fall",
@@ -707,6 +867,13 @@ public enum SolarSystemCatalog {
             dayTextureName: nil, nightTextureName: nil, terrainTextureName: nil,
             capabilities: [.dayNight],
             overview: "Neptune's largest moon orbits backward — proof that it is a captured Kuiper Belt object akin to Pluto. Voyager 2 caught active nitrogen geysers erupting 8 km above its cantaloupe-textured icy crust.",
+            signatureRecord: "Largest moon orbiting backward",
+            funFacts: [
+                "Tidal drag is slowly pulling Triton inward; in ~3.6 billion years it will likely shatter into rings rivaling Saturn's.",
+                "Dark soot swept by thin winds from erupting nitrogen geysers paints fan-shaped streaks across the polar frost.",
+                "At -235 °C, Triton ranks among the coldest worlds ever photographed up close by a spacecraft.",
+                "Its dimpled \"cantaloupe terrain\" is unique in the Solar System, probably churned by slow convection in the icy crust."
+            ],
             surfaceExperience: SurfaceExperience(
                 survivalTime: "~15 sec (vacuum)",
                 feelTag: "0.08× g · 6.3 m jump",
@@ -730,6 +897,13 @@ public enum SolarSystemCatalog {
             dayTextureName: nil, nightTextureName: nil, terrainTextureName: nil,
             capabilities: [.landmarks, .moons, .dayNight],
             overview: "The largest known Kuiper Belt world by volume, sculpted by towering water-ice mountains, dark reddish tholins, and the bright heart-shaped nitrogen glacier Tombaugh Regio. Its eccentric 17° tilted orbit briefly brings it closer to the Sun than Neptune.",
+            signatureRecord: "Heart-shaped nitrogen-ice glacier",
+            funFacts: [
+                "Eleven-year-old Venetia Burney proposed the name \"Pluto\" in 1930 — echoing both the Roman god and Percival Lowell's initials.",
+                "From its 1930 discovery to its 2006 reclassification, Pluto completed less than one-third of a single 248-year orbit.",
+                "Sputnik Planitia's nitrogen ice slowly convects like a giant lava lamp, erasing impact craters in just a few million years.",
+                "Pluto's total surface area (~17.7M km²) is slightly larger than Russia, Earth's largest nation."
+            ],
             surfaceExperience: SurfaceExperience(
                 survivalTime: "~15 sec (vacuum)",
                 feelTag: "0.06× g · 8 m leap",
@@ -753,6 +927,13 @@ public enum SolarSystemCatalog {
             dayTextureName: nil, nightTextureName: nil, terrainTextureName: nil,
             capabilities: [.dayNight],
             overview: "So large relative to Pluto (over half its diameter) that the pair orbit a shared barycenter in space outside Pluto's surface — making them a true double-world system capped by a rust-red north pole (Mordor Macula).",
+            signatureRecord: "True binary partner to Pluto",
+            funFacts: [
+                "Pluto and Charon are mutually tidally locked — the exact same hemisphere of each world stares forever at the other.",
+                "Charon's rusty north pole (Mordor Macula) is stained by methane drifting from Pluto and freezing onto Charon's cold cap.",
+                "A tectonic canyon belt stretching over 1,600 km wraps its equator — four times longer than the Grand Canyon.",
+                "Discoverer James Christy chose the name in 1978 to honor both the mythic ferryman Charon and his wife, Charlene."
+            ],
             surfaceExperience: SurfaceExperience(
                 survivalTime: "~15 sec (vacuum)",
                 feelTag: "0.03× g · 17 m leap",
