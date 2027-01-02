@@ -664,7 +664,12 @@ public final class AtlasViewModel {
     public func toggleConstellations() { overlays.constellations.toggle(); syncOverlays() }
     public func toggleDayNight() {
         overlays.dayNight.toggle()
-        if !overlays.dayNight { stopSolarPlayback() }
+        if !overlays.dayNight {
+            stopSolarPlayback()
+            if renderer.hoveredMoonID == SolarSystemCatalog.sun.id {
+                renderer.hoveredMoonID = nil
+            }
+        }
         syncOverlays()
     }
     public func toggleAutoRotate() {
@@ -983,6 +988,13 @@ public final class AtlasViewModel {
         } else {
             renderer.hoveredCountryID = 0
             renderer.hoveredTZByte = -1
+            if case .explore = mode,
+               let sun = renderer.backgroundSunAtViewPoint(viewPoint, viewSize: viewSize) {
+                renderer.hoveredConstellationID = nil
+                renderer.hoveredMoonID = sun.id
+                setHover(label: sun.name, sublabel: "\(sun.subtitle) · Click to visit")
+                return
+            }
             if overlays.constellations && projection == .globe3D {
                 if case .constellation(let c) = renderer.billboardAtViewPoint(viewPoint, viewSize: viewSize, includeSky: true) {
                     renderer.hoveredConstellationID = c.id
@@ -1141,14 +1153,21 @@ public final class AtlasViewModel {
                 selection = .body(activeBody)
                 return
             }
-        } else if overlays.constellations && projection == .globe3D {
-            if case .constellation(let c) = renderer.billboardAtViewPoint(viewPoint, viewSize: viewSize, includeSky: true) {
-                selectConstellation(c)
+        } else {
+            if case .explore = mode,
+               let sun = renderer.backgroundSunAtViewPoint(viewPoint, viewSize: viewSize) {
+                switchBody(sun)
                 return
             }
-            let ray = renderer.rayFromViewPoint(viewPoint, viewSize: viewSize)
-            if let c = BodyHitTest.hitConstellation(rayDir: ray.dir, precomputed: repository.precomputedConstellations) {
-                selectConstellation(c)
+            if overlays.constellations && projection == .globe3D {
+                if case .constellation(let c) = renderer.billboardAtViewPoint(viewPoint, viewSize: viewSize, includeSky: true) {
+                    selectConstellation(c)
+                    return
+                }
+                let ray = renderer.rayFromViewPoint(viewPoint, viewSize: viewSize)
+                if let c = BodyHitTest.hitConstellation(rayDir: ray.dir, precomputed: repository.precomputedConstellations) {
+                    selectConstellation(c)
+                }
             }
         }
     }

@@ -1063,6 +1063,42 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
         return nil
     }
 
+    public func backgroundSunAtViewPoint(_ pt: CGPoint, viewSize: CGSize) -> PlanetaryBody? {
+        guard !isSolarSystemView,
+              projection == .globe3D,
+              (overlays.dayNight || isEarthEclipseActive),
+              activeBody.capabilities.contains(.dayNight) else { return nil }
+        let ray = rayFromViewPoint(pt, viewSize: viewSize)
+        let solarDir = currentBodySolarDir()
+        let layout = SphereMath.backgroundSunLayout(for: activeBody)
+        let sunPos = SphereMath.backgroundSunPosition(solarDir: solarDir, distance: layout.distance)
+        guard let sunDist = SphereMath.raySphereDistance(rayOrigin: ray.origin, rayDirection: ray.dir, center: sunPos, radius: layout.radius * 1.35) else {
+            return nil
+        }
+        if let bodyDist = SphereMath.raySphereDistance(rayOrigin: ray.origin, rayDirection: ray.dir, center: .zero, radius: 1.0),
+           bodyDist < sunDist {
+            return nil
+        }
+        if (overlays.moons || isEarthEclipseActive) && activeBody.capabilities.contains(.moons) {
+            for moon in SolarSystemCatalog.moons(of: activeBody.id) {
+                let mp = activeMoonPosition(moon, timeSec: lastElapsed, solarDir: solarDir)
+                if let mDist = SphereMath.raySphereDistance(rayOrigin: ray.origin, rayDirection: ray.dir, center: mp, radius: activeMoonScale(moon)),
+                   mDist < sunDist {
+                    return nil
+                }
+            }
+        }
+        if overlays.parentBody, let parent = activeParentBody {
+            let pLayout = SphereMath.parentWorldLayout(for: activeBody, parent: parent)
+            let pPos = SphereMath.parentWorldPosition(distance: pLayout.distance, bodySpinRad: bodySpinRad)
+            if let pDist = SphereMath.raySphereDistance(rayOrigin: ray.origin, rayDirection: ray.dir, center: pPos, radius: pLayout.radius),
+               pDist < sunDist {
+                return nil
+            }
+        }
+        return SolarSystemCatalog.sun
+    }
+
     private func isSphereFullyOccludedByUnitSphere(center: SIMD3<Float>, radius: Float, from eye: SIMD3<Float>) -> Bool {
         let toCenter = center - eye
         let pDist = simd_length(toCenter)
@@ -1280,11 +1316,16 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
             let day = Int((rawFrac * Double(MarsTransferState.cruiseDays)).rounded())
             _ = ensureTransferProbeSprite(day: day)
         }
+        let earthEclipseOn = isEarthEclipseActive
+        let dayNightEnabled = !isSolarSystemView && (overlays.dayNight || earthEclipseOn) && activeBody.capabilities.contains(.dayNight)
         let preparedDayTex = isSolarSystemView ? whiteFallbackTex : (activeBody.dayTextureName.flatMap { texture(named: $0) } ?? whiteFallbackTex)
         let preparedNightTex = isSolarSystemView ? whiteFallbackTex : (activeBody.nightTextureName.flatMap { texture(named: $0) } ?? whiteFallbackTex)
         let preparedTerrainTex = (!isSolarSystemView && overlays.terrain && activeBody.capabilities.contains(.terrain))
             ? (activeBody.terrainTextureName.flatMap { texture(named: $0) } ?? preparedDayTex)
             : preparedDayTex
+        let preparedSunTex = (dayNightEnabled && (projection == .globe3D || fromProjection == .globe3D))
+            ? (texture(named: "sun_day") ?? whiteFallbackTex)
+            : whiteFallbackTex
 
         guard inFlightSemaphore.wait(timeout: .now()) == .success else { return }
         guard let drawable = view.currentDrawable,
@@ -1442,8 +1483,6 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
         lastInvViewProj = simd_inverse(viewProj)
         lastEye = eye
 
-        let earthEclipseOn = isEarthEclipseActive
-        let dayNightEnabled = !isSolarSystemView && (overlays.dayNight || earthEclipseOn) && activeBody.capabilities.contains(.dayNight)
         let solarDir = (!isSolarSystemView && (dayNightEnabled || overlays.moons || earthEclipseOn)) ? currentBodySolarDir() : SIMD3<Float>(0, 0, 1)
         let earthEclipseMoonPos: SIMD3<Float>? = earthEclipseOn
             ? SphereMath.earthViewEclipseMoonPosition(solarDir: solarDir, preset: solarEventState.preset, phase: solarEventState.phase)
@@ -1655,6 +1694,39 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
                 enc.setCullMode(.none)
             }
 
+            // 3c. Distant Background Sun when Day / Night lighting is enabled in 3D Globe view
+            let backgroundSunCtx: (pos: SIMD3<Float>, radius: Float, coronaIntensity: Float, flatFade: Float)? = {
+                guard dayNightEnabled && cameraFlatFade < 0.65 else { return nil }
+                let sunFade = max(0.0, min(1.0, 1.0 - cameraFlatFade / 0.65))
+                let layout = SphereMath.backgroundSunLayout(for: activeBody)
+                let pos = SphereMath.backgroundSunPosition(solarDir: solarDir, distance: layout.distance)
+                return (pos, layout.radius * sunFade, layout.coronaIntensity, 1.0 - sunFade)
+            }()
+            if let sCtx = backgroundSunCtx, sCtx.radius > 0.005 {
+                let sun = SolarSystemCatalog.sun
+                let sunSpinDeg = Float((elapsed * 4.0).truncatingRemainder(dividingBy: 360.0))
+                var su = u
+                su.azimuthalOrigin = .zero
+                su.overlayFlags = .zero
+                su.highlightIDs = .zero
+                su.shaderStyle = SIMD4(1, -1, 0, 1)
+                su.accentTint = SIMD4(sun.accentTint.x, sun.accentTint.y, sun.accentTint.z, sCtx.radius)
+                su.modelOffset = SIMD4(sCtx.pos.x, sCtx.pos.y, sCtx.pos.z, sunSpinDeg)
+                su.cutawayParams = .zero
+                su.shadowCaster = .zero
+                su.shadowStyle = SIMD4(0, 0, 0, 2.0)
+                enc.setDepthStencilState(depthWriteState)
+                enc.setRenderPipelineState(bodyPipeline)
+                enc.setFrontFacing(.counterClockwise)
+                enc.setCullMode(.back)
+                enc.setVertexBuffer(secondaryBodyVertexBuffer, offset: 0, index: 0)
+                enc.setVertexBytes(&su, length: MemoryLayout<GlobeUniforms>.stride, index: 1)
+                enc.setFragmentBytes(&su, length: MemoryLayout<GlobeUniforms>.stride, index: 1)
+                enc.setFragmentTexture(preparedSunTex, index: 0)
+                enc.drawIndexedPrimitives(type: .triangle, indexCount: secondaryBodyIndexCount, indexType: .uint32, indexBuffer: secondaryBodyIndexBuffer, indexBufferOffset: 0)
+                enc.setCullMode(.none)
+            }
+
             // 4. Projected Vector Overlays (Borders, Time Zones, Flight Routes, Area Polygon)
             enc.setDepthStencilState(depthReadOnlyState)
             enc.setRenderPipelineState(projectedLinePipeline)
@@ -1734,7 +1806,8 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
             // 7. Atmosphere Fresnel Halo / Solar Corona (back-face only additive glow)
             let drawActiveAtmo = cameraFlatFade < 0.95 && activeBody.atmosphereIntensity > 0.01
             let drawParentAtmo = (parentCtx?.body.atmosphereIntensity ?? 0) > 0.01 && cameraFlatFade < 0.7
-            if drawActiveAtmo || drawParentAtmo {
+            let drawBackgroundSunCorona = backgroundSunCtx != nil
+            if drawActiveAtmo || drawParentAtmo || drawBackgroundSunCorona {
                 enc.setFrontFacing(.counterClockwise)
                 enc.setCullMode(.front)
                 enc.setRenderPipelineState(atmospherePipeline)
@@ -1753,6 +1826,19 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
                     au.accentTint = SIMD4(pBody.accentTint.x, pBody.accentTint.y, pBody.accentTint.z, pCtx.layout.radius)
                     au.modelOffset = SIMD4(pCtx.pos.x, pCtx.pos.y, pCtx.pos.z, 0)
                     au.shadowStyle = .zero
+                    enc.setVertexBytes(&au, length: MemoryLayout<GlobeUniforms>.stride, index: 1)
+                    enc.setFragmentBytes(&au, length: MemoryLayout<GlobeUniforms>.stride, index: 1)
+                    enc.drawIndexedPrimitives(type: .triangle, indexCount: secondaryBodyIndexCount, indexType: .uint32, indexBuffer: secondaryBodyIndexBuffer, indexBufferOffset: 0)
+                }
+                if let sCtx = backgroundSunCtx, sCtx.radius > 0.005 {
+                    let sun = SolarSystemCatalog.sun
+                    var au = u
+                    au.projectionParams.w = sCtx.flatFade
+                    au.atmosphereColor = SIMD4(sun.atmosphereColor.x, sun.atmosphereColor.y, sun.atmosphereColor.z, sCtx.coronaIntensity)
+                    au.shaderStyle = SIMD4(1, -1, 0, 1)
+                    au.accentTint = SIMD4(sun.accentTint.x, sun.accentTint.y, sun.accentTint.z, sCtx.radius)
+                    au.modelOffset = SIMD4(sCtx.pos.x, sCtx.pos.y, sCtx.pos.z, 0)
+                    au.shadowStyle = SIMD4(0, 0, 0, 2.0)
                     enc.setVertexBytes(&au, length: MemoryLayout<GlobeUniforms>.stride, index: 1)
                     enc.setFragmentBytes(&au, length: MemoryLayout<GlobeUniforms>.stride, index: 1)
                     enc.drawIndexedPrimitives(type: .triangle, indexCount: secondaryBodyIndexCount, indexType: .uint32, indexBuffer: secondaryBodyIndexBuffer, indexBufferOffset: 0)
@@ -2744,6 +2830,9 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
             ]
             var moonTargets = SolarSystemCatalog.moons(of: key.bodyID)
             if let parent = activeParentBody { moonTargets.append(parent) }
+            if SolarSystemCatalog.body(id: key.bodyID).capabilities.contains(.dayNight) {
+                moonTargets.append(SolarSystemCatalog.sun)
+            }
             for mBody in moonTargets {
                 let attr = NSAttributedString(string: mBody.name, attributes: moonAttrs)
                 specs.append(SpriteSpec(
@@ -3230,6 +3319,19 @@ public final class GlobeRenderer: NSObject, MTKViewDelegate {
                     let radiusPx = hasValidView ? projectedRadiusPt(center: pPos, radius: layout.radius, viewSize: viewSize) : 24.0
                     let anchorY = Float(min(180.0, max(24.0, radiusPx + 14.0)))
                     appendWorldSprite(pPos, entry: entry, anchorY: anchorY, alpha: spaceAlpha)
+                }
+            }
+
+            if (overlays.dayNight || isEarthEclipseActive),
+               activeBody.capabilities.contains(.dayNight),
+               hoveredMoonID == SolarSystemCatalog.sun.id,
+               let entry = atlas.sprites["moon-\(SolarSystemCatalog.sun.id)"] {
+                let layout = SphereMath.backgroundSunLayout(for: activeBody)
+                let sPos = SphereMath.backgroundSunPosition(solarDir: solarDir, distance: layout.distance)
+                if !isSphereFullyOccludedByUnitSphere(center: sPos, radius: layout.radius, from: lastEye) {
+                    let radiusPx = hasValidView ? projectedRadiusPt(center: sPos, radius: layout.radius, viewSize: viewSize) : 24.0
+                    let anchorY = Float(min(180.0, max(24.0, radiusPx + 14.0)))
+                    appendWorldSprite(sPos, entry: entry, anchorY: anchorY, alpha: spaceAlpha)
                 }
             }
         }

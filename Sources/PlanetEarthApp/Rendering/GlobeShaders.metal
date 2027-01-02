@@ -30,7 +30,7 @@ struct GlobeUniforms {
     float4 modelOffset;      // xyz = translation for sub-sphere, w = axial spin deg (or solarSystemTime for belts)
     float4 cutawayParams;    // x = progress (0..1), y = highlightedLayerIdx, z = layerCount, w = innerCoreR
     float4 shadowCaster;     // xyz = occluder world center, w = effective radius (>0 enables eclipse shadow)
-    float4 shadowStyle;      // x = penumbra softness, y = umbra darkness, z = red blood-moon tint, w = tight sun halo (star) / country map mode (Earth)
+    float4 shadowStyle;      // x = penumbra softness, y = umbra darkness, z = red blood-moon tint, w = star halo mode (1=tight, 2=distant Sun) / country map mode (Earth)
 };
 
 struct InteriorUniforms {
@@ -418,6 +418,12 @@ fragment float4 bodyFragment(
         float ndv = clamp(dot(N, V), 0.0, 1.0);
         float limb = pow(1.0 - ndv, 2.2);
         col += float3(1.0, 0.42, 0.08) * limb * 0.65;
+        if (u.shadowStyle.w > 1.5) {
+            float core = pow(ndv, 1.15);
+            col = mix(col * 1.35, float3(1.0, 0.97, 0.88), core * 0.72);
+            col += float3(1.0, 0.72, 0.28) * pow(1.0 - ndv, 1.8) * 0.45;
+            return float4(clamp(col, 0.0, 1.0), 1.0);
+        }
         return float4(clamp(col * 1.25, 0.0, 1.6), 1.0);
     }
 
@@ -723,8 +729,11 @@ fragment float4 bodyFragment(
 // MARK: - Atmosphere Fresnel Halo / Solar Corona
 
 static float atmosphereHaloScale(constant GlobeUniforms& u) {
-    float sunHalo = (u.shadowStyle.w > 0.5) ? 1.032 : 1.19;
-    return (u.shaderStyle.x == 1) ? sunHalo : 1.048;
+    if (u.shaderStyle.x == 1) {
+        if (u.shadowStyle.w > 1.5) return 3.4;
+        return (u.shadowStyle.w > 0.5) ? 1.032 : 1.19;
+    }
+    return 1.048;
 }
 
 struct AtmosphereOut {
@@ -755,6 +764,21 @@ fragment float4 atmosphereFragment(AtmosphereOut in [[stage_in]], constant Globe
     float ndv = dot(N, V);
     // Back faces only: -ndv is 0 at the outer shell rim and peaks at sqrt(1 - 1/haloScale^2) at the planet limb.
     float haloScale = atmosphereHaloScale(u);
+    if (u.shaderStyle.x == 1 && u.shadowStyle.w > 1.5) {
+        // Exact perspective radial distance from Sun center in units of Sun radius: [1.0 .. haloScale]
+        float radial = sqrt(max(0.0, 1.0 - ndv * ndv)) * haloScale;
+        float distOut = max(0.0, radial - 1.0);
+        float uNorm = clamp(distOut / max(0.001, haloScale - 1.0), 0.0, 1.0);
+        float edgeFade = (1.0 - uNorm) * (1.0 - uNorm);
+        float inner = exp(-distOut * 5.2);
+        float mid = exp(-distOut * 1.95) * smoothstep(1.0, 0.72, uNorm);
+        float outer = exp(-distOut * 0.85) * edgeFade;
+        float fade = u.atmosphereColor.w * (1.0 - flatFade);
+        float3 col = (float3(1.0, 0.95, 0.82) * inner * 0.95
+                    + float3(1.0, 0.70, 0.28) * mid * 0.48
+                    + u.atmosphereColor.rgb * outer * 0.16) * fade;
+        return float4(col, clamp((inner * 0.85 + mid * 0.40 + outer * 0.14) * fade, 0.0, 1.0));
+    }
     float limbMax = sqrt(max(0.0001, 1.0 - 1.0 / (haloScale * haloScale)));
     float t = clamp(-ndv / limbMax, 0.0, 1.0);
     float glow = pow(t, u.shaderStyle.x == 1 ? 2.4 : 2.8);
