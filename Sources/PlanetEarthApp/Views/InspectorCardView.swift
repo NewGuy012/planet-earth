@@ -355,8 +355,8 @@ private struct InspectorDetailView: View {
     let target: SelectionTarget
 
     @State private var hoveredInteriorLayerIndex: Int? = nil
-    @State private var isSurfaceExpanded = true
-    @State private var isFunFactsExpanded = true
+    @State private var isSurfaceExpanded = false
+    @State private var isFunFactsExpanded = false
     @State private var isInteriorExpanded = false
 
     var body: some View {
@@ -369,8 +369,8 @@ private struct InspectorDetailView: View {
         }
         .onChange(of: target) { _, _ in
             hoveredInteriorLayerIndex = nil
-            isSurfaceExpanded = true
-            isFunFactsExpanded = true
+            isSurfaceExpanded = false
+            isFunFactsExpanded = false
             isInteriorExpanded = false
             syncInteriorHighlight()
         }
