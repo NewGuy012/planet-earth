@@ -284,9 +284,6 @@ struct RepositoryAndStoreTests {
         #expect(repo.landmarkImageURL(id: "../earth_day") == nil)
         #expect(repo.landmarkImageURL(id: "") == nil)
         #expect(repo.landmarkImageURL(id: "mount-everest") != nil)
-        for vehicle in SpaceXFlightVehicle.allCases {
-            #expect(repo.spaceXFlightImageURL(vehicle: vehicle) != nil)
-        }
     }
 
     @Test("Formats Vatican area, nearestCountryByArea, HHMM/UTC edge cases, and open-stroke ConstellationArtwork tangents")

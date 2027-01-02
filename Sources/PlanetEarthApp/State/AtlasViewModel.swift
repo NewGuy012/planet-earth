@@ -68,7 +68,7 @@ public final class AtlasViewModel {
     public var lightboxLandmark: PlanetaryLandmark? = nil
     public var showSolarScrubber: Bool = false
     public var showSpaceX: Bool = false
-    public var spaceXTab: SpaceXPanelTab = .flight2D
+    public var spaceXTab: SpaceXPanelTab = .rocketFleet
     public var activeSpaceXRocket: SpaceXRocket = SpaceXCatalog.rocket(id: .starship)
     public var activeSpaceXEngine: SpaceXEngine = SpaceXEngineCatalog.engine(id: .raptor3)
     public var activeSpaceXFlightVehicle: SpaceXFlightVehicle = .starship
@@ -112,10 +112,9 @@ public final class AtlasViewModel {
     }
 
     public enum SpaceXPanelTab: String, CaseIterable, Identifiable {
-        case flight2D = "Flight 2D"
-        case flight3D = "Flight 3D"
-        case rocketFleet = "Rocket Fleet"
+        case rocketFleet = "Fleet"
         case engines = "Engine"
+        case flight = "Flight"
         public var id: String { rawValue }
     }
 
@@ -1596,7 +1595,7 @@ public final class AtlasViewModel {
 
     // MARK: - SpaceX Easter Egg
 
-    public func openSpaceX(missionID: String? = nil, rocketID: SpaceXRocketID? = nil, engineID: SpaceXEngineID? = nil, tab: SpaceXPanelTab = .flight2D) {
+    public func openSpaceX(missionID: String? = nil, rocketID: SpaceXRocketID? = nil, engineID: SpaceXEngineID? = nil, tab: SpaceXPanelTab = .rocketFleet) {
         stopSolarPlayback()
         lightboxLandmark = nil
         showSearch = false

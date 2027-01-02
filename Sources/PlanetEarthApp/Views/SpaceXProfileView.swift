@@ -1,55 +1,10 @@
 import SwiftUI
 import AppKit
-import ImageIO
 import AtlasCore
 
-@MainActor
-private enum SpaceXFlightImageCache {
-    private static let cache: NSCache<NSString, NSImage> = {
-        let c = NSCache<NSString, NSImage>()
-        c.countLimit = 4
-        c.totalCostLimit = 32 * 1024 * 1024
-        return c
-    }()
-    private static var inFlight: [SpaceXFlightVehicle: Task<NSImage?, Never>] = [:]
-
-    static func cachedImage(for vehicle: SpaceXFlightVehicle) -> NSImage? {
-        cache.object(forKey: vehicle.rawValue as NSString)
-    }
-
-    static func loadImage(for vehicle: SpaceXFlightVehicle, repository: AtlasRepository) async -> NSImage? {
-        if let hit = cachedImage(for: vehicle) { return hit }
-        if let existing = inFlight[vehicle] { return await existing.value }
-        let task = Task<NSImage?, Never> {
-            let decoded: (cg: CGImage, cost: Int)? = await Task.detached(priority: .userInitiated) {
-                guard let url = repository.spaceXFlightImageURL(vehicle: vehicle),
-                      let src = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
-                      let cg = CGImageSourceCreateImageAtIndex(src, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary) else {
-                    return nil
-                }
-                return (cg, cg.bytesPerRow * cg.height)
-            }.value
-            inFlight[vehicle] = nil
-            guard !Task.isCancelled, let decoded else { return nil }
-            let img = NSImage(cgImage: decoded.cg, size: NSSize(width: decoded.cg.width, height: decoded.cg.height))
-            cache.setObject(img, forKey: vehicle.rawValue as NSString, cost: decoded.cost)
-            return img
-        }
-        inFlight[vehicle] = task
-        return await task.value
-    }
-
-    static func purge() {
-        for task in inFlight.values { task.cancel() }
-        inFlight.removeAll()
-        cache.removeAllObjects()
-    }
-}
-
 /// Full-window SpaceX theater experience:
-/// 1) High-resolution 2D technical mission profile schematics (default)
+/// 1) Decluttered full-bleed 3D Rocket Fleet & Engine Studios (default) with collapsible floating glass inspector & hairline specs
 /// 2) Live 3D HDR launch webcast with authentic dual-stage telemetry, engine dot matrices & curved timeline arc
-/// 3) Decluttered full-bleed 3D Rocket Fleet & Engine Studios with collapsible floating glass inspector & hairline specs
 struct SpaceXProfileView: View {
     @Environment(\.uiUpScale) private var upScale
     let vm: AtlasViewModel
@@ -87,9 +42,7 @@ struct SpaceXProfileView: View {
     var body: some View {
         ZStack {
             switch vm.spaceXTab {
-            case .flight2D:
-                flight2DStage
-            case .flight3D:
+            case .flight:
                 flightCinemaStage
             case .rocketFleet, .engines:
                 studioStage(isEngine: vm.spaceXTab == .engines)
@@ -129,19 +82,18 @@ struct SpaceXProfileView: View {
             isStageFocused = true
             syncSelectedPart(for: vm.spaceXTab)
             flightController.resetForVehicle(vm.activeSpaceXFlightVehicle)
-            flightController.setPlaying(vm.spaceXTab == .flight3D)
+            flightController.setPlaying(vm.spaceXTab == .flight)
         }
         .onDisappear {
             flightController.stop()
             viewportController.stop()
-            SpaceXFlightImageCache.purge()
             SpaceXFlightSceneBuilder.purgeCaches()
             SpaceXMaterialLibrary.purge()
             SpaceXEngineMaterials.purge()
         }
         .onChange(of: vm.spaceXTab) { _, newTab in
             isStageFocused = true
-            flightController.setPlaying(newTab == .flight3D)
+            flightController.setPlaying(newTab == .flight)
             isolatedPartID = nil
             explodeAmount = 0.0
             syncSelectedPart(for: newTab)
@@ -163,7 +115,7 @@ struct SpaceXProfileView: View {
         }
         .onChange(of: vm.activeSpaceXFlightVehicle) { _, newVehicle in
             flightController.resetForVehicle(newVehicle)
-            flightController.setPlaying(vm.spaceXTab == .flight3D)
+            flightController.setPlaying(vm.spaceXTab == .flight)
         }
     }
 
@@ -171,7 +123,7 @@ struct SpaceXProfileView: View {
         guard event.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return false }
         switch event.keyCode {
         case 49: // Space
-            if vm.spaceXTab == .flight3D {
+            if vm.spaceXTab == .flight {
                 flightController.togglePlayPause()
                 return true
             }
@@ -213,9 +165,9 @@ struct SpaceXProfileView: View {
     // MARK: - Unified Floating Top Bar
 
     private var unifiedTopBar: some View {
-        let isFlight3D = (vm.spaceXTab == .flight3D)
+        let isFlight = (vm.spaceXTab == .flight)
         let title: String = switch vm.spaceXTab {
-        case .flight2D, .flight3D:
+        case .flight:
             vm.activeSpaceXFlightVehicle.displayTitle
         case .rocketFleet:
             scaleCompareMode ? "SpaceX Fleet · Scale" : vm.activeSpaceXRocket.name
@@ -230,7 +182,7 @@ struct SpaceXProfileView: View {
         return ViewThatFits(in: .horizontal) {
             // Single-row unified bar when all three groups fit comfortably
             HStack(spacing: 10) {
-                topBarBrand(title: title, isFlight3D: isFlight3D)
+                topBarBrand(title: title, isFlight: isFlight)
                 Spacer(minLength: 6)
                 centerSelectorPill
                 Spacer(minLength: 6)
@@ -240,7 +192,7 @@ struct SpaceXProfileView: View {
             // Two-row fallback on narrow windows or 140% font scale (keeps every button visible)
             VStack(spacing: 8) {
                 HStack(spacing: 10) {
-                    topBarBrand(title: title, isFlight3D: isFlight3D)
+                    topBarBrand(title: title, isFlight: isFlight)
                     Spacer(minLength: 8)
                     topBarModeControls
                 }
@@ -252,10 +204,10 @@ struct SpaceXProfileView: View {
         .padding(.top, 12)
     }
 
-    private func topBarBrand(title: String, isFlight3D: Bool) -> some View {
+    private func topBarBrand(title: String, isFlight: Bool) -> some View {
         VStack(alignment: .leading, spacing: 1) {
             HStack(spacing: 5) {
-                if isFlight3D {
+                if isFlight {
                     Circle()
                         .fill(flightController.isPlaying ? Color(red: 0.94, green: 0.28, blue: 0.24) : Color.white.opacity(0.35))
                         .frame(width: 5, height: 5)
@@ -283,12 +235,11 @@ struct SpaceXProfileView: View {
 
     private var topBarModeControls: some View {
         HStack(spacing: 8) {
-            // Flight 2D | Flight 3D | Fleet | Engine toggle
+            // Fleet | Engine | Flight toggle
             HStack(spacing: 2) {
-                modePillButton("Flight 2D", tab: .flight2D)
-                modePillButton("Flight 3D", tab: .flight3D)
                 modePillButton("Fleet", tab: .rocketFleet)
                 modePillButton("Engine", tab: .engines)
+                modePillButton("Flight", tab: .flight)
             }
             .padding(3)
             .atlasGlassCapsule()
@@ -311,7 +262,7 @@ struct SpaceXProfileView: View {
     @ViewBuilder
     private var centerSelectorContent: some View {
         switch vm.spaceXTab {
-        case .flight2D, .flight3D:
+        case .flight:
             flightVehicleSelector
         case .rocketFleet:
             fleetVehicleSelector
@@ -393,17 +344,7 @@ struct SpaceXProfileView: View {
         }
     }
 
-    // MARK: - Mode 1: High-Quality 2D Flight Profile Schematic
-
-    private var flight2DStage: some View {
-        SpaceXFlight2DStageView(
-            vehicle: vm.activeSpaceXFlightVehicle,
-            repository: vm.repository,
-            topInset: contentTopInset
-        )
-    }
-
-    // MARK: - Mode 2: Full-Window Live 3D Launch Webcast Stage
+    // MARK: - Live 3D Launch Webcast Stage
 
     private var flightCinemaStage: some View {
         let vehicle = vm.activeSpaceXFlightVehicle
@@ -575,7 +516,7 @@ struct SpaceXProfileView: View {
                                     linkHelp: "Open flight profile",
                                     onLinkAction: {
                                         vm.selectSpaceXFlightVehicle(SpaceXFlightVehicle.from(rocketID: rocket.id))
-                                        vm.spaceXTab = .flight2D
+                                        vm.spaceXTab = .flight
                                     }
                                 )
                             }
@@ -882,7 +823,7 @@ struct SpaceXProfileView: View {
             if inspectorTab == .evolution && vm.activeSpaceXEngine.evolution.isEmpty {
                 inspectorTab = .overview
             }
-        case .flight2D, .flight3D:
+        case .flight:
             break
         }
     }
@@ -901,63 +842,7 @@ struct SpaceXProfileView: View {
     }
 }
 
-// MARK: - Async 2D Flight Schematic Stage & Local Key Monitor
-
-private struct SpaceXFlight2DStageView: View {
-    let vehicle: SpaceXFlightVehicle
-    let repository: AtlasRepository
-    let topInset: CGFloat
-
-    @State private var loaded: (vehicle: SpaceXFlightVehicle, image: NSImage)?
-    @State private var loadFailed = false
-
-    private var image: NSImage? {
-        SpaceXFlightImageCache.cachedImage(for: vehicle) ?? (loaded?.vehicle == vehicle ? loaded?.image : nil)
-    }
-
-    var body: some View {
-        ZStack {
-            Color.black.ignoresSafeArea()
-            if let img = image {
-                Image(nsImage: img)
-                    .resizable()
-                    .interpolation(.high)
-                    .antialiased(true)
-                    .scaledToFit()
-                    .padding(.top, topInset)
-                    .padding(.bottom, 16)
-                    .padding(.horizontal, 16)
-                    .accessibilityLabel("\(vehicle.displayTitle) 2D flight profile")
-            } else if loadFailed {
-                VStack(spacing: 8) {
-                    Image(systemName: "photo")
-                        .scaledFont(size: 28)
-                        .foregroundStyle(.white.opacity(0.35))
-                    Text("Flight schematic unavailable")
-                        .scaledFont(size: 13, weight: .medium)
-                        .foregroundStyle(.white.opacity(0.65))
-                }
-            } else {
-                ProgressView()
-                    .controlSize(.small)
-                    .tint(.white.opacity(0.6))
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .task(id: vehicle) {
-            loadFailed = false
-            if SpaceXFlightImageCache.cachedImage(for: vehicle) != nil { return }
-            let target = vehicle
-            let decoded = await SpaceXFlightImageCache.loadImage(for: target, repository: repository)
-            guard !Task.isCancelled, target == vehicle else { return }
-            if let decoded {
-                loaded = (target, decoded)
-            } else {
-                loadFailed = true
-            }
-        }
-    }
-}
+// MARK: - Local Key Monitor
 
 private struct SpaceXKeyMonitorBridge: NSViewRepresentable {
     let onKeyEvent: (NSEvent) -> Bool

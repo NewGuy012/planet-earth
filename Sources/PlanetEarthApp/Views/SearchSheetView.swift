@@ -481,7 +481,7 @@ struct SearchSheetView: View {
             vm.activateSizeLineup(focus: .allWithSun)
         case .plutoEasterEgg: vm.unlockAndVisitPluto(visitBody: false)
         case .halleyEasterEgg: vm.unlockAndInspectHalley(jumpToPerihelion: true)
-        case .spaceX(let sx): vm.openSpaceX(missionID: sx.id, tab: .flight2D)
+        case .spaceX(let sx): vm.openSpaceX(missionID: sx.id, tab: .flight)
         case .rocket(let r): vm.openSpaceX(rocketID: r.id, tab: .rocketFleet)
         case .engine(let e): vm.openSpaceX(engineID: e.id, tab: .engines)
         }
