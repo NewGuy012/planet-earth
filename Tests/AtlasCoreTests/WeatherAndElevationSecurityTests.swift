@@ -48,6 +48,39 @@ private final class HangingURLProtocol: URLProtocol, @unchecked Sendable {
     override func stopLoading() { Self.stopped.withLock { $0 = true } }
 }
 
+private final class DelayedSecurityURLProtocol: URLProtocol, @unchecked Sendable {
+    static let hits = OSAllocatedUnfairLock(initialState: 0)
+    nonisolated(unsafe) static var handler: ((URLRequest) throws -> (HTTPURLResponse, Data))?
+    private let cancelled = OSAllocatedUnfairLock(initialState: false)
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        Self.hits.withLock { $0 += 1 }
+        let req = request
+        DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(20)) { [weak self] in
+            guard let self, !self.cancelled.withLock({ $0 }) else { return }
+            guard let handler = Self.handler else {
+                self.client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
+                return
+            }
+            do {
+                let (response, data) = try handler(req)
+                self.client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+                self.client?.urlProtocol(self, didLoad: data)
+                self.client?.urlProtocolDidFinishLoading(self)
+            } catch {
+                self.client?.urlProtocol(self, didFailWithError: error)
+            }
+        }
+    }
+
+    override func stopLoading() {
+        cancelled.withLock { $0 = true }
+    }
+}
+
 private func makeTinyPNG(width: Int = 2, height: Int = 2) -> Data? {
     guard let ctx = CGContext(
         data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
@@ -103,6 +136,25 @@ struct WeatherAndElevationSecurityTests {
                 #expect(err == .cancelledRedirect)
             }
         }
+
+        // Allowed 302 redirect to another allowlisted HTTPS endpoint succeeds
+        let redirectedURL = "https://api.open-meteo.com/v1/forecast?v=2"
+        MockSecurityURLProtocol.handler = { req in
+            if req.url?.absoluteString == redirectedURL {
+                let resp = try #require(HTTPURLResponse(
+                    url: req.url ?? apiURL, statusCode: 200, httpVersion: "HTTP/1.1",
+                    headerFields: ["Content-Type": "application/json; charset=utf-8"]
+                ))
+                return (resp, Data(#"{"ok":true}"#.utf8))
+            }
+            let resp = try #require(HTTPURLResponse(
+                url: req.url ?? apiURL, statusCode: 302, httpVersion: "HTTP/1.1",
+                headerFields: ["Location": redirectedURL]
+            ))
+            return (resp, Data())
+        }
+        let redirectedData = try await http.fetchBounded(url: apiURL, maxBytes: 1024, expectedMediaType: "application/json")
+        #expect(redirectedData == Data(#"{"ok":true}"#.utf8))
     }
 
     @Test("Enforces maxBytes, Content-Length, HTTP status, and exact MIME media-type checks")
@@ -147,9 +199,19 @@ struct WeatherAndElevationSecurityTests {
             _ = try await http.fetchBounded(url: apiURL, maxBytes: 512, expectedMediaType: "application/json")
         }
 
-        // Invalid maxBytes bounds
+        MockSecurityURLProtocol.handler = { req in
+            let resp = try #require(HTTPURLResponse(url: req.url ?? apiURL, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json; charset=utf-8"]))
+            return (resp, Data("{}".utf8))
+        }
+        let okData = try await http.fetchBounded(url: apiURL, maxBytes: 512, expectedMediaType: "application/json")
+        #expect(okData == Data("{}".utf8))
+
+        // Invalid maxBytes bounds (<= 0 and > 10 MB hard ceiling)
         await #expect(throws: SafeNetworkError.responseTooLarge(limit: 0)) {
             _ = try await http.fetchBounded(url: apiURL, maxBytes: 0)
+        }
+        await #expect(throws: SafeNetworkError.responseTooLarge(limit: 10_000_001)) {
+            _ = try await http.fetchBounded(url: apiURL, maxBytes: 10_000_001)
         }
     }
 
@@ -207,6 +269,15 @@ struct WeatherAndElevationSecurityTests {
         let tooMany = (0..<49).map { GeoPoint(lat: Double($0) * 0.1, lon: 0) }
         #expect(await svc.fetchPreciseElevations(points: tooMany) == nil)
 
+        // All-nil weather grid cells must fall back offline (isLive == false)
+        let nilGridItems = (0..<72).map { _ in #"{"current":{"temperature_2m":null,"cloud_cover":null}}"# }.joined(separator: ",")
+        MockSecurityURLProtocol.handler = { req in
+            let resp = try #require(HTTPURLResponse(url: req.url ?? WeatherService.gibsPrecipURL, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"]))
+            return (resp, Data("[\(nilGridItems)]".utf8))
+        }
+        let nilGrid = await svc.fetchGlobalWeatherGrid()
+        #expect(!nilGrid.isLive && nilGrid.rgbaBytes.count == 12 * 6 * 4)
+
         // Valid grid encoding bounds
         let liveGridItems = (0..<72).map { _ in #"{"current":{"temperature_2m":0,"cloud_cover":50}}"# }.joined(separator: ",")
         MockSecurityURLProtocol.handler = { req in
@@ -216,7 +287,19 @@ struct WeatherAndElevationSecurityTests {
         let grid = await svc.fetchGlobalWeatherGrid()
         #expect(grid.isLive && grid.rgbaBytes.count == 12 * 6 * 4)
 
-        // 256-entry capital cache eviction (evicts cleanly without crashing and re-fetches evicted entry)
+        // Out-of-bounds / non-finite coordinates are rejected before hitting network
+        let oobHits = OSAllocatedUnfairLock(initialState: 0)
+        MockSecurityURLProtocol.handler = { req in
+            oobHits.withLock { $0 += 1 }
+            let resp = try #require(HTTPURLResponse(url: req.url ?? WeatherService.gibsPrecipURL, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"]))
+            return (resp, Data(#"{"current":{"temperature_2m":20,"weather_code":1,"wind_speed_10m":12}}"#.utf8))
+        }
+        #expect(await svc.fetchCapitalWeather(countryISO: "OOB1", lat: 91, lon: 0) == nil)
+        #expect(await svc.fetchCapitalWeather(countryISO: "OOB2", lat: .nan, lon: 0) == nil)
+        #expect(await svc.fetchCapitalWeather(countryISO: "OOB3", lat: 0, lon: 181) == nil)
+        #expect(oobHits.withLock { $0 } == 0)
+
+        // 256-entry capital cache eviction: most recent entry stays cached while oldest entry is evicted & re-fetched
         let hits = OSAllocatedUnfairLock(initialState: 0)
         MockSecurityURLProtocol.handler = { req in
             hits.withLock { $0 += 1 }
@@ -227,6 +310,57 @@ struct WeatherAndElevationSecurityTests {
             _ = await svc.fetchCapitalWeather(countryISO: "C\(i)", lat: 0, lon: 0)
         }
         #expect(hits.withLock { $0 } == 260)
+        // C259 must be served from cache (no network hit)
+        #expect(await svc.fetchCapitalWeather(countryISO: "C259", lat: 0, lon: 0) != nil)
+        #expect(hits.withLock { $0 } == 260)
+        // Evicted oldest key C0 must re-fetch from network
+        #expect(await svc.fetchCapitalWeather(countryISO: "C0", lat: 0, lon: 0) != nil)
+        #expect(hits.withLock { $0 } == 261)
+    }
+
+    @Test("Temporary SafeURLSession stays alive across await and WeatherService coalesces & cancels in-flight fetches")
+    func sessionLifetimeCoalescingAndCancellation() async throws {
+        defer { DelayedSecurityURLProtocol.handler = nil }
+        let apiURL = try #require(URL(string: "https://api.open-meteo.com/v1/forecast"))
+        let validPNG = try #require(makeTinyPNG(width: 4, height: 2))
+
+        // Temporary SafeURLSession instance must not deinit and cancel mid-flight across async suspension
+        DelayedSecurityURLProtocol.hits.withLock { $0 = 0 }
+        DelayedSecurityURLProtocol.handler = { req in
+            let resp = try #require(HTTPURLResponse(url: req.url ?? apiURL, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"]))
+            return (resp, Data("{}".utf8))
+        }
+        let ephemeralData = try await SafeURLSession(additionalProtocolClasses: [DelayedSecurityURLProtocol.self])
+            .fetchBounded(url: apiURL, maxBytes: 1024, expectedMediaType: "application/json")
+        #expect(ephemeralData == Data("{}".utf8))
+
+        // Concurrent WeatherService precipitation requests coalesce into a single network call
+        DelayedSecurityURLProtocol.hits.withLock { $0 = 0 }
+        DelayedSecurityURLProtocol.handler = { req in
+            let resp = try #require(HTTPURLResponse(url: req.url ?? WeatherService.gibsPrecipURL, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "image/png"]))
+            return (resp, validPNG)
+        }
+        let coalescedSvc = WeatherService(http: SafeURLSession(additionalProtocolClasses: [DelayedSecurityURLProtocol.self]))
+        async let p1 = coalescedSvc.fetchGlobalPrecipitationPNG()
+        async let p2 = coalescedSvc.fetchGlobalPrecipitationPNG()
+        let (r1, r2) = await (p1, p2)
+        #expect(r1 == validPNG && r2 == validPNG)
+        #expect(DelayedSecurityURLProtocol.hits.withLock { $0 } == 1)
+
+        // Cancelling the sole WeatherService caller aborts the underlying URLSession task
+        HangingURLProtocol.started.withLock { $0 = false }
+        HangingURLProtocol.stopped.withLock { $0 = false }
+        let cancelSvc = WeatherService(http: SafeURLSession(additionalProtocolClasses: [HangingURLProtocol.self]))
+        let cancelTask = Task { await cancelSvc.fetchGlobalPrecipitationPNG() }
+        for _ in 0..<100 where !HangingURLProtocol.started.withLock({ $0 }) {
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+        cancelTask.cancel()
+        #expect(await cancelTask.value == nil)
+        for _ in 0..<50 where !HangingURLProtocol.stopped.withLock({ $0 }) {
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(HangingURLProtocol.stopped.withLock { $0 })
     }
 
     @Test("Cancelling a Swift Task aborts in-flight SafeURLSession fetch with CancellationError")

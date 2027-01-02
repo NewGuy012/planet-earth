@@ -35,13 +35,13 @@
 ## Features
 
 - 🌍 **4K Interactive Earth** — Orbit, pan, and zoom a NASA Blue Marble globe with real-time day/night lighting, city lights, atmosphere, and 195 UN countries.
-- 🪐 **Solar System Explorer** — View the interactive 3D Solar System orrery (`⌘0`) with Habitable Zone, Frost Line, Asteroid & Kuiper Belts, interactive Cosmic Alignments & Eclipses (Planet Parade, Total Solar Eclipse, and Blood-Moon Lunar Eclipse on Earth or in the orrery), a True 1:1 Size Comparison Lineup, Earth-from-Moon view, and a live Mars Hohmann launch window simulator, or explore 25 worlds: the Sun, 8 planets (including Saturn's and Uranus's rings), 14 planetary moons, unlockable Pluto & Charon, plus Halley's Comet.
+- 🪐 **Solar System Explorer** — View the interactive 3D Solar System orrery (`⌘0`) with Habitable Zone, Frost Line, Asteroid & Kuiper Belts, interactive Cosmic Alignments & Eclipses (Planet Parade, Total Solar Eclipse, and Blood-Moon Lunar Eclipse on Earth or in the orrery), a True 1:1 Size Comparison Lineup, parent-planet sky views across all 15 moons (including Earth from the Moon and Saturn's rings from Titan/Enceladus), a distant 3D Sun in single-body Day/Night view, and a live Mars Hohmann launch window simulator, or explore 25 worlds: the Sun, 8 planets (including Saturn's and Uranus's rings), 14 planetary moons, unlockable Pluto & Charon, plus Halley's Comet — each with signature records and fun facts.
 - 🌋 **Planetary Interiors & 3D Missions** — Slice open any planet, moon, or the Sun with interactive 3D cutaway shells (`⌘9`) and inspect orbiting/interstellar spacecraft (`⌘8`) with scientific instrument breakdowns.
-- 🌦️ **Live & Scientific Overlays** — Toggle borders, terrain, live weather, time zones, Country Map shading, 68 Earth wonders, landmarks & buildings + 11 planetary sites (each with offline photography), orbiting moons, constellations with illustrated outlines, and a 24-hour sun scrubber.
+- 🌦️ **Live & Scientific Overlays** — Toggle borders, terrain, live weather, time zones, Country Map shading, 68 Earth wonders, landmarks & buildings + 11 planetary sites (each with offline photography, signature records, and fun facts), orbiting moons, constellations with illustrated outlines, and a 24-hour sun scrubber.
 - 🗺️ **6 Map Projections** — Smoothly morph between 3D Globe, Mercator, Robinson, Mollweide, Equirectangular, and Azimuthal Equidistant.
-- 📏 **Distance & Measurement** — Compare geodesic vs. rhumb-line routes, flight times, elevation profiles, and spherical area on any planet.
+- 📏 **Distance & Measurement** — Compare geodesic vs. rhumb-line routes, flight times, and spherical area on any planet, plus Earth elevation profiles.
 - 🧠 **Geography Quizzes** — Practice finding countries, naming highlighted regions, or solving progressive clues across world, continent, and wonder filters.
-- 🚀 **Hidden Easter Eggs** — Discover Pluto & Charon (`⌥⇧P`), Halley's Comet (`⌥⇧H`), and the SpaceX Theater (`⌥⇧X` or search `"SpaceX"`): 2D mission schematics, live 3D flight profiles, interactive exploded rocket fleet & scale lineup, and 3D Engine Studio with Raptor 1–3 evolution comparison.
+- 🚀 **Hidden Easter Eggs** — Discover Pluto & Charon (`⌥⇧P`), Halley's Comet (`⌥⇧H`), and the SpaceX Theater (`⌥⇧X` or search `"SpaceX"`): 2D mission schematics, live 3D flight profiles, interactive exploded rocket fleet & scale lineup, and 3D Engine Studio with an All-Engines scale lineup and Raptor 1–3 evolution comparison.
 
 ## Quick Start
 
@@ -66,15 +66,15 @@ make verify    # Verify asset checksums, tests, signature, and entitlements
 
 | Shortcut | Action |
 | --- | --- |
-| `⌘K` / `⌘F` | Quick search (countries, planets, moons, wonders, missions, constellations) |
+| `⌘K` / `⌘F` | Quick search (countries, planets, moons, wonders, missions, constellations; navigate with `↑` `↓` + `Return`) |
 | `⌘0` | Solar System Overview |
 | `⌘1`–`⌘9` | Toggle Borders, Terrain, Weather, Time Zones, Wonders/Sites, Constellations, Day/Night, Space Missions, Planetary Interior |
 | `⌘R` | Reset camera |
-| `⌘+` / `⌘-` / `⌥⌘0` | Larger text, smaller text, actual text size (80%–140%) |
+| `⌘+` / `⌘=` / `⌘-` / `⌥⌘0` | Larger text, smaller text, actual text size (80%–140%) |
 | `⌥⇧P` | Deep Space Signal · Pluto & Charon |
 | `⌥⇧H` | Periodic Visitor · Halley's Comet (`1P/Halley`) |
 | `⌥⇧X` | Open SpaceX Flight Architecture, Rocket Fleet & Engine Studio |
-| `Space` / `←` `→` | Play/pause 3D flight or step parts/vehicles/photos (SpaceX & Lightbox) |
+| `Space` / `←` `→` | Play/pause 3D flight or step parts, rockets, engines, or compare tabs (SpaceX) and photos (Lightbox) |
 | `Esc` | Dismiss active overlay, isolation, focus, or selection |
 
 ## Privacy & Security
@@ -92,5 +92,5 @@ make verify    # Verify asset checksums, tests, signature, and entitlements
 - **Elevation Data:** AWS Terrain Tiles / Mapzen Terrarium (Public Domain)
 - **Borders & Time Zones:** Natural Earth (Public Domain)
 - **Country Metadata:** `mledoze/countries` (ODbL / MIT)
-- **Landmark & Planetary Photography:** [Wikimedia Commons](https://commons.wikimedia.org/) (Public Domain / CC0 / CC BY / CC BY-SA; individual credits shown on each card) & NASA Planetary Imagery (Public Domain)
+- **Landmark & Planetary Photography:** [Wikimedia Commons](https://commons.wikimedia.org/) (Public Domain / CC0 / CC BY / CC BY-SA / FAL; individual credits shown on each card) & NASA Planetary Imagery (Public Domain)
 - **Stars & Constellations:** `d3-celestial` (BSD 3-Clause)

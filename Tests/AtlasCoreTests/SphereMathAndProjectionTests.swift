@@ -98,30 +98,46 @@ struct SphereMathAndProjectionTests {
             #expect(repo.countryByID[cid]?.isoA3 == expectedISO)
         }
         #expect(MapProjections.inverse(xy: SIMD2(10.0, 10.0), projection: .mollweide, azimuthalOrigin: GeoPoint(lat: 0, lon: 0)) == nil)
+        // Out-of-bounds and non-finite inputs return nil across all 6 projections
+        for proj in MapProjection.allCases {
+            #expect(MapProjections.inverse(xy: SIMD2(10.0, 10.0), projection: proj, azimuthalOrigin: nyc) == nil)
+            #expect(MapProjections.inverse(xy: SIMD2(.nan, 0), projection: proj, azimuthalOrigin: nyc) == nil)
+            #expect(MapProjections.inverse(xy: SIMD2(0, .infinity), projection: proj, azimuthalOrigin: nyc) == nil)
+        }
         let poleMollweide = MapProjections.forward(point: GeoPoint(lat: 89.5, lon: 15.0), projection: .mollweide, azimuthalOrigin: GeoPoint(lat: 0, lon: 0))
         let poleBack = try #require(MapProjections.inverse(xy: poleMollweide, projection: .mollweide, azimuthalOrigin: GeoPoint(lat: 0, lon: 0)))
         #expect(abs(poleBack.lat - 89.5) < 0.2)
     }
 
-    @Test("Great-circle distance is shorter than rhumb line and scales with planetary radius")
+    @Test("Great-circle distance is shorter than rhumb line, handles polar latitudes, and scales with radius")
     func greatCircleVsRhumbAndMarsScaling() {
         let nyc = GeoPoint(lat: 40.6413, lon: -73.7781)
         let tokyo = GeoPoint(lat: 35.5494, lon: 139.7798)
-        let earthRoute = SphereMath.compareRoute(from: nyc, to: tokyo, radiusKm: SolarSystemCatalog.earth.meanRadiusKm)
+        let earthR = SolarSystemCatalog.earth.meanRadiusKm
+        let earthRoute = SphereMath.compareRoute(from: nyc, to: tokyo, radiusKm: earthR)
         #expect(earthRoute.greatCircleKm > 10_700 && earthRoute.greatCircleKm < 11_000)
         #expect(earthRoute.rhumbLineKm >= earthRoute.greatCircleKm)
         #expect(earthRoute.distanceSavedKm > 200)
         #expect(earthRoute.supersonicMinutes < earthRoute.commercialMinutes)
         #expect(earthRoute.starshipMinutes < earthRoute.supersonicMinutes)
 
+        // Polar rhumb line along 89°N across 90° longitude matches R * cos(89°) * π/2 without ±85° clamp distortion
+        let polarRhumb = SphereMath.rhumbLineDistanceKm(from: GeoPoint(lat: 89, lon: 0), to: GeoPoint(lat: 89, lon: 90), radiusKm: earthR)
+        let expectedPolar = earthR * cos(89.0 * SphereMath.degToRad) * (.pi * 0.5)
+        #expect(abs(polarRhumb - expectedPolar) / expectedPolar < 0.01)
+
+        // Non-finite or non-positive radius returns 0 cleanly
+        #expect(SphereMath.greatCircleDistanceKm(from: nyc, to: tokyo, radiusKm: .nan) == 0)
+        #expect(SphereMath.rhumbLineDistanceKm(from: nyc, to: tokyo, radiusKm: -10) == 0)
+
         // Same angular separation on Mars scales linearly by meanRadiusKm ratio
         let marsBody = SolarSystemCatalog.body(id: "mars")
         let marsDist = SphereMath.greatCircleDistanceKm(from: nyc, to: tokyo, radiusKm: marsBody.meanRadiusKm)
-        let expectedRatio = marsBody.meanRadiusKm / SolarSystemCatalog.earth.meanRadiusKm
+        let expectedRatio = marsBody.meanRadiusKm / earthR
         #expect(abs((marsDist / earthRoute.greatCircleKm) - expectedRatio) < 1e-5)
     }
 
-    @Test("Spherical polygon excess area matches exact octant of Earth")
+    @Test("Spherical polygon excess area matches exact octant of Earth and guards degenerate polygons")
     func sphericalAreaBenchmark() {
         let octant = [
             GeoPoint(lat: 0, lon: 0),
@@ -144,9 +160,15 @@ struct SphereMathAndProjectionTests {
         let tri = [GeoPoint(lat: 40.71, lon: -74.01), GeoPoint(lat: 51.51, lon: -0.13), GeoPoint(lat: 64.15, lon: -21.94)]
         let triArea = SphereMath.sphericalPolygonAreaKm2(tri, radiusKm: r)
         #expect(triArea > 2_500_000 && triArea < 3_600_000)
+
+        // Degenerate inputs (<3 unique vertices, collinear equator arc, non-finite radius) return 0
+        #expect(SphereMath.sphericalPolygonAreaKm2([GeoPoint(lat: 0, lon: 0), GeoPoint(lat: 10, lon: 10)], radiusKm: r) == 0)
+        #expect(SphereMath.sphericalPolygonAreaKm2([GeoPoint(lat: 0, lon: 0), GeoPoint(lat: 0, lon: 0), GeoPoint(lat: 10, lon: 10)], radiusKm: r) == 0)
+        #expect(SphereMath.sphericalPolygonAreaKm2([GeoPoint(lat: 0, lon: 0), GeoPoint(lat: 0, lon: 20), GeoPoint(lat: 0, lon: 40)], radiusKm: r) < 1e-3)
+        #expect(SphereMath.sphericalPolygonAreaKm2(octant, radiusKm: .nan) == 0)
     }
 
-    @Test("Solar subpoint declination respects axial tilt bounds across solstices")
+    @Test("Solar subpoint declination and utcDayAndHour handle solstices, leap years, and pre-epoch dates")
     func solarDeclinationBounds() throws {
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = try #require(TimeZone(secondsFromGMT: 0))
@@ -157,6 +179,21 @@ struct SphereMathAndProjectionTests {
         #expect(SphereMath.unitXYZToLatLon(sunJune).lat > 22.0)
         #expect(SphereMath.unitXYZToLatLon(sunDec).lat < -22.0)
         #expect(abs(SphereMath.unitXYZToLatLon(sunJune).lon) < 2.0) // Noon UTC -> ~0° lon
+
+        // Proleptic Gregorian leap/non-leap and pre-1970 UTC checks
+        let leapMar1 = try #require(cal.date(from: DateComponents(year: 2024, month: 3, day: 1, hour: 6)))
+        let nonLeapMar1 = try #require(cal.date(from: DateComponents(year: 2026, month: 3, day: 1, hour: 18)))
+        let century1900Mar1 = try #require(cal.date(from: DateComponents(year: 1900, month: 3, day: 1, hour: 0)))
+        let century2000Mar1 = try #require(cal.date(from: DateComponents(year: 2000, month: 3, day: 1, hour: 0)))
+        let preEpoch = try #require(cal.date(from: DateComponents(year: 1969, month: 12, day: 31, hour: 23, minute: 30)))
+        #expect(SphereMath.utcDayAndHour(for: leapMar1) == (61.0, 6.0))
+        #expect(SphereMath.utcDayAndHour(for: nonLeapMar1) == (60.0, 18.0))
+        #expect(SphereMath.utcDayAndHour(for: century1900Mar1) == (60.0, 0.0))
+        #expect(SphereMath.utcDayAndHour(for: century2000Mar1) == (61.0, 0.0))
+        let pre = SphereMath.utcDayAndHour(for: preEpoch)
+        #expect(pre.dayOfYear == 365.0 && abs(pre.utcHours - 23.5) < 1e-6)
+        let badDate = SphereMath.utcDayAndHour(for: Date(timeIntervalSince1970: .nan))
+        #expect(badDate.dayOfYear == 1.0 && badDate.utcHours == 0.0)
 
         // Retrograde bodies (axialTiltDeg > 90°) must fold obliquity to <= 90°
         let venusSun = SphereMath.solarSubpointDirection(for: june, axialTiltDeg: 177.4)
@@ -280,13 +317,13 @@ struct SphereMathAndProjectionTests {
         let earth = try #require(SolarSystemCatalog.orrerySpecByID["earth"])
         let eP = SphereMath.solarSystemBodyPosition(earth, timeSec: 1.0)
         let eV = SphereMath.solarSystemBodyPosition(earth, timeSec: 1.02) - eP
-        let pP = SphereMath.eccentricOrbitPosition(pluto, timeSec: 1.0)
-        let pV = SphereMath.eccentricOrbitVelocityDir(pluto, timeSec: 1.0)
-        let hP = SphereMath.eccentricOrbitPosition(halley, timeSec: 1.0)
-        let hV = SphereMath.eccentricOrbitVelocityDir(halley, timeSec: 1.0)
+        let pState = SphereMath.eccentricOrbitState(pluto, timeSec: 1.0)
+        let hState = SphereMath.eccentricOrbitState(halley, timeSec: 1.0)
+        #expect(simd_distance(pState.position, SphereMath.eccentricOrbitPosition(pluto, timeSec: 1.0)) < 1e-6)
+        #expect(simd_distance(hState.position, SphereMath.eccentricOrbitPosition(halley, timeSec: 1.0)) < 1e-6)
         let earthSign = simd_cross(eP, eV).y
-        #expect(earthSign * simd_cross(pP, pV).y > 0)
-        #expect(earthSign * simd_cross(hP, hV).y < 0)
+        #expect(earthSign * simd_cross(pState.position, pState.velocityDir).y > 0)
+        #expect(earthSign * simd_cross(hState.position, hState.velocityDir).y < 0)
 
         // Eccentric-anomaly orbit sampling keeps max turn angle smooth around perihelion (no polygonal kink)
         let hPts = SphereMath.eccentricOrbitPoints(halley, steps: 360)

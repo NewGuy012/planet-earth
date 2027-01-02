@@ -1,4 +1,5 @@
 import Foundation
+import simd
 import Testing
 @testable import AtlasCore
 
@@ -73,6 +74,17 @@ struct BodyHitTestTests {
         let ray = SphereMath.raDecToUnitXYZ(raDeg: Double(orion.segments[0]), decDeg: Double(orion.segments[1]))
         let fastHit = BodyHitTest.hitConstellation(rayDir: ray, precomputed: repo.precomputedConstellations)
         #expect(fastHit?.id == "Ori")
+
+        // Hitting the midpoint of a constellation segment (not just endpoints) also resolves cleanly
+        let a = SphereMath.raDecToUnitXYZ(raDeg: Double(orion.segments[0]), decDeg: Double(orion.segments[1]))
+        let b = SphereMath.raDecToUnitXYZ(raDeg: Double(orion.segments[2]), decDeg: Double(orion.segments[3]))
+        let midRay = simd_normalize(a + b)
+        #expect(BodyHitTest.hitConstellation(rayDir: midRay, precomputed: repo.precomputedConstellations)?.id == "Ori")
+
+        // Thresholds exceeding 180° / π clamp safely without cosine wraparound
+        #expect(BodyHitTest.hitLandmark(at: GeoPoint(lat: 30.0, lon: 31.2), landmarks: LandmarkCatalog.earthWonders, thresholdDeg: 270)?.id == "giza")
+        #expect(BodyHitTest.hitConstellation(rayDir: ray, precomputed: repo.precomputedConstellations, thresholdRad: 4.5)?.id == "Ori")
+        #expect(BodyHitTest.hitConstellation(rayDir: ray, precomputed: repo.precomputedConstellations, thresholdRad: -0.1) == nil)
         #expect(BodyHitTest.hitConstellation(rayDir: .zero, precomputed: repo.precomputedConstellations) == nil)
         #expect(BodyHitTest.hitConstellation(rayDir: SIMD3(.nan, 0, 0), precomputed: repo.precomputedConstellations) == nil)
     }
