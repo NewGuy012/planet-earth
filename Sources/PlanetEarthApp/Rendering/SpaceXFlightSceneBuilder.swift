@@ -318,9 +318,11 @@ final class BuiltFlightScene {
         // Engine plume FX (scales both length & radius by active engine ring + clips cleanly at y = 0 ground)
         let (ringLenScale, ringRadScale): (Float, Float) = switch state.boosterEngineRingMode {
         case .off: (0.0, 0.0)
+        case .single: (0.56, 0.34)
+        case .dual: (0.68, 0.44)
+        case .center: (0.60, 0.46)
+        case .innerMid: (0.82, 0.74)
         case .all: (1.0, 1.0)
-        case .innerMid: (0.72, 0.68)
-        case .center: (0.48, 0.38)
         }
         let sideLenScale: Float = state.stage1ActiveEngines <= 2 ? 0.50 : (state.stage1ActiveEngines <= 6 ? 0.74 : 0.96)
         let sideRadScale: Float = state.stage1ActiveEngines <= 2 ? 0.38 : (state.stage1ActiveEngines <= 6 ? 0.68 : 0.96)

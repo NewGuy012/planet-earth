@@ -1260,9 +1260,9 @@ private struct SpaceXEngineClusterCanvas: View, Equatable {
             switch kind {
             case .superHeavy33:
                 // 3 center + 10 mid + 20 outer concentric Raptor rings
-                drawRing(ctx: &ctx, center: CGPoint(x: cx, y: cy), radius: rMax * 0.90, count: 20, dotR: 2.35, phase: 0, lit: activeCount >= 33)
-                drawRing(ctx: &ctx, center: CGPoint(x: cx, y: cy), radius: rMax * 0.56, count: 10, dotR: 2.6, phase: .pi / 10, lit: activeCount >= 13)
-                drawRing(ctx: &ctx, center: CGPoint(x: cx, y: cy), radius: rMax * 0.22, count: 3, dotR: 2.8, phase: .pi / 6, lit: activeCount >= 3)
+                drawRing(ctx: &ctx, center: CGPoint(x: cx, y: cy), radius: rMax * 0.90, count: 20, dotR: 2.35, phase: 0, litCount: activeCount >= 33 ? 20 : 0)
+                drawRing(ctx: &ctx, center: CGPoint(x: cx, y: cy), radius: rMax * 0.56, count: 10, dotR: 2.6, phase: .pi / 10, litCount: activeCount >= 13 ? 10 : 0)
+                drawRing(ctx: &ctx, center: CGPoint(x: cx, y: cy), radius: rMax * 0.22, count: 3, dotR: 2.8, phase: .pi / 6, litCount: min(3, max(0, activeCount)))
 
             case .falcon9Octaweb:
                 drawOctaweb(ctx: &ctx, center: CGPoint(x: cx, y: cy), radius: rMax * 0.72, litCount: activeCount)
@@ -1273,9 +1273,9 @@ private struct SpaceXEngineClusterCanvas: View, Equatable {
                 drawOctaweb(ctx: &ctx, center: CGPoint(x: size.width * 0.74, y: cy), radius: rMax * 0.62, litCount: perCore)
 
             case .starshipShip6:
-                // 3 outer wide RVac bells + 3 inner SL Raptor bells
-                drawRing(ctx: &ctx, center: CGPoint(x: cx, y: cy), radius: rMax * 0.62, count: 3, dotR: 5.6, phase: .pi / 6, lit: activeCount >= 6)
-                drawRing(ctx: &ctx, center: CGPoint(x: cx, y: cy), radius: rMax * 0.26, count: 3, dotR: 3.4, phase: .pi / 2, lit: activeCount >= 3)
+                // 3 outer wide RVac bells + 3 inner SL Raptor bells (steps down 6 -> 3 -> 2 -> 1 -> 0)
+                drawRing(ctx: &ctx, center: CGPoint(x: cx, y: cy), radius: rMax * 0.62, count: 3, dotR: 5.6, phase: .pi / 6, litCount: activeCount >= 6 ? 3 : 0)
+                drawRing(ctx: &ctx, center: CGPoint(x: cx, y: cy), radius: rMax * 0.26, count: 3, dotR: 3.4, phase: .pi / 2, litCount: min(3, max(0, activeCount)))
 
             case .mvac1:
                 drawNozzleDot(ctx: &ctx, at: CGPoint(x: cx, y: cy), radius: rMax * 0.42, lit: activeCount >= 1)
@@ -1294,11 +1294,11 @@ private struct SpaceXEngineClusterCanvas: View, Equatable {
         }
     }
 
-    private func drawRing(ctx: inout GraphicsContext, center: CGPoint, radius: CGFloat, count: Int, dotR: CGFloat, phase: CGFloat, lit: Bool) {
+    private func drawRing(ctx: inout GraphicsContext, center: CGPoint, radius: CGFloat, count: Int, dotR: CGFloat, phase: CGFloat, litCount: Int) {
         for i in 0..<count {
             let a = CGFloat(i) * (2.0 * .pi / CGFloat(count)) + phase
             let pt = CGPoint(x: center.x + cos(a) * radius, y: center.y + sin(a) * radius)
-            drawNozzleDot(ctx: &ctx, at: pt, radius: dotR, lit: lit)
+            drawNozzleDot(ctx: &ctx, at: pt, radius: dotR, lit: i < litCount)
         }
     }
 

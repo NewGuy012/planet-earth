@@ -83,6 +83,12 @@ struct SpaceXFlightProfileTests {
                         if s.upperReentryPlasma > 0.01 {
                             #expect(s.groundPadOpacity == 0.0, "Ground visible during ship plasma at t=\(t)")
                         }
+                        // Act 2 belly-flop, flip, and catch approach must never intersect Pad B's 10.6u tower lattice (x in [2.62, 3.94])
+                        if t >= 0.50 {
+                            let shipRightEdge = s.upperStage.position.x + 0.38
+                            let hitsPadBTower = shipRightEdge > 2.62 && s.upperStage.position.x - 0.38 < 3.94 && (s.upperStage.position.y - 1.72) < 10.6
+                            #expect(!hitsPadBTower, "Starship intersected Pad B tower at t=\(t): pos=\(s.upperStage.position)")
+                        }
                     }
 
                 case .falcon9:
@@ -158,8 +164,9 @@ struct SpaceXFlightProfileTests {
         let f9P1 = SpaceXFlightSimulator.evaluate(vehicle: .falcon9, progress: 0.686)
         #expect(abs(f9P1.reentryPlasma - f9P0.reentryPlasma) < 0.05)
 
-        // Starship Act 1 seams: bf = 0.435 (t = 0.2175), bf = 0.67 (t = 0.335), bf = 0.945 (t = 0.4725), and Act 2 t = 0.945
-        for seam in [0.2175, 0.335, 0.4725, 0.945] {
+        // Starship Act 1 seams: bf = 0.435 (t = 0.2175), bf = 0.775 (t = 0.3875), bf = 0.855 (t = 0.4275), bf = 0.975 (t = 0.4875)
+        // and Act 2 seams: f = 0.805, 0.875, 0.915, 0.975
+        for seam in [0.2175, 0.3875, 0.4275, 0.4875, 0.805, 0.875, 0.915, 0.975] {
             let s0 = SpaceXFlightSimulator.evaluate(vehicle: .starship, progress: seam - 0.001)
             let s1 = SpaceXFlightSimulator.evaluate(vehicle: .starship, progress: seam + 0.001)
             #expect(abs(s1.boosterThrottle - s0.boosterThrottle) < 0.08, "Starship boosterThrottle jump at \(seam)")
@@ -169,7 +176,7 @@ struct SpaceXFlightProfileTests {
             #expect(abs(s1.cameraShake - s0.cameraShake) < 0.05, "Starship cameraShake jump at \(seam)")
         }
 
-        // Mars EDL heating seams (0.16, 0.48) and flip-to-terminal-burn seam (0.87)
+        // Mars EDL heating seams (0.16, 0.48) and flip/step-down/cutoff seams (0.76, 0.86, 0.915, 0.970)
         for seam in [0.16, 0.48] {
             let m0 = SpaceXFlightSimulator.evaluate(vehicle: .starshipMars, progress: seam - 0.001)
             let m1 = SpaceXFlightSimulator.evaluate(vehicle: .starshipMars, progress: seam + 0.001)
@@ -177,12 +184,14 @@ struct SpaceXFlightProfileTests {
             #expect(abs(m1.heatShieldGlow - m0.heatShieldGlow) < 0.05)
             #expect(abs(m1.tpsTemperatureC - m0.tpsTemperatureC) < 40)
         }
-        let m87a = SpaceXFlightSimulator.evaluate(vehicle: .starshipMars, progress: 0.869)
-        let m87b = SpaceXFlightSimulator.evaluate(vehicle: .starshipMars, progress: 0.871)
-        #expect(abs(m87b.boosterThrottle - m87a.boosterThrottle) < 0.06)
-        #expect(abs(m87b.landingDust - m87a.landingDust) < 0.06)
-        #expect(abs(m87b.cameraShake - m87a.cameraShake) < 0.05)
-        #expect(abs(m87b.gLoad - m87a.gLoad) < 0.20)
+        for seam in [0.76, 0.86, 0.915, 0.970] {
+            let ma = SpaceXFlightSimulator.evaluate(vehicle: .starshipMars, progress: seam - 0.001)
+            let mb = SpaceXFlightSimulator.evaluate(vehicle: .starshipMars, progress: seam + 0.001)
+            #expect(abs(mb.boosterThrottle - ma.boosterThrottle) < 0.08, "Mars throttle jump at \(seam)")
+            #expect(abs(mb.landingDust - ma.landingDust) < 0.06, "Mars dust jump at \(seam)")
+            #expect(abs(mb.cameraShake - ma.cameraShake) < 0.05, "Mars shake jump at \(seam)")
+            #expect(abs(mb.gLoad - ma.gLoad) < 0.25, "Mars gLoad jump at \(seam)")
+        }
     }
 
     private func isFinite(_ v: SIMD3<Float>) -> Bool {
@@ -205,26 +214,36 @@ struct SpaceXFlightProfileTests {
     @Test("Audited vehicle physics: Starship double catch, Falcon 9 order, Heavy stage sep, pure Mars EDL")
     func vehicleSpecificSignatures() {
 
-        // Starship Act 1: 33-Raptor liftoff -> 3-engine hot-stage -> 13 boostback -> engine-off entry -> Pad A catch
+        // Starship Act 1: 33-Raptor liftoff -> 3-engine hot-stage -> 13 boostback -> engine-off entry -> 13 -> 3 powered Pad A catch
         let ss0 = SpaceXFlightSimulator.evaluate(vehicle: .starship, progress: 0.0)
         #expect(ss0.boosterThrottle == 1.0 && ss0.stage1ActiveEngines == 33 && ss0.padSteam > 0.9)
         let ssHot = SpaceXFlightSimulator.evaluate(vehicle: .starship, progress: 0.194)
         #expect(ssHot.stage1ActiveEngines == 3 && ssHot.upperStageThrottle > 0.8 && ssHot.upperActiveEngines == 6)
         let ssBB = SpaceXFlightSimulator.evaluate(vehicle: .starship, progress: 0.24)
         #expect(ssBB.stage1ActiveEngines == 13 && ssBB.boosterThrottle > 0.5)
-        let ssEntry = SpaceXFlightSimulator.evaluate(vehicle: .starship, progress: 0.36)
+        let ssEntry = SpaceXFlightSimulator.evaluate(vehicle: .starship, progress: 0.34)
         #expect(ssEntry.boosterThrottle == 0.0 && ssEntry.stage1ActiveEngines == 0)
+        let ssBurn13 = SpaceXFlightSimulator.evaluate(vehicle: .starship, progress: 0.41)
+        #expect(ssBurn13.stage1ActiveEngines == 13 && ssBurn13.boosterThrottle > 0.7 && ssBurn13.booster.position.x > ss0.booster.position.x + 1.0)
+        let ssBurn3 = SpaceXFlightSimulator.evaluate(vehicle: .starship, progress: 0.486)
+        let catchY = SpaceXFlightSimulator.starshipCatchArmsY - SpaceXFlightSimulator.starshipBoosterPivotToCatchPin
+        #expect(ssBurn3.stage1ActiveEngines == 3 && ssBurn3.boosterThrottle > 0.5 && abs(ssBurn3.booster.position.y - catchY) < 0.05 && ssBurn3.chopstickClose > 0.95)
         let ssPadA = SpaceXFlightSimulator.evaluate(vehicle: .starship, progress: 0.495)
         #expect(abs(ssPadA.booster.position.x - ss0.booster.position.x) < 0.01)
         #expect(ssPadA.altitudeKm == 0 && ssPadA.velocityKmh == 0 && ssPadA.boosterThrottle == 0 && ssPadA.chopstickClose == 1.0)
 
-        // Starship Act 2: hypersonic reentry -> belly-flop -> 3-Raptor landing flip -> Pad B ship catch
-        let ssReentry = SpaceXFlightSimulator.evaluate(vehicle: .starship, progress: 0.67)
+        // Starship Act 2: hypersonic reentry -> belly-flop -> high-alt flip (3 -> 2 -> 1 Raptors) -> powered Pad B ship catch
+        let ssReentry = SpaceXFlightSimulator.evaluate(vehicle: .starship, progress: 0.66)
         #expect(ssReentry.upperReentryPlasma > 0.85 && ssReentry.upperHeatShieldGlow > 0.85 && ssReentry.groundPadOpacity == 0.0)
-        let ssBelly = SpaceXFlightSimulator.evaluate(vehicle: .starship, progress: 0.80)
+        let ssBelly = SpaceXFlightSimulator.evaluate(vehicle: .starship, progress: 0.77)
         #expect(ssBelly.fwdFlapDeflect > 0.5 && ssBelly.upperActiveEngines == 0)
-        let ssFlip = SpaceXFlightSimulator.evaluate(vehicle: .starship, progress: 0.90)
-        #expect(ssFlip.upperActiveEngines == 3 && ssFlip.upperStageThrottle > 0.5)
+        let ssFlip3 = SpaceXFlightSimulator.evaluate(vehicle: .starship, progress: 0.84)
+        #expect(ssFlip3.upperActiveEngines == 3 && ssFlip3.upperStageThrottle > 0.7 && ssFlip3.upperStage.position.y > 14.0)
+        let ssSettle2 = SpaceXFlightSimulator.evaluate(vehicle: .starship, progress: 0.895)
+        #expect(ssSettle2.upperActiveEngines == 2 && ssSettle2.upperStageThrottle > 0.7)
+        let ssCatch1 = SpaceXFlightSimulator.evaluate(vehicle: .starship, progress: 0.973)
+        let shipCatchY = SpaceXFlightSimulator.starshipCatchArmsY - SpaceXFlightSimulator.starshipShipPivotToCatchPin
+        #expect(ssCatch1.upperActiveEngines == 1 && ssCatch1.upperStageThrottle > 0.5 && abs(ssCatch1.upperStage.position.y - shipCatchY) < 0.05 && ssCatch1.padBChopstickClose > 0.95)
         let ssEnd = SpaceXFlightSimulator.evaluate(vehicle: .starship, progress: 1.0)
         #expect(abs(ssEnd.booster.position.x - SpaceXFlightSimulator.starshipPadAX) < 0.01 && ssEnd.chopstickClose == 1.0)
         #expect(ssEnd.upperStage.visible && abs(ssEnd.upperStage.position.x - SpaceXFlightSimulator.starshipPadBX) < 0.01)
@@ -249,13 +268,31 @@ struct SpaceXFlightProfileTests {
         #expect(simd_distance(fhEnd.leftBooster.position, fhEnd.rightBooster.position) > 3.5)
         #expect(fhEnd.landingLegDeploy == 1.0)
 
-        // Pure Mars EDL: starts at 125 km / 27,000 km/h with legs stowed -> peak heating > 1,200 °C -> Arcadia touchdown
+        // Pure Mars EDL: starts at 125 km / 27,000 km/h -> peak heating > 1,200 °C -> 3 -> 2 -> 1 Raptor powered Arcadia touchdown
         let m0 = SpaceXFlightSimulator.evaluate(vehicle: .starshipMars, progress: 0.0)
         #expect(m0.altitudeKm == 125.0 && m0.velocityKmh == 27_000.0 && m0.landingLegDeploy == 0.0)
         let mHeat = SpaceXFlightSimulator.evaluate(vehicle: .starshipMars, progress: 0.30)
         #expect(mHeat.reentryPlasma > 0.85 && mHeat.heatShieldGlow > 0.85 && mHeat.tpsTemperatureC > 1_200)
+        let mFlip3 = SpaceXFlightSimulator.evaluate(vehicle: .starshipMars, progress: 0.82)
+        #expect(mFlip3.stage1ActiveEngines == 3 && mFlip3.boosterThrottle > 0.7)
+        let mSettle2 = SpaceXFlightSimulator.evaluate(vehicle: .starshipMars, progress: 0.89)
+        #expect(mSettle2.stage1ActiveEngines == 2 && mSettle2.boosterThrottle > 0.7)
+        let mTouch1 = SpaceXFlightSimulator.evaluate(vehicle: .starshipMars, progress: 0.968)
+        #expect(mTouch1.stage1ActiveEngines == 1 && mTouch1.boosterThrottle > 0.5 && mTouch1.landingLegDeploy == 1.0)
         let mEnd = SpaceXFlightSimulator.evaluate(vehicle: .starshipMars, progress: 1.0)
         #expect(mEnd.altitudeKm == 0 && mEnd.velocityKmh == 0 && mEnd.gLoad == 0.38 && mEnd.landingLegDeploy == 1.0 && mEnd.boosterThrottle == 0)
+    }
+
+    @Test("All SpaceX rockets and engines include non-empty engineering notes")
+    func engineeringCatalogComplete() {
+        for r in SpaceXCatalog.rockets {
+            let e = r.engineering
+            #expect(!e.summary.isEmpty && !e.firstPrinciples.isEmpty && !e.verticalIntegration.isEmpty && !e.rapidIteration.isEmpty)
+        }
+        for eng in SpaceXEngineCatalog.engines {
+            let e = eng.engineering
+            #expect(!e.summary.isEmpty && !e.firstPrinciples.isEmpty && !e.verticalIntegration.isEmpty && !e.rapidIteration.isEmpty)
+        }
     }
 
     @Test("Sanitizes non-finite and out-of-range progress inputs across all vehicles")
