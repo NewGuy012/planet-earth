@@ -226,7 +226,7 @@ public struct AtlasRepository: Sendable {
 
     // MARK: - Binary Loaders
 
-    private static func loadSegments(from url: URL) throws -> [Float] {
+    static func loadSegments(from url: URL) throws -> [Float] {
         let raw = try Data(contentsOf: url)
         let data: Data
         // "ZSEG" + UInt32 LE expectedBytes + zlib stream; raw segment counts are capped at 500_000 so magic never collides.

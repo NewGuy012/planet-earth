@@ -406,7 +406,7 @@ public enum SolarSystemCatalog {
             visualOrbitRadius: 0, visualOrbitInclinationDeg: 0, visualOrbitSpeed: 0, visualInitialPhaseRad: 0, visualScaleRelativeToParent: 1
         ),
 
-        // MARK: - Moons / Natural Satellites (14 Major Moons)
+        // MARK: - Moons / Natural Satellites (15 Major Moons)
         PlanetaryBody(
             id: "moon", kind: .moon, parentID: "earth",
             name: "Moon", subtitle: "Earth's Natural Satellite",

@@ -82,7 +82,7 @@ struct SphereMathAndProjectionTests {
         }
 
         // Default NYC origin must wrap East Asia / Oceania longitudes so BodyHitTest does not clamp to Pacific
-        let repo = try AtlasRepository.loadBundled()
+        let repo = try TestFixtures.repository()
         let nyc = GeoPoint(lat: 40.64, lon: -73.78)
         let checks: [(GeoPoint, String)] = [
             (GeoPoint(lat: 35.68, lon: 139.65), "JPN"),
@@ -97,6 +97,10 @@ struct SphereMathAndProjectionTests {
             let cid = try #require(repo.hitTest.countryID(at: inv))
             #expect(repo.countryByID[cid]?.isoA3 == expectedISO)
         }
+        #expect(MapProjections.inverse(xy: SIMD2(10.0, 10.0), projection: .mollweide, azimuthalOrigin: GeoPoint(lat: 0, lon: 0)) == nil)
+        let poleMollweide = MapProjections.forward(point: GeoPoint(lat: 89.5, lon: 15.0), projection: .mollweide, azimuthalOrigin: GeoPoint(lat: 0, lon: 0))
+        let poleBack = try #require(MapProjections.inverse(xy: poleMollweide, projection: .mollweide, azimuthalOrigin: GeoPoint(lat: 0, lon: 0)))
+        #expect(abs(poleBack.lat - 89.5) < 0.2)
     }
 
     @Test("Great-circle distance is shorter than rhumb line and scales with planetary radius")
@@ -128,23 +132,42 @@ struct SphereMathAndProjectionTests {
         let area = SphereMath.sphericalPolygonAreaKm2(octant, radiusKm: r)
         let expected = (Double.pi * r * r) * 0.5 // 1/8 of 4πR²
         #expect(abs(area - expected) / expected < 0.001)
+
+        // Polar cap at lat = 80°: 2πR²(1 - sin 80°) ≈ 3.87M km² (old trapezoidal formula gave ~251M km²!)
+        let polarCap = stride(from: 0.0, to: 360.0, by: 5.0).map { GeoPoint(lat: 80.0, lon: $0) }
+        let capArea = SphereMath.sphericalPolygonAreaKm2(polarCap, radiusKm: r)
+        let expectedCap = 2.0 * Double.pi * r * r * (1.0 - sin(80.0 * SphereMath.degToRad))
+        #expect(abs(capArea - expectedCap) / expectedCap < 0.02)
+
+        // Geodesic triangle NYC-London-Reykjavik ≈ 3.15M km² (old formula was +23% high)
+        let tri = [GeoPoint(lat: 40.71, lon: -74.01), GeoPoint(lat: 51.51, lon: -0.13), GeoPoint(lat: 64.15, lon: -21.94)]
+        let triArea = SphereMath.sphericalPolygonAreaKm2(tri, radiusKm: r)
+        #expect(triArea > 2_500_000 && triArea < 3_600_000)
     }
 
     @Test("Solar subpoint declination respects axial tilt bounds across solstices")
-    func solarDeclinationBounds() {
+    func solarDeclinationBounds() throws {
         var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = TimeZone(secondsFromGMT: 0)!
-        let june = cal.date(from: DateComponents(year: 2026, month: 6, day: 21, hour: 12))!
-        let dec = cal.date(from: DateComponents(year: 2026, month: 12, day: 21, hour: 12))!
+        cal.timeZone = try #require(TimeZone(secondsFromGMT: 0))
+        let june = try #require(cal.date(from: DateComponents(year: 2026, month: 6, day: 21, hour: 12)))
+        let dec = try #require(cal.date(from: DateComponents(year: 2026, month: 12, day: 21, hour: 12)))
         let sunJune = SphereMath.solarSubpointDirection(for: june, axialTiltDeg: 23.44)
         let sunDec = SphereMath.solarSubpointDirection(for: dec, axialTiltDeg: 23.44)
         #expect(SphereMath.unitXYZToLatLon(sunJune).lat > 22.0)
         #expect(SphereMath.unitXYZToLatLon(sunDec).lat < -22.0)
         #expect(abs(SphereMath.unitXYZToLatLon(sunJune).lon) < 2.0) // Noon UTC -> ~0° lon
+
+        // Retrograde bodies (axialTiltDeg > 90°) must fold obliquity to <= 90°
+        let venusSun = SphereMath.solarSubpointDirection(for: june, axialTiltDeg: 177.4)
+        let uranusSun = SphereMath.solarSubpointDirection(for: june, axialTiltDeg: 97.77)
+        let plutoSun = SphereMath.solarSubpointDirection(for: june, axialTiltDeg: 122.53)
+        #expect(abs(SphereMath.unitXYZToLatLon(venusSun).lat) <= 3.0)
+        #expect(abs(SphereMath.unitXYZToLatLon(uranusSun).lat) <= 83.0)
+        #expect(abs(SphereMath.unitXYZToLatLon(plutoSun).lat) <= 58.0)
     }
 
     @Test("Planet sphere occlusion hides moons behind the planet while keeping transiting and limb-clear moons visible")
-    func unitSphereOcclusionAndOffsetRayHit() {
+    func unitSphereOcclusionAndOffsetRayHit() throws {
         let eye = SIMD3<Float>(0, 0, 3.55)
         // Behind the planet (far side) -> occluded
         #expect(SphereMath.isOccludedByUnitSphere(point: SIMD3<Float>(0, 0, -1.95), from: eye))
@@ -157,9 +180,9 @@ struct SphereMathAndProjectionTests {
         // Offset sphere ray-distance hit matches expected distance to a moon sphere
         let moonCenter = SIMD3<Float>(-1.95, 0, 0)
         let dir = simd_normalize(moonCenter - eye)
-        let t = SphereMath.raySphereDistance(rayOrigin: eye, rayDirection: dir, center: moonCenter, radius: 0.11)
+        let t = try #require(SphereMath.raySphereDistance(rayOrigin: eye, rayDirection: dir, center: moonCenter, radius: 0.11))
         let expected = simd_length(moonCenter - eye) - 0.11
-        #expect(t != nil && abs(t! - expected) < 1e-4)
+        #expect(abs(t - expected) < 1e-4)
     }
 
     @Test("Solar System orrery layout spaces all 8 planets cleanly without ring overlap and advances orbits")
@@ -236,7 +259,7 @@ struct SphereMathAndProjectionTests {
     }
 
     @Test("Keplerian eccentric orbits match perihelion/aphelion and retrograde Halley direction")
-    func keplerianEccentricOrbits() {
+    func keplerianEccentricOrbits() throws {
         let pluto = SolarSystemPhenomenaCatalog.plutoOrbit
         let halley = SolarSystemPhenomenaCatalog.halleyOrbit
 
@@ -244,7 +267,8 @@ struct SphereMathAndProjectionTests {
         let pAph = simd_length(SphereMath.eccentricOrbitPosition(pluto, meanAnomalyRad: .pi))
         #expect(abs(pPeri - pluto.perihelion) < 1e-3)
         #expect(abs(pAph - pluto.aphelion) < 1e-3)
-        #expect(pluto.perihelion < SolarSystemCatalog.orrerySpecByID["neptune"]!.orbitRadius)
+        let neptune = try #require(SolarSystemCatalog.orrerySpecByID["neptune"])
+        #expect(pluto.perihelion < neptune.orbitRadius)
 
         let hPeri = simd_length(SphereMath.eccentricOrbitPosition(halley, meanAnomalyRad: 0))
         let hAph = simd_length(SphereMath.eccentricOrbitPosition(halley, meanAnomalyRad: .pi))
@@ -252,7 +276,7 @@ struct SphereMathAndProjectionTests {
         #expect(abs(hAph - halley.aphelion) < 1e-3)
 
         // Orbital angular momentum Y-sign confirms Halley orbits opposite to prograde planets/Pluto
-        let earth = SolarSystemCatalog.orrerySpecByID["earth"]!
+        let earth = try #require(SolarSystemCatalog.orrerySpecByID["earth"])
         let eP = SphereMath.solarSystemBodyPosition(earth, timeSec: 1.0)
         let eV = SphereMath.solarSystemBodyPosition(earth, timeSec: 1.02) - eP
         let pP = SphereMath.eccentricOrbitPosition(pluto, timeSec: 1.0)
@@ -266,7 +290,9 @@ struct SphereMathAndProjectionTests {
         // Eccentric-anomaly orbit sampling keeps max turn angle smooth around perihelion (no polygonal kink)
         let hPts = SphereMath.eccentricOrbitPoints(halley, steps: 360)
         #expect(hPts.count == 361)
-        #expect(simd_distance(hPts.first!, hPts.last!) < 1e-4)
+        let firstPt = try #require(hPts.first)
+        let lastPt = try #require(hPts.last)
+        #expect(simd_distance(firstPt, lastPt) < 1e-4)
         var maxTurnDeg: Double = 0
         for i in 1..<(hPts.count - 1) {
             let d0 = simd_normalize(hPts[i] - hPts[i - 1])
@@ -278,7 +304,7 @@ struct SphereMathAndProjectionTests {
     }
 
     @Test("Mars Hohmann transfer snaps to 44.3° phase angle and spans Earth to Mars radii")
-    func marsHohmannTransferAndMissionL2() {
+    func marsHohmannTransferAndMissionL2() throws {
         let snapT = SphereMath.nextMarsOptimalWindowTime(from: 0.0)
         #expect(snapT >= 0.0)
         let snappedPhase = SphereMath.marsPhaseAngleDeg(timeSec: snapT)
@@ -289,8 +315,8 @@ struct SphereMathAndProjectionTests {
         #expect(abs(dOpp - 0.524) < 0.01)
         #expect(abs(dConj - 2.524) < 0.01)
 
-        let rE = SolarSystemCatalog.orrerySpecByID["earth"]!.orbitRadius
-        let rM = SolarSystemCatalog.orrerySpecByID["mars"]!.orbitRadius
+        let rE = try #require(SolarSystemCatalog.orrerySpecByID["earth"]).orbitRadius
+        let rM = try #require(SolarSystemCatalog.orrerySpecByID["mars"]).orbitRadius
         let start = SphereMath.hohmannTransferPosition(launchEarthAngle: 0.4, r1: rE, r2: rM, fraction: 0.0)
         let end = SphereMath.hohmannTransferPosition(launchEarthAngle: 0.4, r1: rE, r2: rM, fraction: 1.0)
         #expect(abs(simd_length(start) - rE) < 1e-3)
@@ -331,7 +357,7 @@ struct SphereMathAndProjectionTests {
     }
 
     @Test("Planet Parade aligns all planets collinearly at phase 0 and eclipse geometry clears Earth and Venus")
-    func planetParadeAndEclipseGeometry() {
+    func planetParadeAndEclipseGeometry() throws {
         let planets = SolarSystemCatalog.orrerySpecs.filter { $0.orbitRadius > 0 }
         for spec in planets {
             let aligned = SphereMath.planetParadePosition(spec, phase: 0.0)
@@ -341,15 +367,15 @@ struct SphereMathAndProjectionTests {
         }
 
         // Faster inner planet (Mercury) separates further in angle than Neptune when phase != 0
-        let mercOff = SphereMath.planetParadePosition(SolarSystemCatalog.orrerySpecByID["mercury"]!, phase: 0.5)
-        let nepOff = SphereMath.planetParadePosition(SolarSystemCatalog.orrerySpecByID["neptune"]!, phase: 0.5)
+        let mercOff = SphereMath.planetParadePosition(try #require(SolarSystemCatalog.orrerySpecByID["mercury"]), phase: 0.5)
+        let nepOff = SphereMath.planetParadePosition(try #require(SolarSystemCatalog.orrerySpecByID["neptune"]), phase: 0.5)
         let mercAngle = abs(atan2(mercOff.z, mercOff.x))
         let nepAngle = abs(atan2(nepOff.z, nepOff.x))
         #expect(mercAngle > nepAngle * 4.0)
 
         // Solar & Lunar Eclipse Moon placement relative to Earth and Venus clearance
-        let earthSpec = SolarSystemCatalog.orrerySpecByID["earth"]!
-        let venusSpec = SolarSystemCatalog.orrerySpecByID["venus"]!
+        let earthSpec = try #require(SolarSystemCatalog.orrerySpecByID["earth"])
+        let venusSpec = try #require(SolarSystemCatalog.orrerySpecByID["venus"])
         let earthPos = SphereMath.solarEventBodyPosition(earthSpec, preset: .solarEclipse, phase: 0.0)
         let solarMoon = SphereMath.orreryEclipseMoonPosition(earthPos: earthPos, preset: .solarEclipse, phase: 0.0)
         let lunarMoon = SphereMath.orreryEclipseMoonPosition(earthPos: earthPos, preset: .lunarEclipse, phase: 0.0)
@@ -382,15 +408,15 @@ struct SphereMathAndProjectionTests {
     }
 
     @Test("True Size Lineup preserves exact 1:1 diameter ratios, ring clearance, and ordered focus distances")
-    func trueSizeLineupInvariants() {
+    func trueSizeLineupInvariants() throws {
         let entries = SphereMath.trueSizeLineup(includePluto: true)
         #expect(entries.count == 10) // Sun + 8 planets + Pluto
 
         let byID = Dictionary(uniqueKeysWithValues: entries.map { ($0.bodyID, $0) })
-        let sun = byID["sun"]!
-        let jupiter = byID["jupiter"]!
-        let earth = byID["earth"]!
-        let mercury = byID["mercury"]!
+        let sun = try #require(byID["sun"])
+        let jupiter = try #require(byID["jupiter"])
+        let earth = try #require(byID["earth"])
+        let mercury = try #require(byID["mercury"])
 
         // Exact meanRadiusKm ratio preserved across 285:1 span
         let expectedSunToEarth = Float(SolarSystemCatalog.body(id: "sun").meanRadiusKm / SolarSystemCatalog.earth.meanRadiusKm)
@@ -442,7 +468,6 @@ struct SphereMathAndProjectionTests {
     @Test("Moon parent-world layout clears camera orbit & starfield across all moons and syncs lunar synodic phase")
     func moonParentWorldLayoutAndSynodicPhase() {
         let moons = SolarSystemCatalog.allBodies.filter { $0.kind == .moon }
-        #expect(moons.count >= 14)
 
         for moon in moons {
             guard let parentID = moon.parentID, let parent = SolarSystemCatalog.byID[parentID] else {

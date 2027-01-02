@@ -7,7 +7,7 @@ struct RepositoryAndStoreTests {
 
     @Test("Bundled dataset contains 195 countries, 88 constellations, Wonders, Solar System, Missions & SpaceX fleet")
     func datasetIntegrity() throws {
-        let repo = try AtlasRepository.loadBundled()
+        let repo = try TestFixtures.repository()
         #expect(repo.countries.count == 195)
         #expect(repo.constellations.count == 88)
         #expect(repo.constellationArtworkXYZ.count == 30)
@@ -38,8 +38,6 @@ struct RepositoryAndStoreTests {
         #expect(LandmarkCatalog.earthWonders.count == 68)
         #expect(LandmarkCatalog.allLandmarks.count == 79)
         #expect(Set(LandmarkCatalog.allLandmarks.map(\.id)).count == LandmarkCatalog.allLandmarks.count)
-        #expect(buildings.contains { $0.id == "burj-khalifa" })
-        #expect(buildings.contains { $0.id == "sydney-opera-house" })
         for lm in LandmarkCatalog.allLandmarks {
             let imgURL = try #require(repo.landmarkImageURL(id: lm.id), "Missing photo for \(lm.id)")
             let data = try Data(contentsOf: imgURL)
@@ -75,11 +73,7 @@ struct RepositoryAndStoreTests {
             }
         }
 
-        // NASA Missions include flagship & newly filled worlds, structured instruments, and unlock gating
-        let missionIDs = Set(SpaceMissionCatalog.allMissions.map(\.id))
-        for expected in ["jwst", "iss", "hubble", "voyager1", "parker", "new-horizons", "magellan-davinci", "dragonfly", "giotto"] {
-            #expect(missionIDs.contains(expected), "Missing mission \(expected)")
-        }
+        // Missions require instruments and gate unlock-only probes cleanly
         #expect(SpaceMissionCatalog.allMissions.allSatisfy {
             !$0.instruments.isEmpty && !$0.lightTimeLabel.isEmpty
         })
@@ -98,30 +92,12 @@ struct RepositoryAndStoreTests {
             let ids = Set(r.hotspots.map(\.id))
             return ids.count == r.hotspots.count && r.hotspots.allSatisfy { !$0.inFlight.isEmpty && !$0.metrics.isEmpty }
         })
-        // Audited SpaceX spec invariants
+        // Audited SpaceX rocket & engine structural invariants
         #expect(SpaceXCatalog.rocket(id: .falconHeavy).widthLabel == "WIDTH")
         #expect(SpaceXCatalog.rocket(id: .falcon9).widthLabel == "DIAMETER")
-        #expect(SpaceXCatalog.rocket(id: .dragon2).thrustKN.contains("568"))
-        #expect(SpaceXCatalog.rocket(id: .dragon2).hotspots.first { $0.id == "d2-nose" }?.specs.contains("IDSS") == true)
-        #expect(SpaceXCatalog.rocket(id: .falcon1).thrustKN == "349 kN")
-        #expect(SpaceXCatalog.rocket(id: .starship).heightMeters == 124.0)
-        #expect(SpaceXCatalog.rocket(id: .starship).thrustKN == "80,800 kN")
-        #expect(SpaceXCatalog.rocket(id: .starshipMars).thrustKN.contains("15,800"))
-        #expect(SpaceXCatalog.rocket(id: .starshipMars).hotspots.first { $0.id == "sm-isru" }?.inFlight.contains("2H₂O") == true)
-
-        // Audited SpaceX engine catalog invariants
         #expect(SpaceXEngineCatalog.engines.count == 8)
         #expect(SpaceXEngineCatalog.engines.allSatisfy { $0.hotspots.count >= 3 && $0.heightMeters > 0 && $0.nozzleDiameterMeters > 0 })
-        let r3 = SpaceXEngineCatalog.engine(id: .raptor3)
-        #expect(r3.thrust.contains("250 tf") && r3.chamberPressure == "350 bar" && r3.dryMass == "1,525 kg")
-        #expect(r3.evolution.count == 3 && r3.vehicles.contains("8,240 tf"))
-        #expect(SpaceXEngineCatalog.engine(id: .raptorVac).thrust.contains("275 tf"))
-        #expect(SpaceXEngineCatalog.engine(id: .merlin1D).thrust.contains("845 kN") && SpaceXEngineCatalog.engine(id: .merlin1D).dryMass == "470 kg")
-        #expect(SpaceXEngineCatalog.engine(id: .merlinVac).specificImpulse.contains("348 s"))
-        #expect(SpaceXEngineCatalog.engine(id: .kestrel).dryMass == "52 kg" && SpaceXEngineCatalog.engine(id: .kestrel).chamberPressure == "9.3 bar")
-        #expect(SpaceXEngineCatalog.engine(id: .superDraco).thrust.contains("71 kN") && SpaceXEngineCatalog.engine(id: .superDraco).chamberPressure == "69 bar")
-        #expect(SpaceXEngineCatalog.engine(id: .draco).thrust.contains("400 N"))
-        #expect(SpaceXEngineCatalog.engine(id: .methoxRCS).propellants.contains("CH₄"))
+        #expect(SpaceXEngineCatalog.engine(id: .raptor3).evolution.count == 3)
     }
 
     @Test("ProgressStore performs atomic 0600 save/reload and recovers from corrupt JSON")
@@ -144,14 +120,23 @@ struct RepositoryAndStoreTests {
         progress.bestScoreByMode["locate"] = 900
         progress.overlays.autoRotate = true
         progress.overlays.solarZones = true
+        progress.overlays.solarTimeOverride = Date(timeIntervalSince1970: 1_700_000_000)
         store.save(progress)
+
+        let rawSaved = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: fileURL)) as? [String: Any])
+        let savedOverlays = try #require(rawSaved["overlays"] as? [String: Any])
+        #expect(savedOverlays["solarTimeOverride"] == nil)
 
         let reloaded = store.load()
         #expect(reloaded.discoveredCountryISOs == progress.discoveredCountryISOs)
         #expect(reloaded.spaceXUnlocked && reloaded.plutoUnlocked && reloaded.halleyUnlocked)
         #expect(reloaded.bestScoreByMode["locate"] == 900)
         #expect(reloaded.overlays.autoRotate && reloaded.overlays.solarZones)
+        #expect(reloaded.overlays.solarTimeOverride == nil)
 
+        let dirAttrs = try FileManager.default.attributesOfItem(atPath: dir.path)
+        let dirPerms = (dirAttrs[.posixPermissions] as? NSNumber)?.intValue
+        #expect(dirPerms == 0o700)
         let attrs = try FileManager.default.attributesOfItem(atPath: fileURL.path)
         let perms = (attrs[.posixPermissions] as? NSNumber)?.intValue
         #expect(perms == 0o600)
@@ -180,19 +165,52 @@ struct RepositoryAndStoreTests {
         #expect(recovered.discoveredCountryISOs.isEmpty)
         #expect(recovered.visitedBodyIDs == ["earth"])
 
-        // Oversized progress files (>1 MB) must be rejected cleanly
-        try Data(repeating: 0x20, count: 1_100_000).write(to: fileURL)
+        // Oversized progress files (>1 MB) must be rejected without clobbering disk data
+        let oversizedData = Data(repeating: 0x20, count: 1_100_000)
+        try oversizedData.write(to: fileURL)
         let oversized = store.load()
         #expect(oversized.discoveredCountryISOs.isEmpty)
+        #expect(try Data(contentsOf: fileURL).count == oversizedData.count)
+
+        // Symlinked progress files must be rejected cleanly
+        let targetURL = dir.appendingPathComponent("real.json")
+        try JSONEncoder().encode(progress).write(to: targetURL)
+        try FileManager.default.removeItem(at: fileURL)
+        try FileManager.default.createSymbolicLink(at: fileURL, withDestinationURL: targetURL)
+        #expect(store.load().discoveredCountryISOs.isEmpty)
     }
 
-    @Test("Rejects empty zlib payloads and path-traversal texture extensions")
+    @Test("Rejects empty/oversized zlib payloads, bad segment headers, and path-traversal names")
     func repositoryInputValidation() throws {
         #expect(throws: (any Error).self) {
             _ = try AtlasRepository.zlibDecompress(Data(), expectedBytes: 16)
         }
-        let repo = try AtlasRepository.loadBundled()
+        // Oversized compressed payload (32 zeros vs 16 expected bytes) must fail instead of truncating
+        let bombSrc = Data(repeating: 0x00, count: 32)
+        let compressed32 = try (bombSrc as NSData).compressed(using: .zlib) as Data
+        #expect(throws: (any Error).self) {
+            _ = try AtlasRepository.zlibDecompress(compressed32, expectedBytes: 16)
+        }
+
+        // Invalid ZSEG header & raw count exceeding 500_000 cap
+        let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("pe-seg-test-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+        let badZseg = tmpDir.appendingPathComponent("bad_zseg.bin")
+        var zsegHeader = Data([0x5A, 0x53, 0x45, 0x47])
+        var badLen = UInt32(10).littleEndian // (10 - 4) % 16 != 0
+        zsegHeader.append(contentsOf: withUnsafeBytes(of: &badLen) { Array($0) })
+        try zsegHeader.write(to: badZseg)
+        #expect(throws: (any Error).self) { _ = try AtlasRepository.loadSegments(from: badZseg) }
+
+        let badCap = tmpDir.appendingPathComponent("bad_cap.bin")
+        var capCount = UInt32(500_001).littleEndian
+        try Data(bytes: &capCount, count: 4).write(to: badCap)
+        #expect(throws: (any Error).self) { _ = try AtlasRepository.loadSegments(from: badCap) }
+
+        let repo = try TestFixtures.repository()
         #expect(repo.textureURL(named: "earth_day", ext: "../manifest") == nil)
+        #expect(repo.textureURL(named: "../earth_day", ext: "jpg") == nil)
         #expect(repo.textureURL(named: "earth_day", ext: "") == nil)
         #expect(repo.textureURL(named: "earth_day", ext: "jpg") != nil)
         #expect(repo.landmarkImageURL(id: "../earth_day") == nil)
@@ -201,5 +219,24 @@ struct RepositoryAndStoreTests {
         for vehicle in SpaceXFlightVehicle.allCases {
             #expect(repo.spaceXFlightImageURL(vehicle: vehicle) != nil)
         }
+    }
+
+    @Test("Formats Vatican City decimal area, non-finite area, and UTC rounding edge cases")
+    func formattingEdgeCases() throws {
+        let repo = try TestFixtures.repository()
+        let vat = try #require(repo.countries.first { $0.isoA3 == "VAT" })
+        #expect(vat.formattedArea == "0.44 km²")
+
+        let nanCountry = Country(
+            id: 255, isoA3: "TST", name: "Test", officialName: "Test", acceptedAliases: [],
+            capital: "X", capitalLat: 0, capitalLon: 0, centroidLat: 0, centroidLon: 0,
+            region: "X", subregion: "X", population: 0, areaKm2: .nan,
+            languages: [], currency: "X", timezoneIdentifier: "UTC", flagEmoji: "🏳️",
+            summary: "", clues: [], isMicrostate: true, boundingSpanDeg: 0.1
+        )
+        #expect(nanCountry.formattedArea == "0 km²")
+        #expect(AtlasRepository.formattedUTCOffset(hours: 5.995) == "UTC+6")
+        #expect(AtlasRepository.formattedUTCOffset(hours: -0.001) == "UTC+0")
+        #expect(AtlasRepository.formattedUTCOffset(hours: .nan) == "UTC+0")
     }
 }

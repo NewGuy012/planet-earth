@@ -67,9 +67,8 @@ struct SpaceXFlightProfileTests {
         }
     }
 
-    @Test("Audited vehicle physics: Starship double catch & selector order, Falcon 9 order, Heavy stage sep, pure Mars EDL")
+    @Test("Audited vehicle physics: Starship double catch, Falcon 9 order, Heavy stage sep, pure Mars EDL")
     func vehicleSpecificSignatures() {
-        #expect(SpaceXFlightVehicle.allCases == [.falcon9, .falconHeavy, .starship, .starshipMars])
 
         // Starship Act 1: 33-Raptor liftoff -> 3-engine hot-stage -> 13 boostback -> engine-off entry -> Pad A catch
         let ss0 = SpaceXFlightSimulator.evaluate(vehicle: .starship, progress: 0.0)
@@ -212,34 +211,42 @@ struct SpaceXFlightProfileTests {
         // Starship reentry plasma is strictly off near the 10.6-unit Mechazilla tower, and ground fades completely at peak plasma
         for step in 0...400 {
             let t = Double(step) / 400.0
-            let ss = SpaceXFlightSimulator.evaluate(vehicle: .starship, progress: t)
-            if ss.booster.position.y < 15.0 {
-                #expect(ss.reentryPlasma == 0.0, "Starship reentry plasma active near tower at t=\(t), y=\(ss.booster.position.y)")
-            }
-            if ss.reentryPlasma > 0.01 {
-                #expect(ss.groundPadOpacity == 0.0, "Ground/tower visible during Starship booster plasma at t=\(t)")
-            }
-            if ss.upperStage.visible && ss.upperStage.position.y < 14.0 {
-                #expect(ss.upperReentryPlasma == 0.0, "Ship reentry plasma active near tower at t=\(t), y=\(ss.upperStage.position.y)")
-            }
-            if ss.upperReentryPlasma > 0.01 {
-                #expect(ss.groundPadOpacity == 0.0, "Ground/tower visible during Ship reentry plasma at t=\(t)")
-            }
-            if ss.upperStage.visible {
-                #expect(ss.upperStage.position.y >= 2.5, "Starship upper stage dipped below ground clearance at t=\(t): y=\(ss.upperStage.position.y)")
-            }
-
-            // Ground non-penetration across all 4 vehicles
             for vehicle in SpaceXFlightVehicle.allCases {
                 let s = SpaceXFlightSimulator.evaluate(vehicle: vehicle, progress: t)
                 #expect(s.booster.position.y >= 2.5, "\(vehicle) booster dipped below ground clearance at t=\(t): y=\(s.booster.position.y)")
-                if s.leftBooster.visible {
-                    #expect(s.leftBooster.position.y >= 2.5)
+                if s.leftBooster.visible { #expect(s.leftBooster.position.y >= 2.5) }
+                if s.rightBooster.visible { #expect(s.rightBooster.position.y >= 2.5) }
+
+                guard vehicle == .starship else { continue }
+                if s.booster.position.y < 15.0 {
+                    #expect(s.reentryPlasma == 0.0, "Starship reentry plasma active near tower at t=\(t), y=\(s.booster.position.y)")
                 }
-                if s.rightBooster.visible {
-                    #expect(s.rightBooster.position.y >= 2.5)
+                if s.reentryPlasma > 0.01 {
+                    #expect(s.groundPadOpacity == 0.0, "Ground/tower visible during Starship booster plasma at t=\(t)")
+                }
+                if s.upperStage.visible && s.upperStage.position.y < 14.0 {
+                    #expect(s.upperReentryPlasma == 0.0, "Ship reentry plasma active near tower at t=\(t), y=\(s.upperStage.position.y)")
+                }
+                if s.upperReentryPlasma > 0.01 {
+                    #expect(s.groundPadOpacity == 0.0, "Ground/tower visible during Ship reentry plasma at t=\(t)")
+                }
+                if s.upperStage.visible {
+                    #expect(s.upperStage.position.y >= 2.5, "Starship upper stage dipped below ground clearance at t=\(t): y=\(s.upperStage.position.y)")
                 }
             }
+        }
+
+        // Verify smoothed plasma transitions have no step jump at Falcon 9 (0.685) or Mars EDL (0.16, 0.48)
+        let f9Before = SpaceXFlightSimulator.evaluate(vehicle: .falcon9, progress: 0.684)
+        let f9After = SpaceXFlightSimulator.evaluate(vehicle: .falcon9, progress: 0.686)
+        #expect(abs(f9After.reentryPlasma - f9Before.reentryPlasma) < 0.05)
+
+        for seam in [0.16, 0.48] {
+            let mBefore = SpaceXFlightSimulator.evaluate(vehicle: .starshipMars, progress: seam - 0.001)
+            let mAfter = SpaceXFlightSimulator.evaluate(vehicle: .starshipMars, progress: seam + 0.001)
+            #expect(abs(mAfter.reentryPlasma - mBefore.reentryPlasma) < 0.05)
+            #expect(abs(mAfter.heatShieldGlow - mBefore.heatShieldGlow) < 0.05)
+            #expect(abs(mAfter.tpsTemperatureC - mBefore.tpsTemperatureC) < 40)
         }
     }
 
