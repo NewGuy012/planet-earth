@@ -629,6 +629,13 @@ final class PlumeEffectRig {
     private let light: SCNLight
     private let baseLength: Float
     private let isMethalox: Bool
+    private var lastThrottle: Float = -1
+    private var lastVacuum: Float = -1
+    private var lastLengthScale: Float = -1
+    private var lastRadiusScale: Float = -1
+    private var lastGroundClip: Float = -1
+    private var lastImpaction: Float = -1
+    private var lastLightIntensity: CGFloat = -1
 
     init(root: SCNNode, outerMat: SCNMaterial, innerMat: SCNMaterial, light: SCNLight, baseLength: Float, isMethalox: Bool) {
         self.root = root
@@ -649,25 +656,37 @@ final class PlumeEffectRig {
     ) {
         let clamped = max(0, min(1, throttle))
         let visible = clamped > 0.02 && lengthScale > 0.01
-        root.isHidden = !visible
+        if root.isHidden == visible { root.isHidden = !visible }
         guard visible else {
-            light.intensity = 0
+            if lastLightIntensity != 0 {
+                light.intensity = 0
+                lastLightIntensity = 0
+            }
             return
         }
         let flicker = Float(0.93 + 0.07 * sin(time * 52.0) + 0.04 * cos(time * 83.0))
         let nominalLen = baseLength * clamped * lengthScale * (1.0 + 0.44 * vacuum)
         let impaction = max(0.0, min(1.0, (nominalLen - groundClip) / max(0.5, nominalLen)))
-        for mat in [outerMat, innerMat] {
-            mat.setValue(NSNumber(value: clamped), forKey: "u_throttle")
-            mat.setValue(NSNumber(value: vacuum), forKey: "u_vacuum")
-            mat.setValue(NSNumber(value: lengthScale), forKey: "u_lengthScale")
-            mat.setValue(NSNumber(value: radiusScale), forKey: "u_radiusScale")
-            mat.setValue(NSNumber(value: groundClip), forKey: "u_groundClip")
-            mat.setValue(NSNumber(value: impaction), forKey: "u_impaction")
+        func setIfChanged(_ key: String, _ val: Float, _ last: inout Float) {
+            guard abs(val - last) > 0.0005 else { return }
+            last = val
+            let num = NSNumber(value: val)
+            outerMat.setValue(num, forKey: key)
+            innerMat.setValue(num, forKey: key)
         }
+        setIfChanged("u_throttle", clamped, &lastThrottle)
+        setIfChanged("u_vacuum", vacuum, &lastVacuum)
+        setIfChanged("u_lengthScale", lengthScale, &lastLengthScale)
+        setIfChanged("u_radiusScale", radiusScale, &lastRadiusScale)
+        setIfChanged("u_groundClip", groundClip, &lastGroundClip)
+        setIfChanged("u_impaction", impaction, &lastImpaction)
         let scaleFactor = min(1.0, 0.45 + 0.55 * radiusScale)
         let groundDamp = 1.0 - 0.35 * impaction
-        light.intensity = CGFloat(clamped * flicker * scaleFactor * groundDamp * (isMethalox ? 960 : 1040))
+        let nextLight = CGFloat(clamped * flicker * scaleFactor * groundDamp * (isMethalox ? 960 : 1040))
+        if abs(nextLight - lastLightIntensity) > 1.0 {
+            light.intensity = nextLight
+            lastLightIntensity = nextLight
+        }
     }
 }
 
@@ -676,6 +695,8 @@ final class HotStageVentEffectRig {
     let root: SCNNode
     private let material: SCNMaterial
     private let light: SCNLight
+    private var lastIntensity: Float = -1
+    private var lastLightIntensity: CGFloat = -1
 
     init(root: SCNNode, material: SCNMaterial, light: SCNLight) {
         self.root = root
@@ -686,14 +707,25 @@ final class HotStageVentEffectRig {
     func update(intensity: Float, time: Double) {
         let clamped = max(0, min(1, intensity))
         let visible = clamped > 0.02
-        root.isHidden = !visible
+        if root.isHidden == visible { root.isHidden = !visible }
         guard visible else {
-            light.intensity = 0
+            if lastLightIntensity != 0 {
+                light.intensity = 0
+                lastLightIntensity = 0
+            }
             return
         }
         let flicker = Float(0.90 + 0.10 * sin(time * 60.0))
-        material.setValue(NSNumber(value: clamped * flicker), forKey: "u_intensity")
-        light.intensity = CGFloat(clamped * flicker * 1250)
+        let effective = clamped * flicker
+        if abs(effective - lastIntensity) > 0.001 {
+            lastIntensity = effective
+            material.setValue(NSNumber(value: effective), forKey: "u_intensity")
+        }
+        let nextLight = CGFloat(effective * 1250)
+        if abs(nextLight - lastLightIntensity) > 1.0 {
+            light.intensity = nextLight
+            lastLightIntensity = nextLight
+        }
     }
 }
 
@@ -703,6 +735,10 @@ final class PlasmaEffectRig {
     private let materials: [SCNMaterial]
     private let sparks: SCNParticleSystem
     private let light: SCNLight
+    private var lastIntensity: Float = -1
+    private var lastHeatBias: Float = -1
+    private var lastLightIntensity: CGFloat = -1
+    private var lastSparkRate: CGFloat = -1
 
     init(root: SCNNode, materials: [SCNMaterial], sparks: SCNParticleSystem, light: SCNLight) {
         self.root = root
@@ -714,17 +750,34 @@ final class PlasmaEffectRig {
     func update(intensity: Float, heatBias: Float = 0.0, time: Double) {
         let clamped = max(0, min(1, intensity))
         let visible = clamped > 0.02
-        root.isHidden = !visible
-        sparks.birthRate = visible ? CGFloat(clamped * 115.0) : 0
+        if root.isHidden == visible { root.isHidden = !visible }
+        let nextSparks: CGFloat = visible ? CGFloat(clamped * 115.0) : 0
+        if abs(nextSparks - lastSparkRate) > 0.5 {
+            sparks.birthRate = nextSparks
+            lastSparkRate = nextSparks
+        }
         guard visible else {
-            light.intensity = 0
+            if lastLightIntensity != 0 {
+                light.intensity = 0
+                lastLightIntensity = 0
+            }
             return
         }
-        let flicker = Float(0.91 + 0.09 * sin(time * 38.0))
-        for m in materials {
-            m.setValue(NSNumber(value: clamped), forKey: "u_plasma")
-            m.setValue(NSNumber(value: heatBias), forKey: "u_heatBias")
+        if abs(clamped - lastIntensity) > 0.0005 {
+            lastIntensity = clamped
+            let num = NSNumber(value: clamped)
+            for m in materials { m.setValue(num, forKey: "u_plasma") }
         }
-        light.intensity = CGFloat(clamped * flicker * 920)
+        if abs(heatBias - lastHeatBias) > 0.0005 {
+            lastHeatBias = heatBias
+            let num = NSNumber(value: heatBias)
+            for m in materials { m.setValue(num, forKey: "u_heatBias") }
+        }
+        let flicker = Float(0.91 + 0.09 * sin(time * 38.0))
+        let nextLight = CGFloat(clamped * flicker * 920)
+        if abs(nextLight - lastLightIntensity) > 1.0 {
+            light.intensity = nextLight
+            lastLightIntensity = nextLight
+        }
     }
 }

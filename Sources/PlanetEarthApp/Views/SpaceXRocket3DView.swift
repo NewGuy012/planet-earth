@@ -39,15 +39,11 @@ struct ProjectedPartLabel: Identifiable, Equatable {
 @Observable
 final class RocketViewportController {
     var projectedLabels: [ProjectedPartLabel] = []
-    var hoveredPartID: String?
     var isAutoSpinning: Bool = true
     var isFocusedOnPart: Bool = false
 
     fileprivate weak var activeView: InteractiveRocketSCNView?
 
-    func zoomIn() { activeView?.stepZoom(factor: 0.82) }
-    func zoomOut() { activeView?.stepZoom(factor: 1.22) }
-    func rotateRight() { activeView?.stepYaw(delta: Float.pi / 4) }
     func focusPart(id: String?) { activeView?.focusPart(id: id) }
     func clearFocus() { activeView?.clearFocus() }
     func resetCamera() {
@@ -342,14 +338,12 @@ final class InteractiveRocketSCNView: SCNView {
 
         let needsRebuild = (loadedSubject != subject)
         var shouldClearFocusFlag = false
-        var shouldClearHoverFlag = false
         if needsRebuild {
             loadedSubject = subject
             hoveredPartID = nil
             focusedPartID = nil
             currentFocusBlend = 0
             targetFocusBlend = 0
-            shouldClearHoverFlag = true
             shouldClearFocusFlag = true
             rebuildScene(for: subject, initialExplode: explodeAmount)
         }
@@ -416,12 +410,9 @@ final class InteractiveRocketSCNView: SCNView {
             }
         }
 
-        if shouldClearHoverFlag || shouldClearFocusFlag {
-            let clearHov = shouldClearHoverFlag
-            let clearFoc = shouldClearFocusFlag
+        if shouldClearFocusFlag {
             deferControllerState { ctrl in
-                if clearHov { ctrl.hoveredPartID = nil }
-                if clearFoc { ctrl.isFocusedOnPart = false }
+                ctrl.isFocusedOnPart = false
             }
         }
 
@@ -523,16 +514,6 @@ final class InteractiveRocketSCNView: SCNView {
     }
 
     // MARK: - Camera Controls
-
-    func stepZoom(factor: Float) {
-        targetZoom = max(0.38, min(2.25, targetZoom * factor))
-        kickAnimationLoop()
-    }
-
-    func stepYaw(delta: Float) {
-        targetYaw += delta
-        kickAnimationLoop()
-    }
 
     func setAutoSpin(_ enabled: Bool) {
         autoSpin = enabled
@@ -660,7 +641,6 @@ final class InteractiveRocketSCNView: SCNView {
         let pid = hitPartID(at: pt)
         if pid != hoveredPartID {
             hoveredPartID = pid
-            controller?.hoveredPartID = pid
             applySelectionHighlights()
             updateProjectedLabels()
             if pid != nil { NSCursor.pointingHand.set() } else { NSCursor.arrow.set() }
@@ -670,7 +650,6 @@ final class InteractiveRocketSCNView: SCNView {
     override func mouseExited(with event: NSEvent) {
         if hoveredPartID != nil {
             hoveredPartID = nil
-            controller?.hoveredPartID = nil
             applySelectionHighlights()
             updateProjectedLabels()
         }

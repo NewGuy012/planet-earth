@@ -10,240 +10,188 @@ import AtlasCore
 final class SpaceXMaterialLibrary {
     static let shared = SpaceXMaterialLibrary()
 
-    let studioEnvironment: NSImage
-    let stainlessSteel: SCNMaterial
-    let stainlessBrushedDark: SCNMaterial
-    let heatShieldTiles: SCNMaterial
-    let falconWhite: SCNMaterial
-    let falconWhiteClean: SCNMaterial
-    let falconCoastBand: SCNMaterial
-    let fairingWhite: SCNMaterial
-    let dragonHull: SCNMaterial
-    let carbonComposite: SCNMaterial
-    let carbonInterior: SCNMaterial
-    let titaniumGrid: SCNMaterial
-    let raptorBell: SCNMaterial
-    let raptorInner: SCNMaterial
-    let niobiumVac: SCNMaterial
-    let solarPanel: SCNMaterial
-    let thermalRadiator: SCNMaterial
-    let cabinWindow: SCNMaterial
-    let dockingAccent: SCNMaterial
-    let goldFoil: SCNMaterial
-    let studioFloor: SCNMaterial
-    let turntableDisc: SCNMaterial
+    lazy var studioEnvironment: NSImage = Self.makeStudioEnvironmentMap()
+    private lazy var falconTextures = Self.makeFalconHullTextures(withSoot: true)
+    private lazy var nozzleRibNormal = Self.makeNozzleRibNormalTexture()
 
-    private init() {
-        studioEnvironment = Self.makeStudioEnvironmentMap()
-
+    lazy var stainlessSteel: SCNMaterial = {
         let (steelDiff, steelNormal, steelRough) = Self.makeStainlessTextures()
-        stainlessSteel = Self.pbrMaterial(
-            diffuse: steelDiff,
-            metalness: 0.90,
-            roughness: 1.0,
-            doubleSided: true
-        )
-        stainlessSteel.normal.contents = steelNormal
-        stainlessSteel.normal.intensity = 0.62
-        stainlessSteel.roughness.contents = steelRough
-        stainlessSteel.diffuse.mipFilter = .linear
-        stainlessSteel.normal.mipFilter = .linear
-        stainlessSteel.roughness.mipFilter = .linear
+        let m = Self.pbrMaterial(diffuse: steelDiff, metalness: 0.90, roughness: 1.0, doubleSided: true)
+        m.normal.contents = steelNormal
+        m.normal.intensity = 0.62
+        m.roughness.contents = steelRough
+        m.diffuse.mipFilter = .linear
+        m.normal.mipFilter = .linear
+        m.roughness.mipFilter = .linear
+        return m
+    }()
 
-        stainlessBrushedDark = Self.pbrMaterial(
-            diffuse: NSColor(calibratedRed: 0.44, green: 0.48, blue: 0.56, alpha: 1),
-            metalness: 0.88,
-            roughness: 0.28,
-            doubleSided: true
-        )
+    let stainlessBrushedDark: SCNMaterial = SpaceXMaterialLibrary.pbrMaterial(
+        diffuse: NSColor(calibratedRed: 0.44, green: 0.48, blue: 0.56, alpha: 1),
+        metalness: 0.88,
+        roughness: 0.28,
+        doubleSided: true
+    )
 
+    lazy var heatShieldTiles: SCNMaterial = {
         let (hexDiff, hexBump, hexRough) = Self.makeHexTileTextures()
-        heatShieldTiles = Self.pbrMaterial(
-            diffuse: hexDiff,
-            metalness: 0.22,
-            roughness: 1.0,
-            doubleSided: true
-        )
-        heatShieldTiles.normal.contents = hexBump
-        heatShieldTiles.normal.intensity = 1.25
-        heatShieldTiles.roughness.contents = hexRough
-        heatShieldTiles.diffuse.mipFilter = .linear
-        heatShieldTiles.normal.mipFilter = .linear
-        heatShieldTiles.roughness.mipFilter = .linear
+        let m = Self.pbrMaterial(diffuse: hexDiff, metalness: 0.22, roughness: 1.0, doubleSided: true)
+        m.normal.contents = hexBump
+        m.normal.intensity = 1.25
+        m.roughness.contents = hexRough
+        m.diffuse.mipFilter = .linear
+        m.normal.mipFilter = .linear
+        m.roughness.mipFilter = .linear
+        return m
+    }()
 
-        let (falconDiff, falconNormal, falconRough) = Self.makeFalconHullTextures(withSoot: true)
-        falconWhite = Self.pbrMaterial(
-            diffuse: falconDiff,
-            metalness: 0.05,
-            roughness: 1.0,
-            doubleSided: false
-        )
-        falconWhite.normal.contents = falconNormal
-        falconWhite.normal.intensity = 0.45
-        falconWhite.roughness.contents = falconRough
-        falconWhite.diffuse.mipFilter = .linear
-        falconWhite.normal.mipFilter = .linear
-        falconWhite.roughness.mipFilter = .linear
+    lazy var falconWhite: SCNMaterial = {
+        let (falconDiff, falconNormal, falconRough) = falconTextures
+        let m = Self.pbrMaterial(diffuse: falconDiff, metalness: 0.05, roughness: 1.0, doubleSided: false)
+        m.normal.contents = falconNormal
+        m.normal.intensity = 0.45
+        m.roughness.contents = falconRough
+        m.diffuse.mipFilter = .linear
+        m.normal.mipFilter = .linear
+        m.roughness.mipFilter = .linear
+        return m
+    }()
 
-        let (falconCleanDiff, _, falconCleanRough) = Self.makeFalconHullTextures(withSoot: false)
-        falconWhiteClean = Self.pbrMaterial(
-            diffuse: falconCleanDiff,
-            metalness: 0.05,
-            roughness: 1.0,
-            doubleSided: false
-        )
-        falconWhiteClean.normal.contents = falconNormal
-        falconWhiteClean.normal.intensity = 0.45
-        falconWhiteClean.roughness.contents = falconCleanRough
-        falconWhiteClean.diffuse.mipFilter = .linear
-        falconWhiteClean.normal.mipFilter = .linear
-        falconWhiteClean.roughness.mipFilter = .linear
+    lazy var falconWhiteClean: SCNMaterial = {
+        let (falconCleanDiff, _, falconCleanRough) = Self.makeFalconHullTextures(withSoot: false, includeNormal: false)
+        let m = Self.pbrMaterial(diffuse: falconCleanDiff, metalness: 0.05, roughness: 1.0, doubleSided: false)
+        m.normal.contents = falconTextures.1
+        m.normal.intensity = 0.45
+        m.roughness.contents = falconCleanRough
+        m.diffuse.mipFilter = .linear
+        m.normal.mipFilter = .linear
+        m.roughness.mipFilter = .linear
+        return m
+    }()
 
-        falconCoastBand = Self.pbrMaterial(
-            diffuse: NSColor(calibratedRed: 0.20, green: 0.22, blue: 0.26, alpha: 1),
-            metalness: 0.14,
-            roughness: 0.54,
-            doubleSided: false
-        )
+    let falconCoastBand: SCNMaterial = SpaceXMaterialLibrary.pbrMaterial(
+        diffuse: NSColor(calibratedRed: 0.20, green: 0.22, blue: 0.26, alpha: 1),
+        metalness: 0.14,
+        roughness: 0.54,
+        doubleSided: false
+    )
 
+    lazy var fairingWhite: SCNMaterial = {
         let (fairDiff, fairNorm) = Self.makeFairingTextures()
-        fairingWhite = Self.pbrMaterial(
-            diffuse: fairDiff,
-            metalness: 0.05,
-            roughness: 0.44,
-            doubleSided: true
-        )
-        fairingWhite.normal.contents = fairNorm
-        fairingWhite.normal.intensity = 0.45
-        fairingWhite.diffuse.mipFilter = .linear
+        let m = Self.pbrMaterial(diffuse: fairDiff, metalness: 0.05, roughness: 0.44, doubleSided: true)
+        m.normal.contents = fairNorm
+        m.normal.intensity = 0.45
+        m.diffuse.mipFilter = .linear
+        return m
+    }()
 
+    lazy var dragonHull: SCNMaterial = {
         let (dragonDiff, dragonNorm, dragonRough) = Self.makeDragonHullTextures()
-        dragonHull = Self.pbrMaterial(
-            diffuse: dragonDiff,
-            metalness: 0.06,
-            roughness: 1.0,
-            doubleSided: true
-        )
-        dragonHull.normal.contents = dragonNorm
-        dragonHull.normal.intensity = 0.65
-        dragonHull.roughness.contents = dragonRough
-        dragonHull.diffuse.mipFilter = .linear
+        let m = Self.pbrMaterial(diffuse: dragonDiff, metalness: 0.06, roughness: 1.0, doubleSided: true)
+        m.normal.contents = dragonNorm
+        m.normal.intensity = 0.65
+        m.roughness.contents = dragonRough
+        m.diffuse.mipFilter = .linear
+        return m
+    }()
 
+    lazy var carbonComposite: SCNMaterial = {
         let (carbonDiff, carbonNorm) = Self.makeCarbonWeaveTextures()
-        carbonComposite = Self.pbrMaterial(
-            diffuse: carbonDiff,
-            metalness: 0.24,
-            roughness: 0.44,
-            doubleSided: true
-        )
-        carbonComposite.normal.contents = carbonNorm
-        carbonComposite.normal.intensity = 0.55
-        carbonComposite.diffuse.contentsTransform = SCNMatrix4MakeScale(4.5, 4.5, 1)
-        carbonComposite.normal.contentsTransform = SCNMatrix4MakeScale(4.5, 4.5, 1)
+        let m = Self.pbrMaterial(diffuse: carbonDiff, metalness: 0.24, roughness: 0.44, doubleSided: true)
+        m.normal.contents = carbonNorm
+        m.normal.intensity = 0.55
+        m.diffuse.contentsTransform = SCNMatrix4MakeScale(4.5, 4.5, 1)
+        m.normal.contentsTransform = SCNMatrix4MakeScale(4.5, 4.5, 1)
+        return m
+    }()
 
-        carbonInterior = Self.pbrMaterial(
-            diffuse: NSColor(calibratedRed: 0.06, green: 0.07, blue: 0.09, alpha: 1),
-            metalness: 0.18,
-            roughness: 0.72,
-            doubleSided: true
-        )
+    let carbonInterior: SCNMaterial = SpaceXMaterialLibrary.pbrMaterial(
+        diffuse: NSColor(calibratedRed: 0.06, green: 0.07, blue: 0.09, alpha: 1),
+        metalness: 0.18,
+        roughness: 0.72,
+        doubleSided: true
+    )
 
-        titaniumGrid = Self.pbrMaterial(
-            diffuse: NSColor(calibratedRed: 0.34, green: 0.38, blue: 0.44, alpha: 1),
-            metalness: 0.72,
-            roughness: 0.44,
-            doubleSided: true
-        )
+    let titaniumGrid: SCNMaterial = SpaceXMaterialLibrary.pbrMaterial(
+        diffuse: NSColor(calibratedRed: 0.34, green: 0.38, blue: 0.44, alpha: 1),
+        metalness: 0.72,
+        roughness: 0.44,
+        doubleSided: true
+    )
 
-        let bellNorm = Self.makeNozzleRibNormalTexture()
-        raptorBell = Self.pbrMaterial(
-            diffuse: NSColor(calibratedRed: 0.23, green: 0.29, blue: 0.42, alpha: 1),
-            metalness: 0.88,
-            roughness: 0.24,
-            doubleSided: true
-        )
-        raptorBell.normal.contents = bellNorm
-        raptorBell.normal.intensity = 0.55
-        raptorBell.emission.contents = NSColor(calibratedRed: 0.01, green: 0.02, blue: 0.04, alpha: 1)
+    lazy var raptorBell: SCNMaterial = {
+        let m = Self.pbrMaterial(diffuse: NSColor(calibratedRed: 0.23, green: 0.29, blue: 0.42, alpha: 1), metalness: 0.88, roughness: 0.24, doubleSided: true)
+        m.normal.contents = nozzleRibNormal
+        m.normal.intensity = 0.55
+        m.emission.contents = NSColor(calibratedRed: 0.01, green: 0.02, blue: 0.04, alpha: 1)
+        return m
+    }()
 
-        raptorInner = Self.pbrMaterial(
-            diffuse: NSColor(calibratedRed: 0.09, green: 0.12, blue: 0.20, alpha: 1),
-            metalness: 0.72,
-            roughness: 0.42,
-            doubleSided: true
-        )
+    let raptorInner: SCNMaterial = SpaceXMaterialLibrary.pbrMaterial(
+        diffuse: NSColor(calibratedRed: 0.09, green: 0.12, blue: 0.20, alpha: 1),
+        metalness: 0.72,
+        roughness: 0.42,
+        doubleSided: true
+    )
 
-        niobiumVac = Self.pbrMaterial(
-            diffuse: NSColor(calibratedRed: 0.30, green: 0.32, blue: 0.38, alpha: 1),
-            metalness: 0.86,
-            roughness: 0.28,
-            doubleSided: true
-        )
-        niobiumVac.normal.contents = bellNorm
-        niobiumVac.normal.intensity = 0.45
+    lazy var niobiumVac: SCNMaterial = {
+        let m = Self.pbrMaterial(diffuse: NSColor(calibratedRed: 0.30, green: 0.32, blue: 0.38, alpha: 1), metalness: 0.86, roughness: 0.28, doubleSided: true)
+        m.normal.contents = nozzleRibNormal
+        m.normal.intensity = 0.45
+        return m
+    }()
 
+    lazy var solarPanel: SCNMaterial = {
         let (solarDiff, solarNorm) = Self.makeSolarArrayTextures()
-        solarPanel = Self.pbrMaterial(
-            diffuse: solarDiff,
-            metalness: 0.42,
-            roughness: 0.18,
-            doubleSided: true
-        )
-        solarPanel.normal.contents = solarNorm
-        solarPanel.normal.intensity = 0.50
-        solarPanel.diffuse.mipFilter = .linear
+        let m = Self.pbrMaterial(diffuse: solarDiff, metalness: 0.42, roughness: 0.18, doubleSided: true)
+        m.normal.contents = solarNorm
+        m.normal.intensity = 0.50
+        m.diffuse.mipFilter = .linear
+        return m
+    }()
 
-        thermalRadiator = Self.pbrMaterial(
-            diffuse: Self.makeRadiatorTexture(),
-            metalness: 0.06,
-            roughness: 0.52,
-            doubleSided: true
-        )
-        thermalRadiator.diffuse.mipFilter = .linear
+    lazy var thermalRadiator: SCNMaterial = {
+        let m = Self.pbrMaterial(diffuse: Self.makeRadiatorTexture(), metalness: 0.06, roughness: 0.52, doubleSided: true)
+        m.diffuse.mipFilter = .linear
+        return m
+    }()
 
-        cabinWindow = Self.pbrMaterial(
-            diffuse: NSColor(calibratedRed: 0.04, green: 0.09, blue: 0.18, alpha: 1),
-            metalness: 0.36,
-            roughness: 0.06,
-            doubleSided: false
-        )
-        cabinWindow.emission.contents = NSColor(calibratedRed: 0.05, green: 0.12, blue: 0.24, alpha: 1)
+    let cabinWindow: SCNMaterial = {
+        let m = SpaceXMaterialLibrary.pbrMaterial(diffuse: NSColor(calibratedRed: 0.04, green: 0.09, blue: 0.18, alpha: 1), metalness: 0.36, roughness: 0.06, doubleSided: false)
+        m.emission.contents = NSColor(calibratedRed: 0.05, green: 0.12, blue: 0.24, alpha: 1)
+        return m
+    }()
 
-        dockingAccent = Self.pbrMaterial(
-            diffuse: NSColor(calibratedRed: 0.78, green: 0.66, blue: 0.38, alpha: 1),
-            metalness: 0.88,
-            roughness: 0.26,
-            doubleSided: true
-        )
+    let dockingAccent: SCNMaterial = SpaceXMaterialLibrary.pbrMaterial(
+        diffuse: NSColor(calibratedRed: 0.78, green: 0.66, blue: 0.38, alpha: 1),
+        metalness: 0.88,
+        roughness: 0.26,
+        doubleSided: true
+    )
 
-        goldFoil = Self.pbrMaterial(
-            diffuse: NSColor(calibratedRed: 0.84, green: 0.64, blue: 0.22, alpha: 1),
-            metalness: 0.92,
-            roughness: 0.28,
-            doubleSided: true
-        )
-        goldFoil.normal.contents = Self.makeFoilCrinkleNormal()
-        goldFoil.normal.intensity = 0.85
+    lazy var goldFoil: SCNMaterial = {
+        let m = Self.pbrMaterial(diffuse: NSColor(calibratedRed: 0.84, green: 0.64, blue: 0.22, alpha: 1), metalness: 0.92, roughness: 0.28, doubleSided: true)
+        m.normal.contents = Self.makeFoilCrinkleNormal()
+        m.normal.intensity = 0.85
+        return m
+    }()
 
-        studioFloor = Self.pbrMaterial(
-            diffuse: Self.makeStudioGridTexture(),
-            metalness: 0.12,
-            roughness: 0.78,
-            doubleSided: false
-        )
-        studioFloor.transparency = 0.58
+    lazy var studioFloor: SCNMaterial = {
+        let m = Self.pbrMaterial(diffuse: Self.makeStudioGridTexture(), metalness: 0.12, roughness: 0.78, doubleSided: false)
+        m.transparency = 0.58
+        return m
+    }()
 
-        turntableDisc = Self.pbrMaterial(
-            diffuse: Self.makeTurntableTexture(),
-            metalness: 0.0,
-            roughness: 0.96,
-            doubleSided: false
-        )
-        turntableDisc.lightingModel = .lambert
-        turntableDisc.transparencyMode = .aOne
-        turntableDisc.writesToDepthBuffer = false
-        turntableDisc.diffuse.mipFilter = .linear
-    }
+    lazy var turntableDisc: SCNMaterial = {
+        let m = Self.pbrMaterial(diffuse: Self.makeTurntableTexture(), metalness: 0.0, roughness: 0.96, doubleSided: false)
+        m.lightingModel = .lambert
+        m.transparencyMode = .aOne
+        m.writesToDepthBuffer = false
+        m.diffuse.mipFilter = .linear
+        return m
+    }()
+
+    private init() {}
 
     static func pbrMaterial(diffuse: Any, metalness: CGFloat, roughness: CGFloat, doubleSided: Bool) -> SCNMaterial {
         let m = SCNMaterial()
@@ -513,7 +461,7 @@ final class SpaceXMaterialLibrary {
     }
 
     /// 1024×2048 Falcon Al-Li satin white hull with optional aft reentry soot, panel seams, normal & roughness maps.
-    private static func makeFalconHullTextures(withSoot: Bool) -> (NSImage, NSImage, NSImage) {
+    private static func makeFalconHullTextures(withSoot: Bool, includeNormal: Bool = true) -> (NSImage, NSImage?, NSImage) {
         let w = 1024
         let h = 2048
         let seamFracs: [CGFloat] = [0.16, 0.30, 0.45, 0.62, 0.78, 0.89]
@@ -559,7 +507,7 @@ final class SpaceXMaterialLibrary {
             ctx.fill(CGRect(x: size.width * 0.82, y: size.height * 0.28, width: size.width * 0.018, height: size.height * 0.48))
         }
 
-        let normal = drawImage(width: w, height: h) { ctx, size in
+        let normal: NSImage? = includeNormal ? drawImage(width: w, height: h) { ctx, size in
             ctx.setFillColor(CGColor(red: 0.5, green: 0.5, blue: 1.0, alpha: 1))
             ctx.fill(CGRect(origin: .zero, size: size))
             for frac in seamFracs {
@@ -573,10 +521,10 @@ final class SpaceXMaterialLibrary {
             ctx.fill(CGRect(x: size.width * 0.478, y: 0, width: 5, height: size.height))
             ctx.setFillColor(CGColor(red: 0.75, green: 0.5, blue: 0.90, alpha: 1))
             ctx.fill(CGRect(x: size.width * 0.52, y: 0, width: 5, height: size.height))
-        }
+        } : nil
 
-        // High sRGB roughness values compensate for linear sampling so painted aluminum reads satin-matte, never chrome
-        let rough = drawImage(width: w, height: h) { ctx, size in
+        // Compact 128×128 roughness map keeps the vertical cable raceway crisp at <1% of 1024×2048 cost.
+        let rough = drawImage(width: 128, height: 128) { ctx, size in
             let cs = CGColorSpaceCreateDeviceGray()
             let colors: [CGColor] = withSoot
                 ? [CGColor(gray: 0.84, alpha: 1), CGColor(gray: 0.74, alpha: 1), CGColor(gray: 0.66, alpha: 1)]
@@ -678,7 +626,7 @@ final class SpaceXMaterialLibrary {
             }
             ctx.strokePath()
         }
-        let rough = drawImage(width: w, height: h) { ctx, size in
+        let rough = drawImage(width: 16, height: 128) { ctx, size in
             let cs = CGColorSpaceCreateDeviceGray()
             let colors: [CGColor] = [CGColor(gray: 0.86, alpha: 1), CGColor(gray: 0.68, alpha: 1)]
             if let g = CGGradient(colorsSpace: cs, colors: colors as CFArray, locations: [0, 0.35]) {
@@ -881,6 +829,7 @@ struct SubPartMotion {
     let assembledScale: Float
     let explodedScale: Float
 
+    @MainActor
     init(
         node: SCNNode,
         assembledPos: SIMD3<Float>,
@@ -949,6 +898,7 @@ final class RocketPartRig {
     let subParts: [SubPartMotion]
     let highlightMaterials: [SCNMaterial]
 
+    @MainActor
     init(
         id: String,
         label: String,
@@ -990,7 +940,11 @@ final class RocketPartRig {
         self.focusDistance = focusDistance
         self.subParts = subParts
 
-        // Tag entire subtree with partID and deduplicate cloned materials per part
+        // Skip material cloning & rim shader injection for non-interactive lineup previews.
+        if SpaceXRocketSceneBuilder.isBuildingLineup {
+            self.highlightMaterials = []
+            return
+        }
         var materialCache: [ObjectIdentifier: SCNMaterial] = [:]
         var visitedGeometries: Set<ObjectIdentifier> = []
         var cloned: [SCNMaterial] = []
@@ -1073,6 +1027,7 @@ struct BuiltRocketScene {
 
 @MainActor
 enum SpaceXRocketSceneBuilder {
+    static var isBuildingLineup = false
 
     private static func buildParts(for rocket: SpaceXRocket) -> [RocketPartRig] {
         switch rocket.id {
@@ -1155,8 +1110,10 @@ enum SpaceXRocketSceneBuilder {
 
     /// Builds a true-to-scale 3D fleet lineup placing all 6 SpaceX vehicles on a shared studio ground plane.
     static func buildScaleLineupScene() -> (scene: SCNScene, vehicleNodes: [(rocket: SpaceXRocket, node: SCNNode)]) {
-        let scene = makeBaseStudioScene()
+        let scene = makeBaseStudioScene(shadowOrthoScale: 10.0)
         let mats = SpaceXMaterialLibrary.shared
+        isBuildingLineup = true
+        defer { isBuildingLineup = false }
 
         // Subtle studio ground plane grid at y = 0
         let floorPlane = SCNPlane(width: 24, height: 10)
@@ -1175,9 +1132,10 @@ enum SpaceXRocketSceneBuilder {
         for (idx, rid) in orderedIDs.enumerated() {
             let rocket = SpaceXCatalog.rocket(id: rid)
             let parts = buildParts(for: rocket)
-            let holder = SCNNode()
+            let rawHolder = SCNNode()
+            assembleParts(parts, into: rawHolder)
+            let holder = rawHolder.flattenedClone()
             holder.name = "fleet:\(rid.rawValue)"
-            assembleParts(parts, into: holder)
 
             // Compute exact assembled bounding box to scale to real-world height & sit flush at y = 0
             let (bMin, bMax) = holder.boundingBox
@@ -1207,7 +1165,7 @@ enum SpaceXRocketSceneBuilder {
 
     // MARK: - Studio Lighting Scene
 
-    static func makeBaseStudioScene() -> SCNScene {
+    static func makeBaseStudioScene(shadowOrthoScale: CGFloat = 6.5) -> SCNScene {
         let scene = SCNScene()
         let mats = SpaceXMaterialLibrary.shared
         scene.background.contents = NSColor.clear
@@ -1226,7 +1184,7 @@ enum SpaceXRocketSceneBuilder {
                 light.shadowRadius = 4.0
                 light.shadowSampleCount = 16
                 light.shadowColor = NSColor(calibratedWhite: 0, alpha: 0.42)
-                light.orthographicScale = 6.5
+                light.orthographicScale = shadowOrthoScale
                 light.zNear = 1.0
                 light.zFar = 40.0
             }
@@ -2733,9 +2691,10 @@ enum SpaceXRocketSceneBuilder {
         node.addChildNode(topRing); node.addChildNode(botRing)
 
         if rings > 1 {
+            let seamGeom = makeRingGeometry(radius: radius * 1.003, tube: 0.006, material: flangeMat)
             for i in 1..<rings {
                 let frac = Float(i) / Float(rings) - 0.5
-                let seam = SCNNode(geometry: makeRingGeometry(radius: radius * 1.003, tube: 0.006, material: flangeMat))
+                let seam = SCNNode(geometry: seamGeom)
                 seam.position = SCNVector3(0, frac * height, 0)
                 node.addChildNode(seam)
             }
@@ -2765,11 +2724,16 @@ enum SpaceXRocketSceneBuilder {
 
         root.addChildNode(topFlange); root.addChildNode(botFlange); root.addChildNode(dome)
 
-        // Alternating V-truss diagonal vents around full 360° circumference
+        // Alternating V-truss diagonal vents sharing one cylinder geometry around 360°
         let stepAngle = (Float.pi * 2) / Float(strutPairs)
         let strutR = radius * 0.955
         let yTop = height * 0.5 - flangeH * 0.6
         let yBot = -height * 0.5 + flangeH * 0.6
+        let sampleLen = simd_length(SIMD3<Float>(cos(stepAngle * 0.5) * strutR - strutR, yTop - yBot, sin(stepAngle * 0.5) * strutR))
+        let strutGeom = SCNCylinder(radius: 0.014, height: CGFloat(sampleLen))
+        strutGeom.radialSegmentCount = 8
+        strutGeom.materials = [mats.stainlessSteel]
+        let up = SIMD3<Float>(0, 1, 0)
 
         for i in 0..<strutPairs {
             let a0 = Float(i) * stepAngle
@@ -2780,10 +2744,15 @@ enum SpaceXRocketSceneBuilder {
             let pTopMid = SIMD3<Float>(cos(aMid) * strutR, yTop, sin(aMid) * strutR)
             let pBot1 = SIMD3<Float>(cos(a1) * strutR, yBot, sin(a1) * strutR)
 
-            root.addChildNode(makeStrutNode(from: pBot0, to: pTopMid, radius: 0.014, material: mats.stainlessSteel))
-            root.addChildNode(makeStrutNode(from: pTopMid, to: pBot1, radius: 0.014, material: mats.stainlessSteel))
+            for (from, to) in [(pBot0, pTopMid), (pTopMid, pBot1)] {
+                let diff = to - from
+                let strut = SCNNode(geometry: strutGeom)
+                strut.simdPosition = (from + to) * 0.5
+                strut.simdOrientation = simd_quatf(from: up, to: simd_normalize(diff))
+                root.addChildNode(strut)
+            }
         }
-        return root
+        return root.flattenedClone()
     }
 
     static func makeStrutNode(from a: SIMD3<Float>, to b: SIMD3<Float>, radius: Float, material: SCNMaterial) -> SCNNode {
@@ -2850,7 +2819,7 @@ enum SpaceXRocketSceneBuilder {
         shaft.position = SCNVector3(-width * 0.62, 0, 0)
         root.addChildNode(shaft)
 
-        return root
+        return root.flattenedClone()
     }
 
     /// Beveled Starship aerodynamic body flap with stainless skin, TPS windward edge & hinge fairing.

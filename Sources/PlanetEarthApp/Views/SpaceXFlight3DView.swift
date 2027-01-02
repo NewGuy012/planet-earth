@@ -119,8 +119,8 @@ final class LiveFlightSCNView: SCNView {
     // Seamless touchdown hold timer before auto-looping
     private var holdTimer: Double = 0.0
 
-    // 60fps driver loop
-    private var animTimer: Timer?
+    // Display-synced driver loop (native 60/120 Hz ProMotion pacing)
+    private var displayLink: CADisplayLink?
     private var lastTickTime: CFTimeInterval = 0
     private var elapsed: Double = 0
     private var lastReportedProgress: Double = -1
@@ -332,26 +332,21 @@ final class LiveFlightSCNView: SCNView {
 
     private func startLoop() {
         guard isWindowVisible else { return }
-        rendersContinuously = true
-        guard animTimer == nil else { return }
+        guard displayLink == nil else { return }
         lastTickTime = CACurrentMediaTime()
-        let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] timer in
-            guard let self else {
-                timer.invalidate()
-                return
-            }
-            MainActor.assumeIsolated {
-                self.tick()
-            }
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        animTimer = timer
+        let link = self.displayLink(target: self, selector: #selector(handleDisplayLink(_:)))
+        link.add(to: .main, forMode: .common)
+        displayLink = link
     }
 
     func stopLoop() {
-        animTimer?.invalidate()
-        animTimer = nil
+        displayLink?.invalidate()
+        displayLink = nil
         rendersContinuously = false
+    }
+
+    @objc private func handleDisplayLink(_ link: CADisplayLink) {
+        tick()
     }
 
     private func tick() {
@@ -385,7 +380,7 @@ final class LiveFlightSCNView: SCNView {
         }
 
         let state = SpaceXFlightSimulator.evaluate(vehicle: vehicle, progress: ctrl.progress)
-        if abs(ctrl.progress - lastReportedProgress) > 0.0002 || ctrl.isPlaying {
+        if abs(ctrl.progress - lastReportedProgress) > 0.0002 {
             ctrl.currentState = state
             lastReportedProgress = ctrl.progress
         }

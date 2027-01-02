@@ -19,125 +19,70 @@ struct StudioLineupItem {
 final class SpaceXEngineMaterials {
     static let shared = SpaceXEngineMaterials()
 
-    let raptor3Bell: SCNMaterial
-    let raptor2Bell: SCNMaterial
-    let raptor1Bell: SCNMaterial
-    let inconelSatin: SCNMaterial
-    let inconelDark: SCNMaterial
-    let copperChamber: SCNMaterial
-    let merlinBell: SCNMaterial
-    let mvacSkirt: SCNMaterial
-    let mvacInnerEmber: SCNMaterial
-    let ablativeChamber: SCNMaterial
-    let niobiumBright: SCNMaterial
-    let redLineAccent: SCNMaterial
-    let silverPlumbing: SCNMaterial
-    let bellInteriorDark: SCNMaterial
+    private var ribNormal: Any? { SpaceXMaterialLibrary.shared.raptorBell.normal.contents }
 
-    private init() {
-        let baseMats = SpaceXMaterialLibrary.shared
-        let ribNormal = baseMats.raptorBell.normal.contents
-
-        raptor3Bell = Self.makeNozzleMaterial(
-            baseRGB: (0.12, 0.13, 0.15),
-            heatBandRGB: (0.16, 0.17, 0.20),
-            stencil: "1",
-            metalness: 0.78,
-            roughness: 0.36,
-            ribNormal: ribNormal
-        )
-        raptor2Bell = Self.makeNozzleMaterial(
-            baseRGB: (0.37, 0.41, 0.38),
-            heatBandRGB: (0.31, 0.34, 0.33),
-            stencil: "569",
-            metalness: 0.64,
-            roughness: 0.48,
-            ribNormal: ribNormal
-        )
-        raptor1Bell = Self.makeNozzleMaterial(
-            baseRGB: (0.33, 0.30, 0.23),
-            heatBandRGB: (0.24, 0.22, 0.18),
-            stencil: nil,
-            metalness: 0.76,
-            roughness: 0.38,
-            ribNormal: ribNormal
-        )
-
-        inconelSatin = SpaceXMaterialLibrary.pbrMaterial(
-            diffuse: NSColor(calibratedRed: 0.44, green: 0.46, blue: 0.50, alpha: 1),
-            metalness: 0.88,
-            roughness: 0.32,
-            doubleSided: true
-        )
-        inconelDark = SpaceXMaterialLibrary.pbrMaterial(
-            diffuse: NSColor(calibratedRed: 0.18, green: 0.19, blue: 0.22, alpha: 1),
-            metalness: 0.84,
-            roughness: 0.38,
-            doubleSided: true
-        )
-        copperChamber = SpaceXMaterialLibrary.pbrMaterial(
-            diffuse: NSColor(calibratedRed: 0.64, green: 0.44, blue: 0.32, alpha: 1),
-            metalness: 0.90,
-            roughness: 0.26,
-            doubleSided: true
-        )
-        merlinBell = Self.makeNozzleMaterial(
-            baseRGB: (0.34, 0.37, 0.42),
-            heatBandRGB: (0.26, 0.28, 0.33),
-            stencil: nil,
-            metalness: 0.86,
-            roughness: 0.28,
-            ribNormal: ribNormal
-        )
-        mvacSkirt = Self.makeNozzleMaterial(
-            baseRGB: (0.19, 0.20, 0.24),
-            heatBandRGB: (0.28, 0.23, 0.22),
-            stencil: nil,
-            metalness: 0.85,
-            roughness: 0.30,
-            ribNormal: ribNormal
-        )
-        mvacInnerEmber = SpaceXMaterialLibrary.pbrMaterial(
+    lazy var raptor3Bell: SCNMaterial = Self.makeNozzleMaterial(
+        baseRGB: (0.12, 0.13, 0.15), heatBandRGB: (0.16, 0.17, 0.20), stencil: "1",
+        metalness: 0.78, roughness: 0.36, ribNormal: ribNormal
+    )
+    lazy var raptor2Bell: SCNMaterial = Self.makeNozzleMaterial(
+        baseRGB: (0.37, 0.41, 0.38), heatBandRGB: (0.31, 0.34, 0.33), stencil: "569",
+        metalness: 0.64, roughness: 0.48, ribNormal: ribNormal
+    )
+    lazy var raptor1Bell: SCNMaterial = Self.makeNozzleMaterial(
+        baseRGB: (0.33, 0.30, 0.23), heatBandRGB: (0.24, 0.22, 0.18), stencil: nil,
+        metalness: 0.76, roughness: 0.38, ribNormal: ribNormal
+    )
+    let inconelSatin: SCNMaterial = SpaceXMaterialLibrary.pbrMaterial(
+        diffuse: NSColor(calibratedRed: 0.44, green: 0.46, blue: 0.50, alpha: 1),
+        metalness: 0.88, roughness: 0.32, doubleSided: true
+    )
+    let inconelDark: SCNMaterial = SpaceXMaterialLibrary.pbrMaterial(
+        diffuse: NSColor(calibratedRed: 0.18, green: 0.19, blue: 0.22, alpha: 1),
+        metalness: 0.84, roughness: 0.38, doubleSided: true
+    )
+    let copperChamber: SCNMaterial = SpaceXMaterialLibrary.pbrMaterial(
+        diffuse: NSColor(calibratedRed: 0.64, green: 0.44, blue: 0.32, alpha: 1),
+        metalness: 0.90, roughness: 0.26, doubleSided: true
+    )
+    lazy var merlinBell: SCNMaterial = Self.makeNozzleMaterial(
+        baseRGB: (0.34, 0.37, 0.42), heatBandRGB: (0.26, 0.28, 0.33), stencil: nil,
+        metalness: 0.86, roughness: 0.28, ribNormal: ribNormal
+    )
+    lazy var mvacSkirt: SCNMaterial = Self.makeNozzleMaterial(
+        baseRGB: (0.19, 0.20, 0.24), heatBandRGB: (0.28, 0.23, 0.22), stencil: nil,
+        metalness: 0.85, roughness: 0.30, ribNormal: ribNormal
+    )
+    let mvacInnerEmber: SCNMaterial = {
+        let m = SpaceXMaterialLibrary.pbrMaterial(
             diffuse: NSColor(calibratedRed: 0.14, green: 0.11, blue: 0.12, alpha: 1),
-            metalness: 0.68,
-            roughness: 0.46,
-            doubleSided: true
+            metalness: 0.68, roughness: 0.46, doubleSided: true
         )
-        mvacInnerEmber.emission.contents = NSColor(calibratedRed: 0.24, green: 0.06, blue: 0.02, alpha: 1)
+        m.emission.contents = NSColor(calibratedRed: 0.24, green: 0.06, blue: 0.02, alpha: 1)
+        return m
+    }()
+    let ablativeChamber: SCNMaterial = SpaceXMaterialLibrary.pbrMaterial(
+        diffuse: NSColor(calibratedRed: 0.16, green: 0.14, blue: 0.13, alpha: 1),
+        metalness: 0.12, roughness: 0.78, doubleSided: true
+    )
+    lazy var niobiumBright: SCNMaterial = Self.makeNozzleMaterial(
+        baseRGB: (0.50, 0.52, 0.57), heatBandRGB: (0.42, 0.44, 0.49), stencil: nil,
+        metalness: 0.88, roughness: 0.24, ribNormal: ribNormal
+    )
+    let redLineAccent: SCNMaterial = SpaceXMaterialLibrary.pbrMaterial(
+        diffuse: NSColor(calibratedRed: 0.78, green: 0.20, blue: 0.16, alpha: 1),
+        metalness: 0.22, roughness: 0.42, doubleSided: true
+    )
+    let silverPlumbing: SCNMaterial = SpaceXMaterialLibrary.pbrMaterial(
+        diffuse: NSColor(calibratedRed: 0.74, green: 0.77, blue: 0.82, alpha: 1),
+        metalness: 0.94, roughness: 0.20, doubleSided: true
+    )
+    let bellInteriorDark: SCNMaterial = SpaceXMaterialLibrary.pbrMaterial(
+        diffuse: NSColor(calibratedRed: 0.06, green: 0.07, blue: 0.09, alpha: 1),
+        metalness: 0.65, roughness: 0.48, doubleSided: true
+    )
 
-        ablativeChamber = SpaceXMaterialLibrary.pbrMaterial(
-            diffuse: NSColor(calibratedRed: 0.16, green: 0.14, blue: 0.13, alpha: 1),
-            metalness: 0.12,
-            roughness: 0.78,
-            doubleSided: true
-        )
-        niobiumBright = Self.makeNozzleMaterial(
-            baseRGB: (0.50, 0.52, 0.57),
-            heatBandRGB: (0.42, 0.44, 0.49),
-            stencil: nil,
-            metalness: 0.88,
-            roughness: 0.24,
-            ribNormal: ribNormal
-        )
-        redLineAccent = SpaceXMaterialLibrary.pbrMaterial(
-            diffuse: NSColor(calibratedRed: 0.78, green: 0.20, blue: 0.16, alpha: 1),
-            metalness: 0.22,
-            roughness: 0.42,
-            doubleSided: true
-        )
-        silverPlumbing = SpaceXMaterialLibrary.pbrMaterial(
-            diffuse: NSColor(calibratedRed: 0.74, green: 0.77, blue: 0.82, alpha: 1),
-            metalness: 0.94,
-            roughness: 0.20,
-            doubleSided: true
-        )
-        bellInteriorDark = SpaceXMaterialLibrary.pbrMaterial(
-            diffuse: NSColor(calibratedRed: 0.06, green: 0.07, blue: 0.09, alpha: 1),
-            metalness: 0.65,
-            roughness: 0.48,
-            doubleSided: true
-        )
-    }
+    private init() {}
 
     private static func makeNozzleMaterial(
         baseRGB: (CGFloat, CGFloat, CGFloat),
@@ -253,8 +198,10 @@ enum SpaceXEngineSceneBuilder {
 
     /// Builds either the iconic Raptor 1 / 2 / 3 side-by-side evolution showcase or the 1:1 All-Engines scale lineup.
     static func buildCompareScene(mode: SpaceXEngineCompareMode) -> (scene: SCNScene, items: [StudioLineupItem], cameraDist: Float, focusY: Float) {
-        let scene = SpaceXRocketSceneBuilder.makeBaseStudioScene()
+        let scene = SpaceXRocketSceneBuilder.makeBaseStudioScene(shadowOrthoScale: 10.0)
         let baseMats = SpaceXMaterialLibrary.shared
+        SpaceXRocketSceneBuilder.isBuildingLineup = true
+        defer { SpaceXRocketSceneBuilder.isBuildingLineup = false }
 
         let floorWidth: CGFloat = mode == .raptorEvolution ? 14 : 24
         let floorPlane = SCNPlane(width: floorWidth, height: 10)
@@ -312,13 +259,14 @@ enum SpaceXEngineSceneBuilder {
     }
 
     private static func normalizeForLineup(node: SCNNode, targetHeight: Float, xPos: Float, tagID: String) -> SCNNode {
-        let (bMin, bMax) = node.boundingBox
+        let flat = node.flattenedClone()
+        let (bMin, bMax) = flat.boundingBox
         let rawH = max(0.1, Float(bMax.y - bMin.y))
         let s = targetHeight / rawH
         let wrapper = SCNNode()
-        node.scale = SCNVector3(s, s, s)
-        node.position = SCNVector3(0, -Float(bMin.y) * s, 0)
-        wrapper.addChildNode(node)
+        flat.scale = SCNVector3(s, s, s)
+        flat.position = SCNVector3(0, -Float(bMin.y) * s, 0)
+        wrapper.addChildNode(flat)
         wrapper.position = SCNVector3(xPos, 0, 0)
         tagSubtree(wrapper, name: "lineup:\(tagID)")
         return wrapper
